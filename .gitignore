@@ -43,4 +43,29 @@ yarn-debug.log*
 # Docker volumes (if any local)
 postgres_data/
 redis_data/
-EOF
+
+# NLP / ML Models (large files)
+*.bin
+*.pt
+*.pth
+*.safetensors
+apps/nlp/models/
+apps/nlp/.cache/
+apps/nlp/__pycache__/
+
+# Large files / Git LFS
+*.zip
+*.tar.gz
+
+# Backup files
+*.bak
+*.backup
+
+# Temp directories
+tmp/
+temp/
+.tmp/
+
+# OS-specific
+.env.*.json
+.vscode/settings.json
