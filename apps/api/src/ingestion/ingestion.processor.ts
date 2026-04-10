@@ -5,6 +5,7 @@ import { ConfigService } from '@nestjs/config'
 import axios from 'axios'
 import { PrismaService } from '../prisma/prisma.service'
 import { computeSignalScore, getSourceTrust } from '../signals/scoring/formula'
+import { EmbeddingService } from '../search/embedding.service'
 
 interface AnalyzeJob {
   articleId: string
@@ -19,6 +20,7 @@ export class IngestionProcessor extends WorkerHost {
   constructor(
     private prisma: PrismaService,
     private config: ConfigService,
+    private embeddingService: EmbeddingService,
   ) {
     super()
   }
@@ -29,13 +31,27 @@ export class IngestionProcessor extends WorkerHost {
     try {
       // Step 1: Call Python NLP service
       const nlpUrl = this.config.get('NLP_SERVICE_URL') || 'http://localhost:8000'
-      const nlpResponse = await axios.post(
-        `${nlpUrl}/analyze`,
-        { article_id: articleId, title, summary },
-        { timeout: 30000 },
-      )
-
-      const nlp = nlpResponse.data
+      let nlp: any
+      try {
+        const nlpResponse = await axios.post(
+          `${nlpUrl}/analyze`,
+          { article_id: articleId, title, summary },
+          { timeout: 30000 },
+        )
+        nlp = nlpResponse.data
+      } catch (err: any) {
+        this.logger.warn(`NLP service unavailable for article ${articleId}: ${err.message}. Using neutral fallback.`)
+        nlp = {
+          success: true,
+          sentiment_score: 0.0,
+          sentiment_label: 'neutral',
+          sentiment_confidence: 0.5,
+          entities: [],
+          event_type: 'unknown',
+          event_confidence: 0.0,
+          matched_keywords: [],
+        }
+      }
 
       if (!nlp.success) {
         this.logger.warn(`NLP failed for article ${articleId}: ${nlp.error}`)
@@ -54,6 +70,29 @@ export class IngestionProcessor extends WorkerHost {
           isProcessed:    true,
         },
       })
+
+      // Step 2.5: Generate and store embedding for semantic search
+      try {
+        const textToEmbed = `${title}. ${summary}`.slice(0, 5000)
+        const embedding = await this.embeddingService.generateEmbedding(textToEmbed)
+        if (embedding.length > 0) {
+          await this.prisma.articleEmbedding.upsert({
+            where: { articleId },
+            create: {
+              articleId,
+              embedding: JSON.stringify(embedding),
+              model:     'text-embedding-004',
+            },
+            update: {
+              embedding: JSON.stringify(embedding),
+              model:     'text-embedding-004',
+              indexedAt: new Date(),
+            },
+          })
+        }
+      } catch (embErr) {
+        this.logger.error(`Failed to generate embedding for ${articleId}: ${embErr instanceof Error ? embErr.message : String(embErr)}`)
+      }
 
       // Step 3: Process each entity found in the article
       for (const entity of nlp.entities || []) {

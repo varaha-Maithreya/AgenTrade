@@ -1,6 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { PrismaService } from '../prisma/prisma.service'
 import { GeminiService } from '../llm/gemini.service'
+import { RegressionService } from '../quant/regression.service'
+import { HMMService } from '../quant/hmm.service'
+import { BacktestService } from '../quant/backtest.service'
+import { QuantService } from '../quant/quant.service'
 import axios from 'axios'
 
 /**
@@ -29,6 +33,10 @@ export class ChatService {
   constructor(
     private prisma: PrismaService,
     private gemini: GeminiService,
+    private regressionService: RegressionService,
+    private hmmService: HMMService,
+    private backtestService: BacktestService,
+    private quantService: QuantService,
   ) {
     this.tools = this.buildToolRegistry()
   }
@@ -421,9 +429,7 @@ RULES:
         execute: async (params) => {
           const tickers = (params.tickers || '').split(',').map(t => t.trim().toUpperCase())
           if (tickers.length < 2) return { error: 'Need at least 2 tickers' }
-          // Simplified — return latest prices for comparison
-          const quotes = await this.prisma.stockQuote.findMany({ where: { ticker: { in: tickers } } })
-          return quotes
+          return this.quantService.getCorrelationMatrix(tickers)
         },
       },
       {
@@ -482,12 +488,11 @@ RULES:
         parameters: 'ticker (required)',
         execute: async (params) => {
           try {
-            const response = await axios.post(
-              'http://localhost:3001/api/quant/regression/forecast',
-              { ticker: params.ticker?.toUpperCase(), lookbackDays: 90, forecastDays: 30 },
-              { timeout: 30000 },
+            return await this.regressionService.forecast(
+              params.ticker?.toUpperCase() || '',
+              90,
+              30,
             )
-            return response.data
           } catch (err: any) {
             return { error: err.message }
           }
@@ -499,12 +504,11 @@ RULES:
         parameters: 'ticker (required)',
         execute: async (params) => {
           try {
-            const response = await axios.post(
-              'http://localhost:3001/api/quant/hmm/analyze',
-              { ticker: params.ticker?.toUpperCase(), lookbackDays: 252, numStates: 2 },
-              { timeout: 30000 },
+            return await this.hmmService.analyze(
+              params.ticker?.toUpperCase() || '',
+              252,
+              2,
             )
-            return response.data
           } catch (err: any) {
             return { error: err.message }
           }
@@ -516,12 +520,13 @@ RULES:
         parameters: 'ticker (required)',
         execute: async (params) => {
           try {
-            const response = await axios.post(
-              'http://localhost:3001/api/quant/backtest',
-              { ticker: params.ticker?.toUpperCase(), strategy: 'momentum', lookbackDays: 252 },
-              { timeout: 30000 },
-            )
-            return response.data
+            return await this.backtestService.runBacktest({
+              ticker: params.ticker?.toUpperCase() || '',
+              strategy: 'momentum',
+              startDate: new Date(Date.now() - 252 * 86400000),
+              endDate: new Date(),
+              initialCapital: 100000,
+            })
           } catch (err: any) {
             return { error: err.message }
           }

@@ -40,7 +40,7 @@ export class RagService implements OnModuleInit {
 
   async semanticSearch(query: string, limit = this.defaultLimit, ticker?: string): Promise<SearchResult[]> {
     if (!this.geminiAvailable) {
-      this.logger.warn('Ollama unavailable, falling back to keyword search')
+      this.logger.warn('Gemini unavailable, falling back to keyword search')
       return this.keywordSearchFallback(query, limit, ticker, 'semantic')
     }
 

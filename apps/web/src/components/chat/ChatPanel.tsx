@@ -39,7 +39,8 @@ export function ChatPanel() {
     setLoading(true)
 
     try {
-      const res = await postChat(userMsg.content, history.slice(-20))
+      // Send the current message AND previous history (excluding current message to avoid duplication)
+      const res = await postChat(userMsg.content, messages.slice(-10))
       setMessages(prev => [...prev, { role: 'assistant', content: res.response || res.reply || 'No response' }])
       setToolsUsed(Array.isArray(res.toolsUsed) ? res.toolsUsed : [])
     } catch (err: unknown) {

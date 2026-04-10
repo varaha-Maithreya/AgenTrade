@@ -5,11 +5,13 @@ import { IngestionService } from './ingestion.service'
 import { IngestionScheduler } from './ingestion.scheduler'
 import { IngestionProcessor } from './ingestion.processor'
 import { PrismaService } from '../prisma/prisma.service'
+import { SearchModule } from '../search/search.module'
 
 @Module({
   imports: [
     ConfigModule,
     BullModule.registerQueue({ name: 'analysis' }),
+    SearchModule,
   ],
   providers: [
     PrismaService,

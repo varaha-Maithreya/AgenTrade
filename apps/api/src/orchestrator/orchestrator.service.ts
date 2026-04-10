@@ -2,6 +2,9 @@ import { Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { PrismaService } from '../prisma/prisma.service'
 import { GeminiService } from '../llm/gemini.service'
+import { RegressionService } from '../quant/regression.service'
+import { HMMService } from '../quant/hmm.service'
+import { RegimeSwitchingService } from '../quant/regime-switching.service'
 
 interface AgentResult {
   agent: string
@@ -17,6 +20,9 @@ export class OrchestratorService {
   constructor(
     private prisma: PrismaService,
     private gemini: GeminiService,
+    private regressionService: RegressionService,
+    private hmmService: HMMService,
+    private regimeService: RegimeSwitchingService,
   ) {}
 
   async multiAgentAnalysis(ticker: string): Promise<MultiAgentResult> {
@@ -140,15 +146,18 @@ export class OrchestratorService {
   }
 
   private async gatherTickerData(ticker: string) {
-    const [quote, technical, fundamental, multifactor, signals, insider] = await Promise.all([
+    const [quote, technical, fundamental, multifactor, signals, insider, regression, hmm, regime] = await Promise.all([
       this.prisma.stockQuote.findFirst({ where: { ticker }, orderBy: { fetchedAt: 'desc' } }),
       this.prisma.technicalAnalysis.findFirst({ where: { ticker }, orderBy: { computedAt: 'desc' } }),
       this.prisma.fundamentalData.findFirst({ where: { ticker }, orderBy: { fetchedAt: 'desc' } }),
       this.prisma.multiFactorScore.findFirst({ where: { ticker }, orderBy: { computedAt: 'desc' } }),
       this.prisma.signal.findMany({ where: { ticker, generatedAt: { gte: new Date(Date.now() - 86400000) } }, orderBy: { score: 'desc' }, take: 5 }),
       this.prisma.insiderTransaction.findMany({ where: { ticker }, orderBy: { filingDate: 'desc' }, take: 10 }),
+      this.regressionService.forecast(ticker, 90, 30).catch(() => null),
+      this.hmmService.analyze(ticker, 252, 2).catch(() => null),
+      this.regimeService.detectRegimes({ ticker, lookbackDays: 252 }).catch(() => null),
     ])
-    return { quote, technical, fundamental, multifactor, signals, insider }
+    return { quote, technical, fundamental, multifactor, signals, insider, regression, hmm, regime }
   }
 
   private async runAgent(role: string, ticker: string, data: any): Promise<AgentResult> {
@@ -157,6 +166,7 @@ export class OrchestratorService {
 Technical: RSI=${data.technical?.rsi14}, MACD=${data.technical?.macdLine}/${data.technical?.macdSignal}, SMA20=${data.technical?.sma20}, SMA50=${data.technical?.sma50}
 Fundamental: P/E=${data.fundamental?.peRatio}, RevGrowth=${data.fundamental?.revenueGrowth}, Margin=${data.fundamental?.profitMargin}
 Multi-Factor Score: ${data.multifactor?.finalScore} (${data.multifactor?.label})
+Quant Insights: OLS Trend=${data.regression?.predictedTrend}, HMM State=${data.hmm?.currentState}, Regime=${data.regime?.currentRegime}
 Price: ${data.quote?.price}, Change: ${data.quote?.changePercent}%
 Recent signals: ${data.signals?.map((s: any) => `${s.label}(${s.score})`).join(', ')}
 Be concise. 3-4 sentences max.`,

@@ -48,6 +48,26 @@
   /* Compat aliases */
   --color-info:    #4f6ef7;
   --color-info-bg: rgba(79, 110, 247, 0.1);
+
+  /* Legacy CSS variables (for components using var(--bg-primary) etc) */
+  --bg-base:       var(--color-bg-base);
+  --bg-primary:    var(--color-bg-primary);
+  --bg-secondary:  var(--color-bg-secondary);
+  --bg-tertiary:   var(--color-bg-tertiary);
+  --bg-elevated:   var(--color-bg-elevated);
+  --bg-card:       var(--color-bg-card);
+  --bg-hover:      var(--color-bg-hover);
+  --border:        var(--color-border);
+  --border-subtle: var(--color-border-subtle);
+  --border-focus:  var(--color-border-focus);
+  --text-primary:   var(--color-text-primary);
+  --text-secondary: var(--color-text-secondary);
+  --text-muted:     var(--color-text-muted);
+  --accent:         var(--color-accent);
+  --bullish:        var(--color-bullish);
+  --bearish:        var(--color-bearish);
+  --caution:        var(--color-caution);
+  --ai:             var(--color-ai);
 }
 
 html {

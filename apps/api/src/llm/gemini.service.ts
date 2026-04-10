@@ -22,6 +22,12 @@ export class GeminiService implements OnModuleInit {
   private readonly baseUrl = 'https://generativelanguage.googleapis.com/v1beta'
   available = false
 
+  // ── Rate Limiting (Free tier: 15 RPM) ──
+  private lastRequestTime = 0
+  private readonly minInterval = 4000 // 4 seconds between calls (~15 RPM)
+  private requestQueue: (() => void)[] = []
+  private processingQueue = false
+
   constructor(private readonly config: ConfigService) {
     this.apiKey = this.config.get('GEMINI_API_KEY') || ''
     this.model = this.config.get('GEMINI_MODEL') || 'gemini-2.0-flash'
@@ -45,14 +51,68 @@ export class GeminiService implements OnModuleInit {
   async checkAvailability(): Promise<boolean> {
     if (!this.apiKey) return false
     try {
-      await axios.get(`${this.baseUrl}/models?key=${this.apiKey}`, {
-        timeout: 10000,
-      })
+      await this.enqueueRequest(() => 
+        axios.get(`${this.baseUrl}/models?key=${this.apiKey}`, {
+          timeout: 10000,
+        })
+      )
       this.available = true
       return true
     } catch {
       this.available = false
       return false
+    }
+  }
+
+  /**
+   * Enqueue a request to respect rate limits.
+   */
+  private async enqueueRequest<T>(fn: () => Promise<T>): Promise<T> {
+    return new Promise((resolve, reject) => {
+      this.requestQueue.push(async () => {
+        try {
+          const result = await this.retryWithBackoff(fn)
+          resolve(result)
+        } catch (err) {
+          reject(err)
+        }
+      })
+      this.processQueue()
+    })
+  }
+
+  private async processQueue() {
+    if (this.processingQueue || this.requestQueue.length === 0) return
+    this.processingQueue = true
+
+    while (this.requestQueue.length > 0) {
+      const now = Date.now()
+      const wait = Math.max(0, this.lastRequestTime + this.minInterval - now)
+      
+      if (wait > 0) {
+        await new Promise(r => setTimeout(r, wait))
+      }
+
+      const next = this.requestQueue.shift()
+      if (next) {
+        this.lastRequestTime = Date.now()
+        await next()
+      }
+    }
+
+    this.processingQueue = false
+  }
+
+  private async retryWithBackoff<T>(fn: () => Promise<T>, retries = 3, delay = 2000): Promise<T> {
+    try {
+      return await fn()
+    } catch (err: any) {
+      if (err?.response?.status === 429 && retries > 0) {
+        this.logger.warn(`Gemini 429 (Rate Limit). Retrying in ${delay}ms...`)
+        await new Promise(r => setTimeout(r, delay))
+        return this.retryWithBackoff(fn, retries - 1, delay * 2)
+      }
+      throw err
     }
   }
 
@@ -68,8 +128,7 @@ export class GeminiService implements OnModuleInit {
   ): Promise<string> {
     if (!this.apiKey) return this.unavailableMessage()
 
-    try {
-      // Gemini uses a single "contents" array with "role" = "user" or "model"
+    return this.enqueueRequest(async () => {
       const contents = messages
         .filter((m) => m.role !== 'system')
         .map((m) => ({
@@ -77,7 +136,6 @@ export class GeminiService implements OnModuleInit {
           parts: [{ text: m.content }],
         }))
 
-      // System instruction goes separately
       const systemMsg = messages.find((m) => m.role === 'system')
       const body: any = {
         contents,
@@ -102,14 +160,7 @@ export class GeminiService implements OnModuleInit {
       const text =
         response.data.candidates?.[0]?.content?.parts?.[0]?.text || ''
       return text.trim()
-    } catch (err: any) {
-      const status = err?.response?.status
-      this.logger.error(`Gemini chat error: ${err.message}`)
-      if (status === 429) {
-        return 'I am currently rate-limited by the Gemini API (free tier: 15 req/min). Please wait a moment and try again.'
-      }
-      return this.unavailableMessage()
-    }
+    })
   }
 
   // ── Text Generation (single prompt) ──
@@ -123,7 +174,7 @@ export class GeminiService implements OnModuleInit {
   ): Promise<string> {
     if (!this.apiKey) return this.unavailableMessage()
 
-    try {
+    return this.enqueueRequest(async () => {
       const body = {
         contents: [
           {
@@ -146,14 +197,7 @@ export class GeminiService implements OnModuleInit {
       const text =
         response.data.candidates?.[0]?.content?.parts?.[0]?.text || ''
       return text.trim()
-    } catch (err: any) {
-      const status = err?.response?.status
-      this.logger.error(`Gemini generate error: ${err.message}`)
-      if (status === 429) {
-        return 'Rate limited. Please wait a moment and try again.'
-      }
-      return this.unavailableMessage()
-    }
+    })
   }
 
   // ── Embeddings ──
@@ -165,7 +209,7 @@ export class GeminiService implements OnModuleInit {
   async embed(text: string): Promise<number[]> {
     if (!this.apiKey) return []
 
-    try {
+    return this.enqueueRequest(async () => {
       const response = await axios.post(
         `${this.baseUrl}/models/${this.embeddingModel}:embedContent?key=${this.apiKey}`,
         {
@@ -176,10 +220,7 @@ export class GeminiService implements OnModuleInit {
       )
 
       return response.data.embedding?.values || []
-    } catch (err: any) {
-      this.logger.error(`Gemini embed error: ${err.message}`)
-      return []
-    }
+    })
   }
 
   /**
@@ -191,8 +232,6 @@ export class GeminiService implements OnModuleInit {
     for (const text of texts) {
       const emb = await this.embed(text)
       embeddings.push(emb)
-      // Small delay to avoid hitting rate limits
-      await new Promise((r) => setTimeout(r, 200))
     }
     return embeddings
   }

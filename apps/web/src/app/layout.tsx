@@ -8,6 +8,7 @@ import { KeyboardShortcuts } from '@/components/KeyboardShortcuts'
 import { warmCache } from '@/lib/cache'
 import { MarketStrip } from '@/components/nav/market-strip'
 import { ChatPanel } from '@/components/chat/ChatPanel'
+import { GlobalSearch } from '@/components/nav/GlobalSearch'
 
 export const metadata: Metadata = {
   title: 'GeoThread — Market Intelligence',
@@ -31,6 +32,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <ToastProvider>
             <ErrorBoundary>
               <div className="flex h-screen overflow-hidden">
+                {/* Global search overlay (triggered by / or Cmd+K) */}
+                <GlobalSearch />
+
                 {/* Icon rail sidebar */}
                 <Sidebar />
 
