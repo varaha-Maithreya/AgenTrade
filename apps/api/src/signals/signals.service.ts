@@ -56,12 +56,19 @@ export class SignalsService {
       },
     })
 
-    // Deduplicate: keep only the highest-scored signal per (ticker, article URL)
-    const seen = new Map<string, boolean>()
+    // Deduplicate: keep only the highest-scored signal per (ticker, unique article)
+    const seen = new Set<string>()
     const signals = raw.filter(s => {
-      const key = `${s.ticker}:${(s as any).article?.url ?? s.articleId}`
+      const article = (s as any).article
+      const url = article?.url ? article.url.split('?')[0].split('#')[0].replace(/\/$/, '') : null
+      const title = article?.title ? article.title.toLowerCase().trim().replace(/[^\w\s]/g, '') : null
+      
+      // Use URL as primary key, fallback to title if URL is missing
+      const articleKey = url || title || s.articleId || s.id
+      const key = `${s.ticker}:${articleKey}`
+      
       if (seen.has(key)) return false
-      seen.set(key, true)
+      seen.add(key)
       return true
     }).slice(0, limit)
 

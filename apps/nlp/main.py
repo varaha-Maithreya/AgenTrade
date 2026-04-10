@@ -175,7 +175,9 @@ def analyze_batch(request: BatchRequest):
 # Add this new endpoint to your existing main.py
 @app.get("/history/{ticker}")
 async def get_price_history(ticker: str, days: int = 400):
+    print(f"[NLP] Fetching history for {ticker} (days={days})")
     try:
+        # Try yfinance first
         stock = yf.Ticker(ticker)
         
         # Fetch daily OHLCV data
@@ -184,31 +186,41 @@ async def get_price_history(ticker: str, days: int = 400):
         
         df = stock.history(start=start, end=end, interval="1d")
         
-        if df.empty:
-            return {"ticker": ticker, "history": []}
-        
-        # Convert to the same format our NestJS service expects
-        history = []
-        prev_close = None
-        
-        for date, row in df.iterrows():
-            close     = float(row['Close'])
-            change    = round(close - prev_close, 2) if prev_close else 0.0
-            change_pct = round((change / prev_close * 100), 2) if prev_close else 0.0
+        if df is not None and not df.empty:
+            print(f"[NLP] Success via yfinance: {len(df)} days for {ticker}")
+            # Convert to the same format our NestJS service expects
+            history = []
+            prev_close = None
             
-            history.append({
-                "date":      date.strftime("%Y-%m-%d"),
-                "open":      round(float(row['Open']),   2),
-                "high":      round(float(row['High']),   2),
-                "low":       round(float(row['Low']),    2),
-                "close":     close,
-                "volume":    int(row['Volume']),
-                "changeAmt": change,
-                "changePct": change_pct,
-            })
-            prev_close = close
+            for date, row in df.iterrows():
+                close     = float(row['Close'])
+                change    = round(close - prev_close, 2) if prev_close else 0.0
+                change_pct = round((change / prev_close * 100), 2) if prev_close else 0.0
+                
+                history.append({
+                    "date":      date.strftime("%Y-%m-%d"),
+                    "open":      round(float(row['Open']),   2),
+                    "high":      round(float(row['High']),   2),
+                    "low":       round(float(row['Low']),    2),
+                    "close":     close,
+                    "volume":    int(row['Volume']),
+                    "changeAmt": change,
+                    "changePct": change_pct,
+                })
+                prev_close = close
+            
+            return {"ticker": ticker, "history": history, "source": "yfinance"}
         
-        return {"ticker": ticker, "history": history}
+        # Fallback to a secondary source (placeholder for Google Finance or similar)
+        # Note: Real scraping would require BeautifulSoup/requests
+        # For now, we'll try a different ticker suffix or just return empty if yf fails
+        print(f"[NLP] yfinance empty for {ticker}, trying fallback...")
+        
+        # If it's a major index like SPY/QQQ, yf is usually reliable. 
+        # For international tickers, yf sometimes needs a suffix.
+
+        return {"ticker": ticker, "history": [], "error": "No data found"}
     
     except Exception as e:
+        print(f"[NLP] Error fetching history for {ticker}: {str(e)}")
         return {"ticker": ticker, "history": [], "error": str(e)}

@@ -39,54 +39,78 @@ export function SectorHeatmap({ sectors }: Props) {
 
   return (
     <div className="bg-bg-card border border-border rounded-lg p-4">
-      <h2 className="text-sm font-medium text-text-secondary mb-3">Sector Heatmap</h2>
-      <div className="grid grid-cols-4 gap-2">
+      <h2 className="text-sm font-medium text-text-secondary mb-3">Sector Recommendations</h2>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
         {sectors.map(sector => {
           const score = sector.avgScore ?? sector.score ?? 50
           const intensity = Math.max(0.3, (sector.articleCount ?? sector.signalCount ?? 0) / maxArticles)
           const isPositive = score >= 50
           const sparkData = generateSparkline(sector.slug, score, sector.direction)
           const strokeColor = isPositive ? '#22c55e' : '#ef4444'
+          const topTicker = (sector as any).topTicker
+          const topScore = (sector as any).topScore
 
           return (
             <Link
               key={sector.slug}
               href={`/sector/${sector.slug}`}
-              className="group relative rounded-md p-3 border border-border-subtle hover:border-accent/30 transition-all"
+              className="group relative rounded-md p-3 border border-border-subtle hover:border-accent/30 transition-all flex flex-col justify-between min-h-[110px]"
               style={{
                 background: isPositive
                   ? `rgba(34, 197, 94, ${intensity * 0.12})`
                   : `rgba(239, 68, 68, ${intensity * 0.12})`,
               }}
             >
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-medium text-text-primary truncate leading-tight">
-                  {sector.sectorName ?? sector.name}
-                </span>
-                <span className={`text-xs tabular-nums font-bold shrink-0 ml-1 ${scoreColor(score)}`}>
-                  {formatScore(score)}
-                </span>
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-xs font-bold text-text-primary truncate leading-tight">
+                    {sector.sectorName ?? sector.name}
+                  </span>
+                  <span className={`text-[11px] tabular-nums font-bold shrink-0 ml-1 ${scoreColor(score)}`}>
+                    {formatScore(score)}
+                  </span>
+                </div>
+                
+                {/* Recommendation badge */}
+                {topTicker && (
+                  <div className="mt-1 mb-2">
+                    <span className="text-[9px] text-text-muted uppercase tracking-tighter">Top Pick:</span>
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <span className="text-[10px] font-bold text-accent px-1.5 py-0.5 bg-accent/10 border border-accent/20 rounded">
+                        {topTicker}
+                      </span>
+                      {topScore && (
+                        <span className={`text-[9px] font-medium ${scoreColor(topScore)}`}>
+                          {formatScore(topScore)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
-              <div className="my-1">
-                <LineChart
-                  width={60}
-                  height={30}
-                  data={sparkData}
-                  margin={{ top: 2, right: 0, bottom: 2, left: 0 }}
-                >
-                  <Line
-                    type="monotone"
-                    dataKey="v"
-                    stroke={strokeColor}
-                    strokeWidth={1.5}
-                    dot={false}
-                    isAnimationActive={false}
-                  />
-                </LineChart>
-              </div>
-              <div className="flex items-center justify-between text-[10px] text-text-muted">
-                <span>{sector.direction}</span>
-                <span>{sector.articleCount ?? sector.signalCount ?? 0} articles</span>
+
+              <div>
+                <div className="my-1">
+                  <LineChart
+                    width={60}
+                    height={20}
+                    data={sparkData}
+                    margin={{ top: 2, right: 0, bottom: 2, left: 0 }}
+                  >
+                    <Line
+                      type="monotone"
+                      dataKey="v"
+                      stroke={strokeColor}
+                      strokeWidth={1.5}
+                      dot={false}
+                      isAnimationActive={false}
+                    />
+                  </LineChart>
+                </div>
+                <div className="flex items-center justify-between text-[9px] text-text-muted mt-1">
+                  <span className="capitalize">{sector.direction}</span>
+                  <span>{sector.articleCount ?? sector.signalCount ?? 0} signals</span>
+                </div>
               </div>
             </Link>
           )

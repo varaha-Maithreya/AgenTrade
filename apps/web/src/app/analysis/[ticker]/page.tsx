@@ -8,7 +8,7 @@ import { InsiderPanel } from '@/components/analysis/insider-panel'
 import { SignalHistory } from '@/components/analysis/signal-history'
 import { formatPrice, formatPercent, changeColor, scoreColor, scoreBgColor, formatScore } from '@/lib/utils'
 import Link from 'next/link'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, Calculator, Search } from 'lucide-react'
 
 export const dynamic = 'force-dynamic'
 
@@ -36,28 +36,47 @@ export default async function AnalysisPage({ params }: Props) {
   return (
     <div className="p-4 space-y-4">
       {/* Header */}
-      <div className="flex items-center gap-4">
-        <Link href="/" className="text-text-muted hover:text-text-primary">
-          <ArrowLeft className="w-4 h-4" />
-        </Link>
-        <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-xl font-bold">{ticker.toUpperCase()}</h1>
-            <span className="text-sm text-text-secondary">{data.companyName}</span>
-            {multiFactorScore && (
-              <span className={`text-xs font-medium px-2 py-0.5 rounded border ${scoreBgColor(multiFactorScore.finalScore)}`}>
-                {multiFactorScore.label} · {formatScore(multiFactorScore.finalScore)}
-              </span>
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-4">
+          <Link href="/" className="text-text-muted hover:text-text-primary">
+            <ArrowLeft className="w-4 h-4" />
+          </Link>
+          <div>
+            <div className="flex items-center gap-3">
+              <h1 className="text-xl font-bold">{ticker.toUpperCase()}</h1>
+              <span className="text-sm text-text-secondary">{data.companyName}</span>
+              {multiFactorScore && (
+                <span className={`text-xs font-medium px-2 py-0.5 rounded border ${scoreBgColor(multiFactorScore.finalScore)}`}>
+                  {multiFactorScore.label} · {formatScore(multiFactorScore.finalScore)}
+                </span>
+              )}
+            </div>
+            {quote && (
+              <div className="flex items-center gap-3 mt-1">
+                <span className="text-2xl font-bold tabular-nums">{formatPrice(quote.price)}</span>
+                <span className={`text-sm font-medium tabular-nums ${changeColor(quote.change)}`}>
+                  {quote.change >= 0 ? '+' : ''}{quote.change.toFixed(2)} ({formatPercent(quote.changePercent)})
+                </span>
+              </div>
             )}
           </div>
-          {quote && (
-            <div className="flex items-center gap-3 mt-1">
-              <span className="text-2xl font-bold tabular-nums">{formatPrice(quote.price)}</span>
-              <span className={`text-sm font-medium tabular-nums ${changeColor(quote.change)}`}>
-                {quote.change >= 0 ? '+' : ''}{quote.change.toFixed(2)} ({formatPercent(quote.changePercent)})
-              </span>
-            </div>
-          )}
+        </div>
+        
+        <div className="flex items-center gap-2">
+          <Link
+            href={`/quant?ticker=${ticker.toUpperCase()}`}
+            className="flex items-center gap-2 px-3 py-1.5 bg-bg-elevated border border-border hover:border-accent/40 text-[11px] font-medium text-text-secondary hover:text-accent rounded-sm transition-colors"
+          >
+            <Calculator className="w-3.5 h-3.5" />
+            Quant Tools
+          </Link>
+          <Link
+            href={`/analysis`}
+            className="flex items-center gap-2 px-3 py-1.5 bg-bg-elevated border border-border hover:border-accent/40 text-[11px] font-medium text-text-secondary hover:text-accent rounded-sm transition-colors"
+          >
+            <Search className="w-3.5 h-3.5" />
+            New Analysis
+          </Link>
         </div>
       </div>
 

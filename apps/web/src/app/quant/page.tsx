@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, Suspense } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { cn } from '@/lib/utils'
 
 // ── Types ──
@@ -224,9 +225,28 @@ const ALGOS: AlgoDoc[] = [
     color: '#a855f7',
     icon: '🧠',
   },
+  {
+    id: 'timesfm',
+    category: 'Foundation Model',
+    title: 'TimesFM Zero-Shot Forecast',
+    subtitle: "Google Research's Time-series Foundation Model",
+    formula: 'PatchTransformer(x) → Forecast(y)',
+    explanation:
+      "TimesFM (Time-series Foundation Model) is a 200M parameter transformer model trained by Google on 100 billion real-world time points. Unlike traditional models (ARIMA, LSTM) that need training on specific stocks, TimesFM is 'zero-shot' — it has learned the universal patterns of time series and can forecast any stock immediately without retraining. It uses a patch-based architecture to capture both local trends and long-term seasonalities.",
+    howToRead:
+      "The forecast line shows the model's point estimate. Shaded regions represent uncertainty patches. High confidence (>0.8) means the stock follows a pattern the model has seen many times before. TimesFM is particularly good at spotting trend reversals that traditional linear models miss.",
+    example: 'NVDA: Trend continuation expected for 14 days, then consolidation. Confidence 0.92.',
+    params: [
+      { name: 'ticker', desc: 'Stock symbol' },
+      { name: 'horizon', desc: 'Forecast horizon (default 32 days)' },
+    ],
+    endpoint: 'GET /api/quant/timesfm/forecast',
+    color: '#4285F4',
+    icon: '🤖',
+  },
 ]
 
-const CATEGORIES = ['All', 'Backtesting', 'Simulation', 'Optimization', 'Options', 'Analysis', 'Detection', 'Sizing', 'Risk', 'Forecasting']
+const CATEGORIES = ['All', 'Backtesting', 'Simulation', 'Optimization', 'Options', 'Analysis', 'Detection', 'Sizing', 'Risk', 'Forecasting', 'Foundation Model']
 
 // ── 3D Canvas Component ──
 
@@ -1047,18 +1067,25 @@ interface BacktestResult {
   profitFactor: number
 }
 
-function BacktestTool() {
+function BacktestTool({ defaultTicker }: { defaultTicker?: string | null }) {
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<BacktestResult | null>(null)
   const [form, setForm] = useState({
-    ticker: 'AAPL',
+    ticker: defaultTicker || 'AAPL',
     strategy: 'ma_cross',
     startDate: '2025-01-01',
     endDate: new Date().toISOString().split('T')[0],
     initialCapital: '10000',
   })
+
+  useEffect(() => {
+    if (defaultTicker) {
+      setForm(f => ({ ...f, ticker: defaultTicker }))
+      setOpen(true) // Auto-open if a ticker is provided
+    }
+  }, [defaultTicker])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -1165,12 +1192,19 @@ interface MonteCarloResult {
   sigma?: number
 }
 
-function MonteCarloTool() {
+function MonteCarloTool({ defaultTicker }: { defaultTicker?: string | null }) {
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<MonteCarloResult | null>(null)
-  const [form, setForm] = useState({ ticker: 'AAPL', days: '30', numSimulations: '1000' })
+  const [form, setForm] = useState({ ticker: defaultTicker || 'AAPL', days: '30', numSimulations: '1000' })
+
+  useEffect(() => {
+    if (defaultTicker) {
+      setForm(f => ({ ...f, ticker: defaultTicker }))
+      setOpen(true)
+    }
+  }, [defaultTicker])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -1392,13 +1426,20 @@ interface MVOResult {
   sharpeRatio: number
 }
 
-function MVOTool() {
+function MVOTool({ defaultTickers }: { defaultTickers?: string[] }) {
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<MVOResult | null>(null)
-  const [tickers, setTickers] = useState('AAPL,NVDA,MSFT,GOOGL')
+  const [tickers, setTickers] = useState(defaultTickers?.join(',') || 'AAPL,NVDA,MSFT,GOOGL')
   const [riskAversion, setRiskAversion] = useState(3)
+
+  useEffect(() => {
+    if (defaultTickers && defaultTickers.length > 0) {
+      setTickers(defaultTickers.join(','))
+      setOpen(true)
+    }
+  }, [defaultTickers])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -1512,12 +1553,19 @@ interface RegimeResult {
   regimeLabels: string[]
 }
 
-function RegimeTool() {
+function RegimeTool({ defaultTicker }: { defaultTicker?: string | null }) {
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<RegimeResult | null>(null)
-  const [form, setForm] = useState({ ticker: 'SPY', lookbackDays: '252' })
+  const [form, setForm] = useState({ ticker: defaultTicker || 'SPY', lookbackDays: '252' })
+
+  useEffect(() => {
+    if (defaultTicker) {
+      setForm(f => ({ ...f, ticker: defaultTicker }))
+      setOpen(true)
+    }
+  }, [defaultTicker])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -1645,12 +1693,19 @@ interface RegressionForecastResult {
   forecast: { day: number; date: string; price: number; upper95: number; lower95: number }[]
 }
 
-function RegressionTool() {
+function RegressionTool({ defaultTicker }: { defaultTicker?: string | null }) {
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<RegressionForecastResult | null>(null)
-  const [form, setForm] = useState({ ticker: 'SPY', lookbackDays: '90', forecastDays: '30' })
+  const [form, setForm] = useState({ ticker: defaultTicker || 'SPY', lookbackDays: '90', forecastDays: '30' })
+
+  useEffect(() => {
+    if (defaultTicker) {
+      setForm(f => ({ ...f, ticker: defaultTicker }))
+      setOpen(true)
+    }
+  }, [defaultTicker])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -1774,12 +1829,19 @@ interface HMMForecastResult {
   regimeSummary: string
 }
 
-function HMMTool() {
+function HMMTool({ defaultTicker }: { defaultTicker?: string | null }) {
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<HMMForecastResult | null>(null)
-  const [form, setForm] = useState({ ticker: 'SPY', lookbackDays: '252', numStates: '2' })
+  const [form, setForm] = useState({ ticker: defaultTicker || 'SPY', lookbackDays: '252', numStates: '2' })
+
+  useEffect(() => {
+    if (defaultTicker) {
+      setForm(f => ({ ...f, ticker: defaultTicker }))
+      setOpen(true)
+    }
+  }, [defaultTicker])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -1894,18 +1956,136 @@ function HMMTool() {
   )
 }
 
+// ── TimesFM Tool ──
+
+interface TimesFMResult {
+  ticker: string
+  model: string
+  horizon: number
+  forecast: { step: number; price: number; upper: number; lower: number; confidence: number }[]
+  metrics: { estimatedVol: number; driftScore: number; confidence: number }
+}
+
+function TimesFMTool({ defaultTicker }: { defaultTicker?: string | null }) {
+  const [open, setOpen] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [result, setResult] = useState<TimesFMResult | null>(null)
+  const [form, setForm] = useState({ ticker: defaultTicker || 'NVDA', horizon: '32' })
+
+  useEffect(() => {
+    if (defaultTicker) {
+      setForm(f => ({ ...f, ticker: defaultTicker }))
+      setOpen(true)
+    }
+  }, [defaultTicker])
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setLoading(true); setError(null); setResult(null)
+    try {
+      const res = await fetch(`/api/quant/timesfm/forecast?ticker=${form.ticker.toUpperCase()}&horizon=${form.horizon}`)
+      if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`)
+      setResult(await res.json())
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Request failed')
+    } finally { setLoading(false) }
+  }
+
+  return (
+    <div className="bg-bg-secondary rounded-lg border border-border p-4">
+      <button onClick={() => setOpen((o) => !o)} className="w-full flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <span className="text-xl">🤖</span>
+          <div className="text-left">
+            <h3 className="text-sm font-semibold text-text-primary">TimesFM Forecast</h3>
+            <p className="text-xs text-text-secondary">Google Foundation Model for zero-shot time-series forecasting</p>
+          </div>
+        </div>
+        <span className="text-text-muted text-lg">{open ? '▲' : '▼'}</span>
+      </button>
+      {open && (
+        <div className="mt-4 space-y-4">
+          <form onSubmit={handleSubmit} className="grid grid-cols-2 gap-3">
+            <div>
+              <label className={labelCls}>Ticker</label>
+              <input className={inputCls} value={form.ticker} onChange={(e) => setForm({ ...form, ticker: e.target.value })} placeholder="NVDA" required />
+            </div>
+            <div>
+              <label className={labelCls}>Horizon (days)</label>
+              <input type="number" className={inputCls} value={form.horizon} onChange={(e) => setForm({ ...form, horizon: e.target.value })} min="1" max="96" required />
+            </div>
+            <div className="col-span-2">
+              <button type="submit" disabled={loading} className="w-full bg-ai hover:bg-ai/80 disabled:opacity-50 text-white text-sm font-medium rounded-md px-4 py-2 transition-colors">
+                {loading ? <Spinner /> : 'Run TimesFM Inference'}
+              </button>
+            </div>
+          </form>
+          {error && <p className="text-bearish text-sm">{error}</p>}
+          {result && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-3 gap-2">
+                <StatBox label="Model" value={result.model} />
+                <StatBox label="Drift Score" value={`${result.metrics.driftScore > 0 ? '+' : ''}${result.metrics.driftScore}%`} color={result.metrics.driftScore > 0 ? 'text-bullish' : 'text-bearish'} />
+                <StatBox label="Confidence" value={`${(result.metrics.confidence * 100).toFixed(0)}%`} />
+              </div>
+              
+              <div className="bg-bg-primary rounded p-3 border border-border overflow-hidden">
+                <p className="text-[10px] text-text-muted uppercase tracking-wider mb-2 font-semibold">Forecast (First 10 steps)</p>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs font-mono tabular-nums">
+                    <thead>
+                      <tr className="text-text-muted text-left border-b border-border">
+                        <th className="pb-1">Day</th>
+                        <th className="pb-1 text-right">Price</th>
+                        <th className="pb-1 text-right">Range</th>
+                        <th className="pb-1 text-right">Conf</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border-subtle">
+                      {result.forecast.slice(0, 10).map((f) => (
+                        <tr key={f.step}>
+                          <td className="py-1 text-text-secondary">{f.step}</td>
+                          <td className="py-1 text-right font-bold text-text-primary">${f.price.toFixed(2)}</td>
+                          <td className="py-1 text-right text-text-muted text-[10px]">
+                            ${f.lower.toFixed(1)}–${f.upper.toFixed(1)}
+                          </td>
+                          <td className="py-1 text-right">
+                            <div className="inline-block w-8 h-1 bg-bg-tertiary rounded-full overflow-hidden">
+                              <div className="h-full bg-ai" style={{ width: `${f.confidence * 100}%` }} />
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 // ── Tools Tab ──
 
-function ToolsTab() {
+interface ToolsTabProps {
+  ticker?: string | null
+}
+
+function ToolsTab({ ticker }: ToolsTabProps) {
   return (
     <div className="space-y-3 max-w-2xl">
-      <BacktestTool />
-      <MonteCarloTool />
+      <BacktestTool defaultTicker={ticker} />
+      <MonteCarloTool defaultTicker={ticker} />
+      <TimesFMTool defaultTicker={ticker} />
       <BlackScholesTool />
-      <MVOTool />
-      <RegimeTool />
-      <RegressionTool />
-      <HMMTool />
+      <MVOTool defaultTickers={ticker ? [ticker] : undefined} />
+      <RegimeTool defaultTicker={ticker} />
+      <RegressionTool defaultTicker={ticker} />
+      <HMMTool defaultTicker={ticker} />
     </div>
   )
 }
@@ -1913,10 +2093,21 @@ function ToolsTab() {
 // ── Main Page ──
 
 export default function QuantPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-center text-text-muted">Loading Quant Engine...</div>}>
+      <QuantPageContent />
+    </Suspense>
+  )
+}
+
+function QuantPageContent() {
   const [tab, setTab] = useState<'tools' | 'docs'>('tools')
   const [activeCategory, setActiveCategory] = useState('All')
   const [selectedAlgo, setSelectedAlgo] = useState<AlgoDoc | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+
+  const searchParams = useSearchParams()
+  const tickerFromUrl = searchParams.get('ticker')
 
   const filtered = ALGOS.filter((a) => {
     const matchCategory = activeCategory === 'All' || a.category === activeCategory
@@ -1959,7 +2150,7 @@ export default function QuantPage() {
         </div>
 
         {/* Tools Tab */}
-        {tab === 'tools' && <ToolsTab />}
+        {tab === 'tools' && <ToolsTab ticker={tickerFromUrl} />}
 
         {/* Docs Tab */}
         {tab === 'docs' && (

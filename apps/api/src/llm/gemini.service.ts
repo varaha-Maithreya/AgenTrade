@@ -24,7 +24,7 @@ export class GeminiService implements OnModuleInit {
 
   // ── Rate Limiting (Free tier: 15 RPM) ──
   private lastRequestTime = 0
-  private readonly minInterval = 4000 // 4 seconds between calls (~15 RPM)
+  private readonly minInterval = 5000 // 5 seconds between calls (~12 RPM) to be safe
   private requestQueue: (() => void)[] = []
   private processingQueue = false
 
@@ -43,8 +43,8 @@ export class GeminiService implements OnModuleInit {
     try {
       await this.checkAvailability()
       this.logger.log(`Gemini service available (model: ${this.model})`)
-    } catch {
-      this.logger.warn('Gemini API unreachable — LLM features disabled')
+    } catch (err: any) {
+      this.logger.warn(`Gemini API unreachable — LLM features disabled: ${err.message}`)
     }
   }
 
@@ -75,8 +75,10 @@ export class GeminiService implements OnModuleInit {
           resolve(result)
         } catch (err) {
           reject(err)
+        } finally {
+          this.lastRequestTime = Date.now() // Update after request finishes
         }
-      })
+      });
       this.processQueue()
     })
   }
@@ -95,7 +97,8 @@ export class GeminiService implements OnModuleInit {
 
       const next = this.requestQueue.shift()
       if (next) {
-        this.lastRequestTime = Date.now()
+        // We don't set lastRequestTime here anymore, it's set in the wrapper above
+        // to ensure we wait 5s AFTER the previous request completed.
         await next()
       }
     }
@@ -107,9 +110,11 @@ export class GeminiService implements OnModuleInit {
     try {
       return await fn()
     } catch (err: any) {
-      if (err?.response?.status === 429 && retries > 0) {
-        this.logger.warn(`Gemini 429 (Rate Limit). Retrying in ${delay}ms...`)
-        await new Promise(r => setTimeout(r, delay))
+      if ((err?.response?.status === 429 || err?.response?.status === 503) && retries > 0) {
+        const jitter = Math.random() * 1000
+        const totalDelay = delay + jitter
+        this.logger.warn(`Gemini ${err.response.status}. Retrying in ${Math.round(totalDelay)}ms...`)
+        await new Promise(r => setTimeout(r, totalDelay))
         return this.retryWithBackoff(fn, retries - 1, delay * 2)
       }
       throw err

@@ -516,13 +516,13 @@ RULES:
       },
       {
         name: 'run_backtest',
-        description: 'Run momentum strategy backtest for a ticker. Returns Sharpe ratio, max drawdown, win rate.',
+        description: 'Run ma_cross strategy backtest for a ticker. Returns Sharpe ratio, max drawdown, win rate.',
         parameters: 'ticker (required)',
         execute: async (params) => {
           try {
             return await this.backtestService.runBacktest({
               ticker: params.ticker?.toUpperCase() || '',
-              strategy: 'momentum',
+              strategy: 'ma_cross',
               startDate: new Date(Date.now() - 252 * 86400000),
               endDate: new Date(),
               initialCapital: 100000,

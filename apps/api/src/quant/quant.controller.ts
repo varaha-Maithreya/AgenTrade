@@ -9,6 +9,7 @@ import { FactorExposureService } from './factor-exposure.service'
 import { RegimeSwitchingService } from './regime-switching.service'
 import { RegressionService } from './regression.service'
 import { HMMService } from './hmm.service'
+import { TimesFMService } from './timesfm.service'
 import type {
   MVOParams,
   FrontierParams,
@@ -30,6 +31,7 @@ export class QuantController {
     private regimeSwitchingService: RegimeSwitchingService,
     private regressionService: RegressionService,
     private hmmService: HMMService,
+    private timesFMService: TimesFMService,
   ) {}
 
   @ApiOperation({ summary: 'Get portfolio risk metrics' })
@@ -504,6 +506,22 @@ export class QuantController {
         ticker.toUpperCase(),
         lookbackDays ?? 252,
         numStates ?? 2,
+      )
+    } catch (err: unknown) {
+      return { error: err instanceof Error ? err.message : 'Unknown error' }
+    }
+  }
+
+  @ApiOperation({ summary: 'TimesFM foundation model time-series forecast (Google Research)' })
+  @ApiQuery({ name: 'ticker', description: 'Stock ticker symbol', example: 'NVDA' })
+  @ApiQuery({ name: 'horizon', description: 'Forecast horizon in days', example: '32' })
+  @Get('timesfm/forecast')
+  async timesFMForecast(@Query('ticker') ticker: string, @Query('horizon') horizon?: string) {
+    if (!ticker) return { error: 'Provide a ticker' }
+    try {
+      return await this.timesFMService.forecast(
+        ticker.toUpperCase(),
+        horizon ? parseInt(horizon, 10) : 32,
       )
     } catch (err: unknown) {
       return { error: err instanceof Error ? err.message : 'Unknown error' }

@@ -38,9 +38,19 @@ export class OverviewService {
         ? Math.round(signals.reduce((sum, s) => sum + s.score, 0) / signals.length)
         : 50
 
-    const sectorHeatmap = sectors.map((sector) => {
+    const sectorHeatmap = await Promise.all(sectors.map(async (sector) => {
       const sectorTickers = sector.companies.map((c) => c.ticker)
       const sectorSignals = signals.filter((s) => sectorTickers.includes(s.ticker))
+
+      // Find top recommendation in sector using MultiFactorScore
+      const topMF = await this.prisma.multiFactorScore.findFirst({
+        where: {
+          ticker: { in: sectorTickers },
+          computedAt: { gte: since },
+        },
+        orderBy: { finalScore: 'desc' },
+        select: { ticker: true, finalScore: true, finalLabel: true },
+      })
 
       const avgScore =
         sectorSignals.length > 0
@@ -63,9 +73,10 @@ export class OverviewService {
         direction,
         signalCount: sectorSignals.length,
         companyCount: sector.companies.length,
-        topTicker: sectorSignals[0]?.ticker || null,
+        topTicker: topMF?.ticker || sectorSignals[0]?.ticker || null,
+        topScore: topMF?.finalScore || sectorSignals[0]?.score || null,
       }
-    })
+    }))
 
     const macroEventsToday = await this.prisma.article.count({
       where: {
