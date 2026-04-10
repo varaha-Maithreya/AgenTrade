@@ -1,0 +1,139 @@
+@import "tailwindcss";
+
+/* GeoThread Terminal Palette v2 */
+@theme {
+  /* Backgrounds (5 levels) */
+  --color-bg-base:       #07070b;
+  --color-bg-primary:    #0d0d12;
+  --color-bg-secondary:  #111118;
+  --color-bg-tertiary:   #16161f;
+  --color-bg-elevated:   #1c1c28;
+  --color-bg-card:       #16161f;
+  --color-bg-hover:      #1c1c28;
+
+  /* Borders */
+  --color-border:        #252535;
+  --color-border-subtle: #1a1a27;
+  --color-border-focus:  #3b4fd8;
+
+  /* Text (4 levels) */
+  --color-text-primary:   #e8e8f0;
+  --color-text-secondary: #9898b0;
+  --color-text-muted:     #52526a;
+  --color-text-disabled:  #30303f;
+
+  /* Primary Accent */
+  --color-accent:       #4f6ef7;
+  --color-accent-hover: #6b85ff;
+  --color-accent-dim:   rgba(79, 110, 247, 0.08);
+
+  /* Signal colors */
+  --color-bullish:     #00d68f;
+  --color-bullish-dim: rgba(0, 214, 143, 0.07);
+  --color-bullish-bg:  rgba(0, 214, 143, 0.1);
+  --color-bearish:     #f5443c;
+  --color-bearish-dim: rgba(245, 68, 60, 0.07);
+  --color-bearish-bg:  rgba(245, 68, 60, 0.1);
+  --color-caution:     #f0a500;
+  --color-caution-dim: rgba(240, 165, 0, 0.07);
+  --color-caution-bg:  rgba(240, 165, 0, 0.1);
+  --color-neutral:     #6e8aad;
+  --color-neutral-bg:  rgba(110, 138, 173, 0.08);
+
+  /* AI accent */
+  --color-ai:     #a855f7;
+  --color-ai-dim: rgba(168, 85, 247, 0.08);
+  --color-ai-bg:  rgba(168, 85, 247, 0.1);
+
+  /* Compat aliases */
+  --color-info:    #4f6ef7;
+  --color-info-bg: rgba(79, 110, 247, 0.1);
+}
+
+html {
+  color-scheme: dark;
+}
+
+body {
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Monospace numbers - Bloomberg style */
+.num {
+  font-family: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.mono-nums {
+  font-family: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: var(--color-bg-base); }
+::-webkit-scrollbar-thumb { background: var(--color-border); border-radius: 2px; }
+::-webkit-scrollbar-thumb:hover { background: var(--color-text-muted); }
+
+/* Signal row left-border accents */
+.signal-row-bullish { border-left: 2px solid var(--color-bullish); }
+.signal-row-bearish { border-left: 2px solid var(--color-bearish); }
+.signal-row-caution { border-left: 2px solid var(--color-caution); }
+.signal-row-neutral { border-left: 2px solid transparent; }
+
+/* Panel header label */
+.panel-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+/* Status dot blink */
+@keyframes blink-dot {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.3; }
+}
+.blink { animation: blink-dot 1.4s ease-in-out infinite; }
+
+/* Live data pulse */
+@keyframes live-pulse {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.6; }
+}
+.live { animation: live-pulse 2s ease-in-out infinite; }
+
+/* Chart animations */
+@keyframes drawLine {
+  from { stroke-dashoffset: 2000; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes pulseGlow {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; box-shadow: 0 0 8px currentColor; }
+}
+.animate-draw-line {
+  stroke-dasharray: 2000;
+  stroke-dashoffset: 2000;
+  animation: drawLine 1.5s ease-out forwards;
+}
+.animate-fade-in-up {
+  animation: fadeInUp 0.4s ease-out forwards;
+}
+.animate-pulse-glow {
+  animation: pulseGlow 2s ease-in-out infinite;
+}

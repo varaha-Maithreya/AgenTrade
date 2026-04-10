@@ -1,0 +1,513 @@
+import { Body, Controller, Get, Post, Query } from '@nestjs/common'
+import { ApiTags, ApiOperation, ApiQuery, ApiBody } from '@nestjs/swagger'
+import { QuantService } from './quant.service'
+import { MonteCarloService } from './montecarlo.service'
+import { BacktestService } from './backtest.service'
+import { PortfolioOptimizerService } from './optimizer.service'
+import { OptionsPricingService } from './options.service'
+import { FactorExposureService } from './factor-exposure.service'
+import { RegimeSwitchingService } from './regime-switching.service'
+import { RegressionService } from './regression.service'
+import { HMMService } from './hmm.service'
+import type {
+  MVOParams,
+  FrontierParams,
+  RiskParityParams,
+  KellyParams,
+  RebalanceParams,
+} from './optimizer.service'
+
+@ApiTags('quant')
+@Controller('api/quant')
+export class QuantController {
+  constructor(
+    private quantService: QuantService,
+    private monteCarloService: MonteCarloService,
+    private backtestService: BacktestService,
+    private optimizer: PortfolioOptimizerService,
+    private optionsPricingService: OptionsPricingService,
+    private factorExposureService: FactorExposureService,
+    private regimeSwitchingService: RegimeSwitchingService,
+    private regressionService: RegressionService,
+    private hmmService: HMMService,
+  ) {}
+
+  @ApiOperation({ summary: 'Get portfolio risk metrics' })
+  @Get('risk')
+  async getPortfolioRisk() {
+    return this.quantService.getPortfolioRisk()
+  }
+
+  @ApiOperation({ summary: 'Get correlation matrix for given tickers' })
+  @ApiQuery({ name: 'tickers', description: 'Comma-separated list of tickers', example: 'AAPL,NVDA,MSFT' })
+  @Get('correlation')
+  async getCorrelation(@Query('tickers') tickersStr: string) {
+    const tickers = (tickersStr || '').split(',').map(t => t.trim().toUpperCase()).filter(Boolean)
+    if (tickers.length < 2) {
+      return { error: 'Provide at least 2 tickers separated by commas' }
+    }
+    return this.quantService.getCorrelationMatrix(tickers)
+  }
+
+  @ApiOperation({ summary: 'Detect market regime for a ticker' })
+  @ApiQuery({ name: 'ticker', description: 'Stock ticker symbol', example: 'NVDA' })
+  @Get('regime')
+  async getRegime(@Query('ticker') ticker: string) {
+    if (!ticker) return { error: 'Provide a ticker' }
+    return this.quantService.detectRegime(ticker.toUpperCase())
+  }
+
+  @ApiOperation({ summary: 'Compare relative value between two tickers' })
+  @ApiQuery({ name: 't1', description: 'First ticker symbol', example: 'NVDA' })
+  @ApiQuery({ name: 't2', description: 'Second ticker symbol', example: 'AMD' })
+  @Get('compare')
+  async compareRelativeValue(
+    @Query('t1') t1: string,
+    @Query('t2') t2: string,
+  ) {
+    if (!t1 || !t2) return { error: 'Provide t1 and t2' }
+    return this.quantService.compareRelativeValue(t1.toUpperCase(), t2.toUpperCase())
+  }
+
+  @ApiOperation({ summary: 'Run Monte Carlo portfolio simulation' })
+  @ApiBody({
+    description: 'Portfolio simulation parameters',
+    examples: {
+      default: {
+        summary: 'Portfolio simulation',
+        value: { tickers: ['AAPL', 'NVDA'], days: 30, numSimulations: 10000, confidenceLevel: 0.95 },
+      },
+    },
+  })
+  @Post('montecarlo/portfolio')
+  async runPortfolioSimulation(@Body() body: { tickers: string[]; days: number; numSimulations?: number; confidenceLevel?: number; weights?: Record<string, number> }) {
+    if (!body.tickers || body.tickers.length === 0) {
+      return { error: 'Provide at least one ticker' }
+    }
+    if (!body.days || body.days < 1) {
+      return { error: 'Provide a valid number of days' }
+    }
+    return this.monteCarloService.runPortfolioSimulation({
+      tickers: body.tickers,
+      days: body.days,
+      numSimulations: body.numSimulations,
+      confidenceLevel: body.confidenceLevel,
+      weights: body.weights,
+    })
+  }
+
+  @ApiOperation({ summary: 'Run Monte Carlo single stock simulation' })
+  @ApiBody({
+    description: 'Single stock simulation parameters',
+    examples: {
+      default: {
+        summary: 'Stock simulation',
+        value: { ticker: 'NVDA', days: 30, numSimulations: 10000 },
+      },
+    },
+  })
+  @Post('montecarlo/stock')
+  async runSingleStockSimulation(@Body() body: { ticker: string; days: number; numSimulations?: number; currentPrice?: number }) {
+    if (!body.ticker) {
+      return { error: 'Provide a ticker' }
+    }
+    if (!body.days || body.days < 1) {
+      return { error: 'Provide a valid number of days' }
+    }
+    return this.monteCarloService.runSingleStockSimulation({
+      ticker: body.ticker,
+      days: body.days,
+      numSimulations: body.numSimulations,
+      currentPrice: body.currentPrice,
+    })
+  }
+
+  @ApiOperation({ summary: 'Run scenario analysis' })
+  @ApiBody({
+    description: 'Scenario analysis parameters',
+    examples: {
+      default: {
+        summary: 'Scenario analysis',
+        value: {
+          ticker: 'NVDA',
+          days: 30,
+          scenarios: [
+            { name: 'Bull', driftAdjustment: 0.02, volAdjustment: 0.8 },
+            { name: 'Base', driftAdjustment: 0, volAdjustment: 1 },
+            { name: 'Bear', driftAdjustment: -0.02, volAdjustment: 1.5 },
+          ],
+        },
+      },
+    },
+  })
+  @Post('montecarlo/scenarios')
+  async runScenarioAnalysis(@Body() body: { ticker: string; days: number; numSimulations?: number; scenarios: { name: string; driftAdjustment: number; volAdjustment: number }[] }) {
+    if (!body.ticker) {
+      return { error: 'Provide a ticker' }
+    }
+    if (!body.days || body.days < 1) {
+      return { error: 'Provide a valid number of days' }
+    }
+    if (!body.scenarios || body.scenarios.length === 0) {
+      return { error: 'Provide at least one scenario' }
+    }
+    return this.monteCarloService.runScenarioAnalysis({
+      ticker: body.ticker,
+      days: body.days,
+      numSimulations: body.numSimulations,
+      scenarios: body.scenarios,
+    })
+  }
+
+  @ApiOperation({ summary: 'Mean-variance portfolio optimization' })
+  @ApiBody({
+    description: 'MVO parameters',
+    examples: {
+      default: {
+        summary: 'Mean-variance optimization',
+        value: { tickers: ['AAPL', 'NVDA', 'MSFT'], targetReturn: 0.15 },
+      },
+    },
+  })
+  @Post('optimize/mvo')
+  async meanVarianceOptimize(@Body() params: MVOParams) {
+    if (!params.tickers || params.tickers.length < 2) {
+      return { error: 'Provide at least 2 tickers' }
+    }
+    params.tickers = params.tickers.map(t => t.toUpperCase())
+    return this.optimizer.optimizeMeanVariance(params)
+  }
+
+  @ApiOperation({ summary: 'Generate efficient frontier points' })
+  @ApiBody({
+    description: 'Frontier parameters',
+    examples: {
+      default: {
+        summary: 'Efficient frontier',
+        value: { tickers: ['AAPL', 'NVDA', 'MSFT'], numPoints: 50 },
+      },
+    },
+  })
+  @Post('optimize/frontier')
+  async efficientFrontier(@Body() params: FrontierParams) {
+    if (!params.tickers || params.tickers.length < 2) {
+      return { error: 'Provide at least 2 tickers' }
+    }
+    params.tickers = params.tickers.map(t => t.toUpperCase())
+    return this.optimizer.generateEfficientFrontier(params)
+  }
+
+  @ApiOperation({ summary: 'Risk parity portfolio optimization' })
+  @Post('optimize/risk-parity')
+  async riskParity(@Body() params: RiskParityParams) {
+    if (!params.tickers || params.tickers.length < 2) {
+      return { error: 'Provide at least 2 tickers' }
+    }
+    params.tickers = params.tickers.map(t => t.toUpperCase())
+    return this.optimizer.optimizeRiskParity(params)
+  }
+
+  @ApiOperation({ summary: 'Kelly criterion position sizing' })
+  @Post('optimize/kelly')
+  async kellySizing(@Body() params: KellyParams) {
+    if (!params.ticker || params.winRate == null || params.avgWin == null || params.avgLoss == null) {
+      return { error: 'Provide ticker, winRate, avgWin, and avgLoss' }
+    }
+    params.ticker = params.ticker.toUpperCase()
+    return this.optimizer.kellyCriterion(params)
+  }
+
+  @ApiOperation({ summary: 'Suggest portfolio rebalancing trades' })
+  @Post('optimize/rebalance')
+  async rebalance(@Body() params: RebalanceParams) {
+    if (!params.currentWeights || !params.targetWeights) {
+      return { error: 'Provide currentWeights and targetWeights' }
+    }
+    return this.optimizer.suggestRebalance(params)
+  }
+
+  @ApiOperation({ summary: 'Run strategy backtest' })
+  @ApiBody({
+    description: 'Backtest parameters',
+    examples: {
+      default: {
+        summary: 'Signal follow backtest',
+        value: { ticker: 'NVDA', startDate: '2024-01-01', endDate: '2024-12-31', strategy: 'signal_follow', initialCapital: 100000 },
+      },
+    },
+  })
+  @Post('backtest')
+  async runBacktest(@Body() body: {
+    ticker: string
+    startDate: string
+    endDate: string
+    strategy: 'signal_follow' | 'ma_cross' | 'rsi_reversion'
+    initialCapital: number
+  }) {
+    const { ticker, startDate, endDate, strategy, initialCapital } = body
+
+    if (!ticker || !startDate || !endDate || !strategy) {
+      return { error: 'Provide ticker, startDate, endDate, and strategy' }
+    }
+
+    const validStrategies = ['signal_follow', 'ma_cross', 'rsi_reversion']
+    if (!validStrategies.includes(strategy)) {
+      return { error: `Strategy must be one of: ${validStrategies.join(', ')}` }
+    }
+
+    try {
+      return await this.backtestService.runBacktest({
+        ticker: ticker.toUpperCase(),
+        startDate: new Date(startDate),
+        endDate: new Date(endDate),
+        strategy,
+        initialCapital: initialCapital || 100000,
+      })
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Unknown error'
+      return { error: message }
+    }
+  }
+
+  @ApiOperation({ summary: 'Get stored backtest results' })
+  @ApiQuery({ name: 'ticker', required: false, description: 'Filter by ticker', example: 'NVDA' })
+  @ApiQuery({ name: 'strategy', required: false, description: 'Filter by strategy', example: 'signal_follow' })
+  @ApiQuery({ name: 'limit', required: false, description: 'Max results to return', example: '10' })
+  @Get('backtest/results')
+  async getBacktestResults(
+    @Query('ticker') ticker?: string,
+    @Query('strategy') strategy?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.backtestService.getBacktestResults({
+      ticker: ticker?.toUpperCase(),
+      strategy,
+      limit: limit ? parseInt(limit, 10) : undefined,
+    })
+  }
+
+  @ApiOperation({ summary: 'Evaluate signal accuracy' })
+  @Post('signals/evaluate')
+  async evaluateSignalAccuracy() {
+    try {
+      return await this.backtestService.evaluateSignalAccuracy()
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Unknown error'
+      return { error: message }
+    }
+  }
+
+  @ApiOperation({ summary: 'Get signal accuracy summary' })
+  @Get('signals/accuracy')
+  async getSignalAccuracy() {
+    try {
+      return await this.backtestService.evaluateSignalAccuracy()
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Unknown error'
+      return { error: message }
+    }
+  }
+
+  // ── Options Pricing endpoints ──
+
+  /**
+   * POST /api/quant/options/bs
+   * Black-Scholes option pricing with Greeks.
+   */
+  @ApiOperation({ summary: 'Black-Scholes option pricing with Greeks' })
+  @ApiBody({
+    description: 'Option parameters',
+    examples: {
+      default: {
+        summary: 'Call option pricing',
+        value: { spot: 150, strike: 155, timeToExpiry: 0.25, riskFreeRate: 0.05, volatility: 0.3, optionType: 'call' },
+      },
+    },
+  })
+  @Post('options/bs')
+  blackScholes(@Body() body: { spot: number; strike: number; timeToExpiry: number; riskFreeRate: number; volatility: number; optionType: 'call' | 'put' }) {
+    const { spot, strike, timeToExpiry, riskFreeRate, volatility, optionType } = body
+    if (!spot || !strike || !timeToExpiry || riskFreeRate === undefined || !volatility || !optionType) {
+      return { error: 'Required: spot, strike, timeToExpiry, riskFreeRate, volatility, optionType' }
+    }
+    return this.optionsPricingService.blackScholes({ spot, strike, timeToExpiry, riskFreeRate, volatility, optionType })
+  }
+
+  /**
+   * POST /api/quant/options/iv
+   * Implied volatility from market price.
+   */
+  @ApiOperation({ summary: 'Calculate implied volatility from market price' })
+  @ApiBody({
+    description: 'Option parameters with market price',
+    examples: {
+      default: {
+        summary: 'Implied volatility calculation',
+        value: { spot: 150, strike: 155, timeToExpiry: 0.25, riskFreeRate: 0.05, marketPrice: 5.50, optionType: 'call' },
+      },
+    },
+  })
+  @Post('options/iv')
+  impliedVolatility(@Body() body: { spot: number; strike: number; timeToExpiry: number; riskFreeRate: number; marketPrice: number; optionType: 'call' | 'put' }) {
+    const { spot, strike, timeToExpiry, riskFreeRate, marketPrice, optionType } = body
+    if (!spot || !strike || !timeToExpiry || riskFreeRate === undefined || !marketPrice || !optionType) {
+      return { error: 'Required: spot, strike, timeToExpiry, riskFreeRate, marketPrice, optionType' }
+    }
+    return this.optionsPricingService.impliedVolatility({ spot, strike, timeToExpiry, riskFreeRate, marketPrice, optionType })
+  }
+
+  /**
+   * POST /api/quant/options/chain
+   * Build theoretical option chain.
+   */
+  @ApiOperation({ summary: 'Build theoretical option chain' })
+  @ApiBody({
+    description: 'Option chain parameters',
+    examples: {
+      default: {
+        summary: 'Option chain',
+        value: { spot: 150, volatility: 0.3, daysToExpiry: [30, 60, 90], strikes: [140, 145, 150, 155, 160] },
+      },
+    },
+  })
+  @Post('options/chain')
+  buildOptionChain(@Body() body: { spot: number; volatility: number; daysToExpiry: number[]; strikes: number[]; riskFreeRate?: number }) {
+    const { spot, volatility, daysToExpiry, strikes, riskFreeRate } = body
+    if (!spot || !volatility || !daysToExpiry?.length || !strikes?.length) {
+      return { error: 'Required: spot, volatility, daysToExpiry[], strikes[]' }
+    }
+    return this.optionsPricingService.buildOptionChain({ spot, volatility, daysToExpiry, strikes, riskFreeRate })
+  }
+
+  // ── Factor Exposure endpoints ──
+
+  /**
+   * POST /api/quant/factors/exposure
+   * Multi-factor portfolio exposure analysis.
+   */
+  @ApiOperation({ summary: 'Multi-factor portfolio exposure analysis' })
+  @Post('factors/exposure')
+  async factorExposure(@Body() body: { tickers: string[]; weights?: Record<string, number> }) {
+    const { tickers, weights } = body
+    if (!tickers?.length) return { error: 'Required: tickers[]' }
+    return this.factorExposureService.analyzeFactorExposure({ tickers: tickers.map(t => t.toUpperCase()), weights })
+  }
+
+  /**
+   * POST /api/quant/factors/attribution
+   * Factor return attribution.
+   */
+  @ApiOperation({ summary: 'Factor return attribution analysis' })
+  @Post('factors/attribution')
+  async factorAttribution(@Body() body: { tickers: string[]; startDate: string; endDate: string }) {
+    const { tickers, startDate, endDate } = body
+    if (!tickers?.length || !startDate || !endDate) {
+      return { error: 'Required: tickers[], startDate, endDate' }
+    }
+    return this.factorExposureService.factorAttribution({
+      tickers: tickers.map(t => t.toUpperCase()),
+      startDate: new Date(startDate),
+      endDate: new Date(endDate),
+    })
+  }
+
+  /**
+   * GET /api/quant/factors/style
+   * Style box analysis.
+   */
+  @ApiOperation({ summary: 'Style box analysis' })
+  @ApiQuery({ name: 'tickers', description: 'Comma-separated list of tickers', example: 'AAPL,NVDA' })
+  @Get('factors/style')
+  async styleAnalysis(@Query('tickers') tickersStr: string) {
+    const tickers = (tickersStr || '').split(',').map(t => t.trim().toUpperCase()).filter(Boolean)
+    if (tickers.length < 1) {
+      return { error: 'Provide at least 1 ticker' }
+    }
+    return this.factorExposureService.styleAnalysis({ tickers })
+  }
+
+  // ── Regime Switching endpoints ──
+
+  /**
+   * POST /api/quant/regime/switching
+   * Regime-switching detection with k-means clustering.
+   */
+  @ApiOperation({ summary: 'Regime-switching detection with k-means clustering' })
+  @Post('regime/switching')
+  async detectRegimes(@Body() body: { ticker: string; lookbackDays?: number }) {
+    const { ticker, lookbackDays } = body
+    if (!ticker) return { error: 'Required: ticker' }
+    return this.regimeSwitchingService.detectRegimes({ ticker: ticker.toUpperCase(), lookbackDays })
+  }
+
+  /**
+   * POST /api/quant/regime/transition
+   * Markov transition probability matrix.
+   */
+  @ApiOperation({ summary: 'Markov regime transition probability matrix' })
+  @Post('regime/transition')
+  async regimeTransitionMatrix(@Body() body: { ticker: string; lookbackDays?: number }) {
+    const { ticker, lookbackDays } = body
+    if (!ticker) return { error: 'Required: ticker' }
+    return this.regimeSwitchingService.regimeTransitionMatrix({ ticker: ticker.toUpperCase(), lookbackDays })
+  }
+
+  /**
+   * POST /api/quant/regime/forecast
+   * Regime-adjusted return forecast.
+   */
+  @ApiOperation({ summary: 'Regime-adjusted return forecast' })
+  @Post('regime/forecast')
+  async regimeAdjustedForecast(@Body() body: { ticker: string; forecastDays: number }) {
+    const { ticker, forecastDays } = body
+    if (!ticker || !forecastDays) return { error: 'Required: ticker, forecastDays' }
+    return this.regimeSwitchingService.regimeAdjustedForecast({ ticker: ticker.toUpperCase(), forecastDays })
+  }
+
+  /**
+   * GET /api/quant/regime/multi-asset
+   * Cross-asset regime analysis across portfolio holdings.
+   */
+  @ApiOperation({ summary: 'Cross-asset regime analysis across portfolio holdings' })
+  @Get('regime/multi-asset')
+  async multiAssetRegimeAnalysis() {
+    return this.regimeSwitchingService.multiAssetRegimeAnalysis()
+  }
+
+  // ── Linear Regression Forecast ──
+
+  @ApiOperation({ summary: 'OLS linear regression trend forecast with confidence intervals' })
+  @Post('regression/forecast')
+  async regressionForecast(@Body() body: { ticker: string; lookbackDays?: number; forecastDays?: number }) {
+    const { ticker, lookbackDays, forecastDays } = body
+    if (!ticker) return { error: 'Required: ticker' }
+    try {
+      return await this.regressionService.forecast(
+        ticker.toUpperCase(),
+        lookbackDays ?? 90,
+        forecastDays ?? 30,
+      )
+    } catch (err: unknown) {
+      return { error: err instanceof Error ? err.message : 'Unknown error' }
+    }
+  }
+
+  // ── Hidden Markov Model ──
+
+  @ApiOperation({ summary: 'Gaussian Hidden Markov Model with Baum-Welch training and Viterbi decoding' })
+  @Post('hmm/analyze')
+  async hmmAnalyze(@Body() body: { ticker: string; lookbackDays?: number; numStates?: number }) {
+    const { ticker, lookbackDays, numStates } = body
+    if (!ticker) return { error: 'Required: ticker' }
+    try {
+      return await this.hmmService.analyze(
+        ticker.toUpperCase(),
+        lookbackDays ?? 252,
+        numStates ?? 2,
+      )
+    } catch (err: unknown) {
+      return { error: err instanceof Error ? err.message : 'Unknown error' }
+    }
+  }
+}
+

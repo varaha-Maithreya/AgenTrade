@@ -1,0 +1,166 @@
+version: '3.9'
+
+networks:
+  geothread:
+    driver: bridge
+
+services:
+
+  postgres:
+    image: postgres:16
+    container_name: geothread_postgres
+    restart: unless-stopped
+    networks:
+      - geothread
+    environment:
+      POSTGRES_DB: geothread
+      POSTGRES_USER: geothread
+      POSTGRES_PASSWORD: geothread_secret
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U geothread"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: geothread_redis
+    restart: unless-stopped
+    networks:
+      - geothread
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  nlp:
+    build:
+      context: ./apps/nlp
+      dockerfile: Dockerfile
+    container_name: geothread_nlp
+    restart: unless-stopped
+    networks:
+      - geothread
+    ports:
+      - "8000:8000"
+    environment:
+      - PYTHONUNBUFFERED=1
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      start_period: 90s   # FinBERT model load takes time
+
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    container_name: geothread_api
+    restart: unless-stopped
+    networks:
+      - geothread
+    ports:
+      - "3001:3001"
+      - "9091:9091"
+    env_file:
+      - ./apps/api/.env
+    environment:
+      DATABASE_URL: postgresql://geothread:geothread_secret@postgres:5432/geothread
+      REDIS_URL: redis://redis:6379
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      NLP_SERVICE_URL: http://nlp:8000
+      API_PORT: 3001
+      # Optional — paste your key for LLM/chat features
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.0-flash}
+      GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-text-embedding-004}
+      # Optional news API keys
+      NEWSAPI_KEY: ${NEWSAPI_KEY:-}
+      FINNHUB_KEY: ${FINNHUB_KEY:-}
+      FMP_KEY: ${FMP_KEY:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+      args:
+        API_URL: http://api:3001
+    container_name: geothread_web
+    restart: unless-stopped
+    networks:
+      - geothread
+    ports:
+      - "3000:3000"
+    environment:
+      API_URL: http://api:3001
+    depends_on:
+      api:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: geothread_prometheus
+    restart: unless-stopped
+    networks:
+      - geothread
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--storage.tsdb.retention.time=30d'
+      - '--web.enable-lifecycle'
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: geothread_grafana
+    restart: unless-stopped
+    networks:
+      - geothread
+    ports:
+      - "3002:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/datasources:/etc/grafana/provisioning/datasources
+      - ./monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards
+    depends_on:
+      - prometheus
+
+volumes:
+  postgres_data:
+  redis_data:
+  prometheus_data:
+  grafana_data:

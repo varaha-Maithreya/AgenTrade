@@ -1,0 +1,909 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Sector {
+  id          String         @id @default(uuid())
+  name        String         @unique
+  slug        String         @unique
+  description String?
+  createdAt   DateTime       @default(now())
+  companies   Company[]
+  signals     SectorSignal[]
+}
+
+model Company {
+  id            String             @id @default(uuid())
+  ticker        String             @unique
+  name          String
+  sector        Sector             @relation(fields: [sectorId], references: [id])
+  sectorId      String
+  country       String             @default("US")
+  exchange      String             @default("NASDAQ")
+  currency      String             @default("USD")
+  description   String?
+  marketCap     Float?
+  averageVolume Float?
+  isActive      Boolean            @default(true)
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  holdings      PortfolioHolding[]
+  articleMappings ArticleCompany[]
+  signals       Signal[]
+  quotes        StockQuote[]
+  priceHistory  PriceHistory[]
+  priceAlerts   PriceAlert[]
+  technicalAnalysis  TechnicalAnalysis[]
+  fundamentalData    FundamentalData?
+  multiFactorScores  MultiFactorScore[]
+}
+
+model PortfolioHolding {
+  id            String   @id @default(uuid())
+  company       Company  @relation(fields: [companyId], references: [id])
+  companyId     String
+  ticker        String
+  weight        Float
+  quantity      Float?
+  avgCost       Float?
+  currentValue  Float?
+  totalReturn   Float?
+  dayChange     Float?
+  notes         String?
+  addedAt       DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([companyId])
+}
+
+model StockQuote {
+  id           String   @id @default(uuid())
+  company      Company  @relation(fields: [companyId], references: [id])
+  companyId    String
+  ticker       String
+  price        Float
+  open         Float?
+  high         Float?
+  low          Float?
+  prevClose    Float?
+  change       Float?
+  changePct    Float?
+  volume       Float?
+  avgVolume    Float?
+  marketCap    Float?
+  week52High   Float?
+  week52Low    Float?
+  source       String   @default("finnhub")
+  fetchedAt    DateTime @default(now())
+  isMarketOpen Boolean  @default(false)
+
+  @@index([ticker])
+  @@index([fetchedAt])
+}
+
+model PriceHistory {
+  id          String   @id @default(uuid())
+  company     Company  @relation(fields: [companyId], references: [id])
+  companyId   String
+  ticker      String
+  interval    String   @default("1d")
+  date        DateTime
+  open        Float
+  high        Float
+  low         Float
+  close       Float
+  volume      Float
+  changeAmt   Float?
+  changePct   Float?
+  vwap        Float?
+  source      String   @default("alphavantage")
+  createdAt   DateTime @default(now())
+
+  @@unique([ticker, date, interval])
+  @@index([ticker, date])
+  @@index([date])
+}
+
+model PriceAlert {
+  id                 String    @id @default(uuid())
+  company            Company   @relation(fields: [companyId], references: [id])
+  companyId          String
+  ticker             String
+  alertType          String
+  targetPrice        Float?
+  changePctThreshold Float?
+  notes              String?
+  isActive           Boolean   @default(true)
+  triggeredAt        DateTime?
+  createdAt          DateTime  @default(now())
+
+  @@index([ticker, isActive])
+}
+
+model Article {
+  id                String    @id @default(uuid())
+  title             String
+  summary           String?
+  url               String
+  sourceName        String
+  sourceReliability Float     @default(0.7)
+  publishedAt       DateTime
+  language          String    @default("en")
+  country           String?
+  contentHash       String    @unique
+  velocityCount     Int       @default(1)
+  velocityScore     Float     @default(0.0)
+  fetchedFrom       String
+  fetchedAt         DateTime  @default(now())
+  isProcessed       Boolean   @default(false)
+  processingError   String?
+  sentimentScore    Float?
+  sentimentLabel    String?
+  sentimentConf     Float?
+  eventType         String?
+  eventSeverity     String?
+  eventRegion       String?
+  noveltyScore      Float?
+  createdAt         DateTime  @default(now())
+  companies         ArticleCompany[]
+  signals           Signal[]
+  causalChains      CausalChain[]
+  embeddings        ArticleEmbedding?
+  articleSummary    ArticleSummary?
+  entityLinks       EntityLink[]
+  articleTopics     ArticleTopic[]
+
+  @@index([publishedAt])
+  @@index([isProcessed])
+  @@index([eventSeverity])
+}
+
+model ArticleCompany {
+  id             String   @id @default(uuid())
+  article        Article  @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  articleId      String
+  company        Company  @relation(fields: [companyId], references: [id])
+  companyId      String
+  ticker         String
+  relevanceScore Float
+  mentionCount   Int      @default(1)
+  inTitle        Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  @@unique([articleId, companyId])
+  @@index([ticker])
+}
+
+model Signal {
+  id                   String    @id @default(uuid())
+  company              Company   @relation(fields: [companyId], references: [id])
+  companyId            String
+  ticker               String
+  article              Article   @relation(fields: [articleId], references: [id])
+  articleId            String
+  score                Float
+  label                String
+  sentimentComponent   Float
+  relevanceComponent   Float
+  sourceTrustComponent Float
+  noveltyComponent     Float
+  velocityComponent    Float
+  confidence           Float
+  explanation          String
+  timeHorizon          String    @default("short-term")
+  hasDivergence        Boolean   @default(false)
+  divergenceType       String?
+  divergenceReason     String?
+  priceAtSignal        Float?
+  priceChangePct       Float?
+  generatedAt          DateTime  @default(now())
+  expiresAt            DateTime
+  alerts               Alert[]
+  history              SignalHistory?
+
+  @@index([ticker])
+  @@index([label])
+  @@index([generatedAt])
+  @@index([hasDivergence])
+}
+
+model SignalHistory {
+  id            String    @id @default(uuid())
+  signal        Signal    @relation(fields: [signalId], references: [id])
+  signalId      String    @unique
+  priceAtSignal Float
+  price7d       Float?
+  price30d      Float?
+  return7d      Float?
+  return30d     Float?
+  wasCorrect7d  Boolean?
+  wasCorrect30d Boolean?
+  evaluatedAt   DateTime?
+  createdAt     DateTime  @default(now())
+}
+
+model SectorSignal {
+  id           String   @id @default(uuid())
+  sector       Sector   @relation(fields: [sectorId], references: [id])
+  sectorId     String
+  score        Float
+  direction    String
+  articleCount Int      @default(0)
+  computedAt   DateTime @default(now())
+
+  @@index([sectorId])
+  @@index([computedAt])
+}
+
+model CausalChain {
+  id               String   @id @default(uuid())
+  eventTitle       String
+  eventType        String
+  severity         String   @default("medium")
+  headline         String?
+  causalSteps      String?  // JSON array
+  sectorImpacts    String?  // JSON array
+  portfolioExposure String? // JSON object
+  watchlistTickers  String? // JSON array
+  keyRisks         String?  // JSON array
+  timeHorizon      String?
+  rawResponse      String?
+  analyzedAt       DateTime @default(now())
+
+  @@index([eventType])
+  @@index([analyzedAt])
+  Article Article[]
+}
+
+model Alert {
+  id       String    @id @default(uuid())
+  signal   Signal?   @relation(fields: [signalId], references: [id])
+  signalId String?
+  ticker   String?
+  type     String
+  title    String
+  message  String
+  priority String    @default("medium")
+  isRead   Boolean   @default(false)
+  sentAt   DateTime  @default(now())
+
+  @@index([isRead])
+  @@index([sentAt])
+  @@index([type])
+  @@index([ticker])
+}
+
+model PriceFetchLog {
+  id                String    @id @default(uuid())
+  source            String
+  fetchType         String
+  tickersRequested  Int       @default(0)
+  tickersSucceeded  Int       @default(0)
+  tickersFailed     Int       @default(0)
+  startedAt         DateTime  @default(now())
+  completedAt       DateTime?
+  errorMessage      String?
+  status            String    @default("running")
+}
+
+model IngestionLog {
+  id             String    @id @default(uuid())
+  source         String
+  startedAt      DateTime  @default(now())
+  completedAt    DateTime?
+  articlesFound  Int       @default(0)
+  articlesNew    Int       @default(0)
+  articlesFailed Int       @default(0)
+  errorMessage   String?
+  status         String    @default("running")
+}
+
+// ─────────────────────────────────────────────────────────────
+// WATCHLIST THEME
+// A custom group of stocks you are researching.
+// Think of it like your own personal sector.
+// Examples: "AI Infrastructure", "Shovel Sellers", "Water Scarcity"
+// ─────────────────────────────────────────────────────────────
+model WatchlistTheme {
+  id          String    @id @default(uuid())
+  name        String    // e.g. "AI Infrastructure"
+  slug        String    @unique  // e.g. "ai-infrastructure"
+  description String?   // your research notes on why this theme matters
+  emoji       String?   // optional icon e.g. "🔧" for shovels
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  companies   WatchlistCompany[]
+}
+
+// ─────────────────────────────────────────────────────────────
+// WATCHLIST COMPANY
+// A company you are personally tracking.
+// Can belong to a theme OR be standalone (themeId is optional).
+// isInDefaultUniverse = already in our 110 companies (cross-reference)
+// ─────────────────────────────────────────────────────────────
+model WatchlistCompany {
+  id                  String          @id @default(uuid())
+  ticker              String
+  name                String
+  exchange            String          @default("NYSE")
+  country             String          @default("US")
+
+  // Optional link to a theme
+  theme               WatchlistTheme? @relation(fields: [themeId], references: [id])
+  themeId             String?
+
+  // Your research notes — why are you watching this?
+  thesis              String?         // e.g. "SMCI builds servers that house Nvidia chips"
+  targetPrice         Float?          // your own price target (not financial advice)
+  addedAt             DateTime        @default(now())
+  isActive            Boolean         @default(true)
+
+  // Does this ticker already exist in our default 110?
+  isInDefaultUniverse Boolean         @default(false)
+
+  @@unique([ticker])   // one entry per ticker even across themes
+  @@index([ticker])
+  @@index([themeId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// WATCHLIST SIGNAL
+// Signals generated specifically for watchlist companies.
+// Separate from the main Signal table so you can filter
+// "show me only my research signals" vs "show me all signals".
+// References the same Article table as regular signals.
+// ─────────────────────────────────────────────────────────────
+model WatchlistSignal {
+  id            String   @id @default(uuid())
+  ticker        String
+  companyName   String
+  articleId     String
+
+  // Same scoring fields as Signal
+  score         Float
+  label         String
+  confidence    Float
+  explanation   String
+
+  // Which theme this came from (if any)
+  themeId       String?
+  themeName     String?
+
+  generatedAt   DateTime @default(now())
+  expiresAt     DateTime
+
+  @@index([ticker])
+  @@index([generatedAt])
+  @@index([themeId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// TECHNICAL ANALYSIS
+// Stores all computed technical indicators for a company on a given date.
+// Calculated from PriceHistory data — pure math, no API calls needed.
+// ─────────────────────────────────────────────────────────────
+model TechnicalAnalysis {
+  id          String   @id @default(uuid())
+  company     Company  @relation(fields: [companyId], references: [id])
+  companyId   String
+  ticker      String
+  date        DateTime
+
+  // Trend indicators
+  sma20       Float?   // Simple Moving Average 20 days — short term trend
+  sma50       Float?   // Simple Moving Average 50 days — medium term trend
+  ema12       Float?   // Exponential Moving Average 12 days — used in MACD
+  ema26       Float?   // Exponential Moving Average 26 days — used in MACD
+
+  // Momentum
+  rsi14       Float?   // RSI 14 days — 0 to 100. Above 70 = overbought, below 30 = oversold
+  macd        Float?   // MACD line value
+  macdSignal  Float?   // MACD signal line
+  macdHist    Float?   // MACD histogram (macd - signal)
+
+  // Volatility
+  bbUpper     Float?   // Bollinger Band upper — price above this = very extended
+  bbMiddle    Float?   // Bollinger Band middle (= sma20)
+  bbLower     Float?   // Bollinger Band lower — price below this = very oversold
+
+  // Volume
+  volumeRatio Float?   // today's volume / 20-day average volume
+  // > 2.0 = high volume day, > 3.0 = extremely high volume
+
+  // Candlestick pattern detected today
+  candlePattern     String?
+  // values: "doji" | "hammer" | "shooting_star" | "engulfing_bull" |
+  //         "engulfing_bear" | "three_white_soldiers" | "three_black_crows" | "none"
+  candleSentiment   String?  // "bullish" | "bearish" | "neutral"
+
+  // Combined technical score 0-100
+  technicalScore    Float?
+  technicalLabel    String?  // "strong_buy" | "buy" | "neutral" | "sell" | "strong_sell"
+
+  computedAt  DateTime @default(now())
+
+  @@unique([ticker, date])
+  @@index([ticker])
+  @@index([date])
+}
+
+// ─────────────────────────────────────────────────────────────
+// FUNDAMENTAL DATA
+// P/E ratio, earnings, revenue, and valuation metrics.
+// Fetched from Finnhub once per week — fundamentals change slowly.
+// ─────────────────────────────────────────────────────────────
+model FundamentalData {
+  id              String   @id @default(uuid())
+  company         Company  @relation(fields: [companyId], references: [id])
+  companyId       String   @unique
+  ticker          String   @unique
+
+  // Valuation
+  peRatio         Float?   // Price / Earnings — how expensive is the stock
+  forwardPE       Float?   // PE based on next year's expected earnings
+  pbRatio         Float?   // Price / Book value
+  psRatio         Float?   // Price / Sales
+
+  // Profitability
+  eps             Float?   // Earnings per share
+  epsGrowthYoy    Float?   // EPS growth year over year %
+  revenueGrowthYoy Float?  // Revenue growth year over year %
+  profitMargin    Float?   // Net profit margin %
+  returnOnEquity  Float?   // ROE — how efficiently using shareholder money
+
+  // Size
+  marketCap       Float?   // Total company value in USD
+  enterpriseValue Float?   // Market cap + debt - cash
+
+  // Valuation vs sector
+  sectorPeAvg     Float?   // Average P/E of all companies in same sector
+  peVsSector      Float?   // (peRatio / sectorPeAvg) - 1
+  // Positive = more expensive than sector peers
+  // Negative = cheaper than sector peers
+
+  // Valuation score 0-100
+  valuationScore  Float?
+  // High score = attractively valued (cheap vs peers + strong growth)
+  // Low score = expensive vs peers or weak fundamentals
+
+  fetchedAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([ticker])
+}
+
+// ─────────────────────────────────────────────────────────────
+// MULTI FACTOR SCORE
+// The final combined score from ALL analysis layers.
+// This is the highest-quality signal in the whole system.
+// Only generated when we have enough data across all factors.
+// ─────────────────────────────────────────────────────────────
+model MultiFactorScore {
+  id              String   @id @default(uuid())
+  company         Company  @relation(fields: [companyId], references: [id])
+  companyId       String
+  ticker          String
+  date            DateTime
+
+  // Individual component scores (all 0-100)
+  newsScore       Float    // from Signal table — news sentiment pipeline
+  technicalScore  Float    // from TechnicalAnalysis — RSI + MACD + MA + patterns
+  volumeScore     Float    // volume confirmation score
+  candleScore     Float    // candlestick pattern score
+  valuationScore  Float    // P/E vs peers + fundamentals score
+
+  // Final weighted combination
+  finalScore      Float    // 0-100
+  finalLabel      String   // STRONG_BUY | BUY | WATCH | SELL | STRONG_SELL
+  confidence      Float    // how many factors agree (0-1)
+
+  // Plain English explanation of why this score
+  explanation     String
+
+  // Which factors are conflicting (if any)
+  conflictingFactors  String?
+  // e.g. "News bullish but RSI overbought and P/E stretched"
+
+  computedAt      DateTime @default(now())
+  expiresAt       DateTime
+
+  @@unique([ticker, date])
+  @@index([ticker])
+  @@index([finalLabel])
+  @@index([computedAt])
+}
+
+model InsiderTransaction {
+  id            String   @id @default(uuid())
+  ticker        String
+  companyName   String
+
+  // Who made the trade
+  insiderName   String
+  insiderTitle  String   // CEO, CFO, Director, etc
+  relationship  String   // officer, director, 10% owner
+
+  // What they did
+  transactionType String  // buy, sell, grant, exercise
+  shares          Float
+  pricePerShare   Float?
+  totalValue      Float?  // shares × price
+
+  // When
+  transactionDate DateTime
+  filingDate      DateTime
+
+  // Context
+  sharesOwnedAfter Float?  // total shares they own after this trade
+  isOpenMarket     Boolean @default(true)
+  // open market buys are most meaningful
+  // grants and exercises are less meaningful
+
+  source    String   @default("sec_edgar")
+  fetchedAt DateTime @default(now())
+
+  @@index([ticker])
+  @@index([transactionDate])
+  @@index([transactionType])
+}
+
+// ─────────────────────────────────────────────────────────────
+// BACKTEST RUN
+// Stores results of strategy backtests for historical analysis.
+// Each run captures the full trade log and performance metrics.
+// ─────────────────────────────────────────────────────────────
+model BacktestRun {
+  id            String   @id @default(uuid())
+  strategy      String   // "signal_follow" | "ma_cross" | "rsi_reversion"
+  ticker        String
+  startDate     DateTime
+  endDate       DateTime
+  initialCapital Float
+  finalCapital  Float
+  totalReturn   Float    // percentage
+  cagr          Float    // annualized return %
+  sharpeRatio   Float?
+  maxDrawdown   Float    // percentage
+  winRate       Float    // percentage
+  profitFactor  Float?
+  totalTrades   Int
+  winningTrades Int
+  losingTrades  Int
+  avgHoldDays   Float?
+  trades        String   // JSON array of individual trades
+  runAt         DateTime @default(now())
+  
+  @@index([strategy])
+  @@index([ticker])
+  @@index([runAt])
+}
+
+model EconomicIndicator {
+  id        String   @id @default(uuid())
+  series    String   // e.g. "GDP", "CPI", "UNRATE", "FEDFUNDS", "DGS10", "VIXCLS"
+  name      String   // Human-readable name
+  value     Float
+  date      DateTime // The date the value applies to
+  units     String   // "percent", "index", "billions", etc.
+  frequency String   // "daily", "weekly", "monthly", "quarterly", "annual"
+  change    Float?   // Change from previous
+  changePct Float?   // Percentage change from previous
+  fetchedAt DateTime @default(now())
+
+  @@unique([series, date])
+  @@index([series])
+  @@index([date])
+}
+
+model EarningsEvent {
+  id             String    @id @default(uuid())
+  ticker         String
+  companyName    String?
+  reportDate     DateTime
+  fiscalQuarter  String?   // e.g. "Q1 2024"
+  fiscalYear     Int?
+  epsEstimate    Float?
+  epsActual      Float?
+  revenueEstimate Float?
+  revenueActual  Float?
+  surprisePct    Float?    // (epsActual - epsEstimate) / epsEstimate * 100
+  reported       Boolean   @default(false)
+  fetchedAt      DateTime  @default(now())
+
+  @@unique([ticker, reportDate])
+  @@index([ticker])
+  @@index([reportDate])
+}
+
+model DividendEvent {
+  id          String   @id @default(uuid())
+  ticker      String
+  paymentDate DateTime
+  exDate      DateTime
+  recordDate  DateTime?
+  declaredDate DateTime?
+  amount      Float    // dividend per share
+  currency    String   @default("USD")
+  frequency   String?  // "quarterly", "semi-annual", "annual", "monthly", "special"
+  annualYield Float?   // estimated annual yield percentage
+  fetchedAt   DateTime @default(now())
+
+  @@unique([ticker, paymentDate, amount])
+  @@index([ticker])
+  @@index([paymentDate])
+  @@index([exDate])
+}
+
+model IPOEvent {
+  id            String   @id @default(uuid())
+  ticker        String?
+  companyName   String
+  expectedDate  DateTime
+  priceRangeLow Float?
+  priceRangeHigh Float?
+  shares        Float?   // number of shares offered
+  exchange      String?  // "NYSE", "NASDAQ", etc.
+  status        String   @default("upcoming") // "upcoming", "priced", "withdrawn", "completed"
+  industry      String?
+  description   String?
+  fetchedAt     DateTime @default(now())
+
+  @@unique([companyName, expectedDate])
+  @@index([expectedDate])
+  @@index([status])
+}
+
+// ─────────────────────────────────────────────────────────────
+// ALERT RULE
+// User-defined custom alert conditions evaluated on each
+// ingestion cycle and price update. Supports thresholds on
+// signal score, price, RSI, volume spikes, multi-factor scores,
+// and correlation breaks between two tickers.
+// ─────────────────────────────────────────────────────────────
+model AlertRule {
+  id          String   @id @default(uuid())
+  name        String   // User-friendly name for the rule
+  ticker      String?  // null = all tickers
+  ruleType    String   // "signal_score_above" | "price_above" | "price_below" | "rsi_below" | "rsi_above" | "volume_spike" | "multi_factor_above" | "correlation_break"
+  threshold   Float    // The threshold value
+  ticker2     String?  // For correlation_break rules
+  isActive    Boolean  @default(true)
+  cooldownMin Int      @default(60) // Minimum minutes between alerts from this rule
+  lastTriggered DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@index([ticker])
+  @@index([isActive])
+}
+
+// ─────────────────────────────────────────────────────────────
+// SIGNAL LEARNING
+// Bayesian tracking of signal accuracy per ticker, label,
+// source, and sector. Stores prior/posterior beliefs and
+// recommended weight adjustments based on observed outcomes.
+// ─────────────────────────────────────────────────────────────
+model SignalLearning {
+  id               String   @id @default(uuid())
+  // What we're tracking accuracy for
+  category         String   // "ticker" | "label" | "source" | "sector"
+  categoryValue    String   // e.g. "NVDA", "STRONG_BUY", "Reuters", "technology"
+  
+  // Bayesian tracking
+  priorAccuracy    Float    // Starting belief (0-1)
+  posteriorAccuracy Float   // Updated belief after observations
+  totalObservations Int     // How many signals we've evaluated
+  correctPredictions Int    // How many were correct
+  lastUpdated      DateTime @default(now())
+  
+  // Recommended weight adjustment
+  currentWeight    Float    // Current weight in scoring formula
+  suggestedWeight  Float    // What the weight should be based on accuracy
+  
+  @@unique([category, categoryValue])
+  @@index([category])
+}
+
+// ─────────────────────────────────────────────────────────────
+// ARTICLE EMBEDDING
+// Stores vector embeddings for semantic search over articles.
+// Uses nomic-embed-text model (384 dimensions) via Ollama.
+// ─────────────────────────────────────────────────────────────
+model ArticleEmbedding {
+  id          String   @id @default(uuid())
+  article     Article  @relation(fields: [articleId], references: [id])
+  articleId   String   @unique
+  embedding   String   // JSON array of floats (384 dimensions for nomic-embed-text)
+  model       String   @default("nomic-embed-text")
+  indexedAt   DateTime @default(now())
+
+  @@index([articleId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// SEARCH QUERY
+// Logs all search queries for analytics and debugging.
+// Tracks keyword, semantic, and hybrid searches.
+// ─────────────────────────────────────────────────────────────
+model SearchQuery {
+  id           String   @id @default(uuid())
+  query        String
+  resultsCount Int
+  results      String   // JSON array of result IDs
+  searchType   String   // "keyword" | "semantic" | "hybrid"
+  ticker       String?
+  createdAt    DateTime @default(now())
+
+  @@index([query])
+  @@index([createdAt])
+}
+
+// ─────────────────────────────────────────────────────────────
+// ARTICLE SUMMARY
+// AI-generated summaries for news articles using Ollama.
+// Provides 2-3 sentence summaries with key points, sentiment,
+// and market impact assessment.
+// ─────────────────────────────────────────────────────────────
+model ArticleSummary {
+  id          String   @id @default(uuid())
+  article     Article  @relation(fields: [articleId], references: [id])
+  articleId   String   @unique
+  summary     String   // 2-3 sentence summary
+  keyPoints   String   // JSON array of key points
+  sentiment   String?  // "positive" | "negative" | "neutral"
+  impact      String?  // "high" | "medium" | "low"
+  model       String   @default("mistral")
+  generatedAt DateTime @default(now())
+  
+  @@index([articleId])
+  @@index([generatedAt])
+}
+
+model OptionsSnapshot {
+  id            String   @id @default(uuid())
+  ticker        String
+  strike        Float
+  expiry        DateTime
+  type          String   // "call" | "put"
+  bid           Float?
+  ask           Float?
+  last          Float?
+  volume        Int?
+  openInterest  Int?
+  impliedVol    Float?
+  delta         Float?
+  gamma         Float?
+  theta         Float?
+  vega          Float?
+  fetchedAt     DateTime @default(now())
+  
+  @@unique([ticker, strike, expiry, type])
+  @@index([ticker])
+  @@index([expiry])
+}
+
+model DarkPoolActivity {
+  id              String   @id @default(uuid())
+  ticker          String
+  date            DateTime
+  darkPoolVolume  Float?
+  totalVolume     Float?
+  darkPoolPct     Float?   // dark pool volume as % of total
+  shortInterest   Float?
+  shortRatio      Float?
+  daysTocover     Float?
+  fetchedAt       DateTime @default(now())
+  
+  @@unique([ticker, date])
+  @@index([ticker])
+  @@index([date])
+}
+
+model CryptoPrice {
+  id             String   @id @default(uuid())
+  coinId         String   // coingecko id: "bitcoin", "ethereum"
+  symbol         String   // "BTC", "ETH"
+  name           String
+  price          Float
+  marketCap      Float?
+  volume24h      Float?
+  priceChange24h Float?
+  priceChange7d  Float?
+  ath            Float?
+  athDate        DateTime?
+  fetchedAt      DateTime @default(now())
+  
+  @@unique([coinId, fetchedAt])
+  @@index([coinId])
+  @@index([fetchedAt])
+}
+
+// ─────────────────────────────────────────────────────────────
+// ENTITY LINK
+// Links named entities in articles to companies, people, sectors,
+// events, and products. Enables knowledge graph queries.
+// ─────────────────────────────────────────────────────────────
+model EntityLink {
+  id          String   @id @default(uuid())
+  article     Article  @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  articleId   String
+  entityType  String   // "company" | "person" | "sector" | "event" | "product"
+  entityName  String
+  entityId    String?  // Company.ticker for companies
+  confidence  Float    // 0-1 confidence score
+  position    Int      // character position in text
+  length      Int      // length of entity mention
+  createdAt   DateTime @default(now())
+
+  @@index([articleId])
+  @@index([entityType])
+  @@index([entityId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// ARTICLE TOPIC
+// Auto-generated topic assignments from LDA-like clustering.
+// Groups articles into coherent topics based on TF-IDF + K-means.
+// ─────────────────────────────────────────────────────────────
+model ArticleTopic {
+  id          String   @id @default(uuid())
+  topicId     String
+  name        String   // auto-generated topic name
+  keywords    String   // JSON array of top keywords
+  article     Article  @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  articleId   String
+  assignedAt  DateTime @default(now())
+
+  @@unique([topicId, articleId])
+  @@index([topicId])
+  @@index([articleId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// MODEL BENCHMARK
+// Stores performance benchmarks for Ollama models on finance tasks.
+// Tracks accuracy, latency, throughput, and memory usage.
+// ─────────────────────────────────────────────────────────────
+model ModelBenchmark {
+  id          String   @id @default(uuid())
+  model       String
+  task        String   // "sentiment" | "summarization" | "qa" | "general"
+  accuracy    Float?
+  latencyMs   Float
+  tokensPerSec Float?
+  memoryMB    Float?
+  score       Float    // overall score 0-100
+  runAt       DateTime @default(now())
+
+  @@index([model])
+  @@index([task])
+  @@index([runAt])
+}
+
+// ─────────────────────────────────────────────────────────────
+// AGENT REFLECTION
+// Stores planning and self-reflection data for the multi-agent
+// orchestrator. Enables plan caching and quality improvement.
+// ─────────────────────────────────────────────────────────────
+model AgentReflection {
+  id          String   @id @default(uuid())
+  query       String
+  plan        String   // JSON plan
+  result      String   // JSON result summary
+  score       Float    // 0-100 quality score
+  strengths   String   // JSON array
+  weaknesses  String   // JSON array
+  improvements String  // JSON array
+  retried     Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  @@index([score])
+  @@index([createdAt])
+}

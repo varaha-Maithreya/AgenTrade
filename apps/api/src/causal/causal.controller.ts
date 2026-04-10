@@ -1,0 +1,34 @@
+import { Controller, Get, Post, Body, Query } from '@nestjs/common'
+import { CausalService } from './causal.service'
+
+@Controller('api/macro')
+export class CausalController {
+  constructor(private causalService: CausalService) {}
+
+  // GET /api/macro/analyses
+  @Get('analyses')
+  async getAnalyses(@Query('limit') limit?: string) {
+    return this.causalService.getRecentAnalyses(
+      limit ? parseInt(limit) : 10
+    )
+  }
+
+  // POST /api/macro/analyze
+  // Body: { title, eventType, severity }
+  @Post('analyze')
+  async analyze(@Body() body: {
+    title:     string
+    eventType: string
+    severity:  string
+  }) {
+    return this.causalService.analyzeMacroEvent(body)
+  }
+
+  // POST /api/macro/auto-detect
+  // Scans recent high-severity articles and auto-analyzes them
+  @Post('auto-detect')
+  async autoDetect() {
+    await this.causalService.detectAndAnalyzeHighSeverityEvents()
+    return { success: true, message: 'Auto-detection complete' }
+  }
+}
