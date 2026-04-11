@@ -37,39 +37,39 @@ export function TechnicalPanel({ t }: Props) {
       {/* Indicators */}
       <div className="space-y-2">
         {/* RSI */}
-        <Indicator label="RSI (14)" value={t.rsi14.toFixed(1)} status={
+        <Indicator label="RSI (14)" value={t.rsi14?.toFixed(1) ?? 'N/A'} status={
           t.rsi14 > 70 ? 'overbought' : t.rsi14 < 30 ? 'oversold' : 'neutral'
         } />
 
         {/* MACD */}
-        <div className="flex items-center justify-between text-xs">
+        <div className="flex items-center justify-between text-sm p-2 rounded bg-bg-primary border border-border">
           <span className="text-text-muted">MACD</span>
           <div className="flex items-center gap-2">
             <span className={`tabular-nums ${t.macdHistogram >= 0 ? 'text-bullish' : 'text-bearish'}`}>
-              {t.macdLine.toFixed(2)}
+              {t.macdLine?.toFixed(2) ?? '0.00'}
             </span>
-            <span className="text-text-muted text-[10px]">sig: {t.macdSignal.toFixed(2)}</span>
+            <span className="text-text-muted text-[10px]">sig: {t.macdSignal?.toFixed(2) ?? '0.00'}</span>
           </div>
         </div>
 
-        {/* Moving Averages */}
-        <div className="flex items-center justify-between text-xs">
+        {/* SMA Cross */}
+        <div className="flex items-center justify-between text-sm p-2 rounded bg-bg-primary border border-border">
           <span className="text-text-muted">SMA 20 / 50</span>
           <span className="tabular-nums">
-            {t.sma20.toFixed(2)} / {t.sma50.toFixed(2)}
+            {t.sma20?.toFixed(2) ?? '0.00'} / {t.sma50?.toFixed(2) ?? '0.00'}
           </span>
         </div>
 
         {/* Bollinger */}
-        <div className="flex items-center justify-between text-xs">
+        <div className="flex items-center justify-between text-sm p-2 rounded bg-bg-primary border border-border">
           <span className="text-text-muted">Bollinger</span>
           <span className="tabular-nums text-[10px]">
-            {t.bollingerLower.toFixed(2)} — {t.bollingerUpper.toFixed(2)}
+            {t.bollingerLower?.toFixed(2) ?? '0.00'} — {t.bollingerUpper?.toFixed(2) ?? '0.00'}
           </span>
         </div>
 
         {/* Volume Ratio */}
-        <Indicator label="Volume Ratio" value={t.volumeRatio.toFixed(2) + 'x'} status={
+        <Indicator label="Volume Ratio" value={(t.volumeRatio?.toFixed(2) ?? '1.00') + 'x'} status={
           t.volumeRatio > 1.5 ? 'high' : t.volumeRatio < 0.5 ? 'low' : 'neutral'
         } />
 

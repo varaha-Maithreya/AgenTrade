@@ -55,7 +55,7 @@ export default async function AnalysisPage({ params }: Props) {
               <div className="flex items-center gap-3 mt-1">
                 <span className="text-2xl font-bold tabular-nums">{formatPrice(quote.price)}</span>
                 <span className={`text-sm font-medium tabular-nums ${changeColor(quote.change)}`}>
-                  {quote.change >= 0 ? '+' : ''}{quote.change.toFixed(2)} ({formatPercent(quote.changePercent)})
+                  {quote.change >= 0 ? '+' : ''}{quote.change?.toFixed(2) ?? '0.00'} ({formatPercent(quote.changePercent ?? 0)})
                 </span>
               </div>
             )}

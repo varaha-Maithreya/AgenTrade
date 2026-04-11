@@ -1,5 +1,6 @@
 import type { OverviewData } from '@/lib/api'
-import { formatScore, scoreColor, formatPercent } from '@/lib/utils'
+import { formatScore, scoreColor } from '@/lib/utils'
+import Link from 'next/link'
 
 interface Props {
   data: OverviewData
@@ -43,15 +44,15 @@ export function MarketOverview({ data }: Props) {
       {/* Sector summary */}
       <div className="grid grid-cols-3 gap-3">
         {(data.sectorHeatmap ?? []).slice(0, 6).map(sector => (
-          <div key={sector.slug} className="text-xs">
-            <div className="text-text-muted truncate">{sector.sectorName ?? sector.name}</div>
+          <Link key={sector.slug} href={`/sector/${sector.slug}`} className="text-xs group">
+            <div className="text-text-muted truncate group-hover:text-accent transition-colors">{sector.sectorName ?? sector.name}</div>
             <div className={`font-medium tabular-nums ${scoreColor(sector.avgScore ?? sector.score ?? 50)}`}>
               {formatScore(sector.avgScore ?? sector.score ?? 50)}
               <span className="text-text-muted ml-1">
                 ({sector.articleCount ?? sector.signalCount ?? 0})
               </span>
             </div>
-          </div>
+          </Link>
         ))}
       </div>
     </div>

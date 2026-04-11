@@ -72,7 +72,7 @@ function RSIGauge({ rsi }: { rsi: number }) {
         <text x="136" y="90" fontSize="8" fill="#22c55e" opacity="0.6">70</text>
         {/* Center value */}
         <text x={cx} y={cy + 8} fontSize="22" fontWeight="700" fill={color} textAnchor="middle" fontFamily="monospace">
-          {animRsi.toFixed(0)}
+          {animRsi?.toFixed(0) ?? '0'}
         </text>
         <text x={cx} y={cy + 22} fontSize="9" fill={color} textAnchor="middle" opacity="0.8">
           {label}
@@ -128,10 +128,10 @@ function MACDHistogram({ macdHistogram, macdLine, macdSignal }: { macdHistogram:
         })}
         {/* Labels */}
         <text x={0} y={h + 18} fontSize="8" fill="#8888a0" fontFamily="monospace">
-          Line: {macdLine.toFixed(3)}
+          Line: {macdLine?.toFixed(3) ?? '0.000'}
         </text>
         <text x={w} y={h + 18} fontSize="8" fill="#8888a0" fontFamily="monospace" textAnchor="end">
-          Sig: {macdSignal.toFixed(3)}
+          Sig: {macdSignal?.toFixed(3) ?? '0.000'}
         </text>
       </svg>
     </div>
@@ -183,9 +183,9 @@ function BollingerBand({ upper, middle, lower, sma20 }: { upper: number; middle:
           style={{ filter: `drop-shadow(0 0 5px ${bandColor})`, transition: 'cx 0.15s linear' }}
         />
         {/* Labels */}
-        <text x={0} y={h + 18} fontSize="8" fill="#8888a0" fontFamily="monospace">${lower.toFixed(2)}</text>
-        <text x={w / 2} y={h + 18} fontSize="8" fill="#8888a0" fontFamily="monospace" textAnchor="middle">${middle.toFixed(2)}</text>
-        <text x={w} y={h + 18} fontSize="8" fill="#8888a0" fontFamily="monospace" textAnchor="end">${upper.toFixed(2)}</text>
+        <text x={0} y={h + 18} fontSize="8" fill="#8888a0" fontFamily="monospace">${lower?.toFixed(2) ?? '0.00'}</text>
+        <text x={w / 2} y={h + 18} fontSize="8" fill="#8888a0" fontFamily="monospace" textAnchor="middle">${middle?.toFixed(2) ?? '0.00'}</text>
+        <text x={w} y={h + 18} fontSize="8" fill="#8888a0" fontFamily="monospace" textAnchor="end">${upper?.toFixed(2) ?? '0.00'}</text>
       </svg>
     </div>
   )

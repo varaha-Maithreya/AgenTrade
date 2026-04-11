@@ -1108,8 +1108,7 @@ function BacktestTool({ defaultTicker }: { defaultTicker?: string | null }) {
         const msg = await res.text()
         throw new Error(msg || `HTTP ${res.status}`)
       }
-      const data = await res.json()
-      setResult(data)
+      const data = await res.json(); if (data.error) throw new Error(data.error); setResult(data)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Request failed')
     } finally {
@@ -1342,8 +1341,7 @@ function BlackScholesTool() {
         const msg = await res.text()
         throw new Error(msg || `HTTP ${res.status}`)
       }
-      const data = await res.json()
-      setResult(data)
+      const data = await res.json(); if (data.error) throw new Error(data.error); setResult(data)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Request failed')
     } finally {
@@ -1717,7 +1715,7 @@ function RegressionTool({ defaultTicker }: { defaultTicker?: string | null }) {
         body: JSON.stringify({ ticker: form.ticker.toUpperCase(), lookbackDays: Number(form.lookbackDays), forecastDays: Number(form.forecastDays) }),
       })
       if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`)
-      setResult(await res.json())
+      const data = await res.json(); if (data.error) throw new Error(data.error); setResult(data)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Request failed')
     } finally { setLoading(false) }
@@ -1853,7 +1851,7 @@ function HMMTool({ defaultTicker }: { defaultTicker?: string | null }) {
         body: JSON.stringify({ ticker: form.ticker.toUpperCase(), lookbackDays: Number(form.lookbackDays), numStates: Number(form.numStates) }),
       })
       if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`)
-      setResult(await res.json())
+      const data = await res.json(); if (data.error) throw new Error(data.error); setResult(data)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Request failed')
     } finally { setLoading(false) }
@@ -1986,7 +1984,7 @@ function TimesFMTool({ defaultTicker }: { defaultTicker?: string | null }) {
     try {
       const res = await fetch(`/api/quant/timesfm/forecast?ticker=${form.ticker.toUpperCase()}&horizon=${form.horizon}`)
       if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`)
-      setResult(await res.json())
+      const data = await res.json(); if (data.error) throw new Error(data.error); setResult(data)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Request failed')
     } finally { setLoading(false) }

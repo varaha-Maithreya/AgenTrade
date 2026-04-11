@@ -22,7 +22,7 @@ export function EntryExit({ data, currentPrice }: Props) {
       <div className="flex items-center justify-between mb-3">
         <h2 className="text-sm font-medium text-text-secondary">Entry / Exit Strategy</h2>
         <span className="text-[10px] text-text-muted">
-          Confidence: {(confidence * 100).toFixed(0)}%
+          Confidence: {(confidence * 100)?.toFixed(0) ?? '0'}%
         </span>
       </div>
 
@@ -55,7 +55,7 @@ export function EntryExit({ data, currentPrice }: Props) {
           <div className="flex justify-between">
             <span className="text-text-muted">Risk/Reward</span>
             <span className={`tabular-nums font-medium ${riskReward >= 2 ? 'text-bullish' : riskReward >= 1.5 ? 'text-caution' : 'text-bearish'}`}>
-              1:{riskReward.toFixed(1)}
+              1:{riskReward?.toFixed(1) ?? '1.0'}
             </span>
           </div>
         </div>
@@ -105,7 +105,7 @@ function LevelRow({ label, price, current }: { label: string; price: number; cur
         {formatPrice(price)}
         {current && (
           <span className={`ml-1 text-[10px] ${diff >= 0 ? 'text-bullish/60' : 'text-bearish/60'}`}>
-            ({diff >= 0 ? '+' : ''}{diff.toFixed(1)}%)
+            ({diff >= 0 ? '+' : ''}{diff?.toFixed(1) ?? '0.0'}%)
           </span>
         )}
       </span>

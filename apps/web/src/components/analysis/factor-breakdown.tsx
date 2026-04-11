@@ -33,7 +33,7 @@ export function FactorBreakdown({ mf, fundamental }: Props) {
           {formatScore(mf.finalScore)}
         </div>
         <div className="text-xs text-text-muted mt-1">
-          {mf.label} · {(mf.confidence * 100).toFixed(0)}% confidence
+          {mf.label} · {(mf.confidence * 100)?.toFixed(0) ?? '0'}% confidence
         </div>
       </div>
 

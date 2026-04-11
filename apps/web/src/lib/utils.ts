@@ -9,16 +9,19 @@ export function formatScore(score: number | undefined | null): string {
   return score.toFixed(0)
 }
 
-export function formatPercent(value: number): string {
+export function formatPercent(value: number | undefined | null): string {
+  if (value == null || isNaN(value)) return '—'
   const sign = value >= 0 ? '+' : ''
   return `${sign}${value.toFixed(2)}%`
 }
 
-export function formatPrice(price: number): string {
+export function formatPrice(price: number | undefined | null): string {
+  if (price == null || isNaN(price)) return '—'
   return price.toLocaleString('en-US', { style: 'currency', currency: 'USD' })
 }
 
-export function formatLargeNumber(n: number): string {
+export function formatLargeNumber(n: number | undefined | null): string {
+  if (n == null || isNaN(n)) return '—'
   if (n >= 1e9) return `${(n / 1e9).toFixed(1)}B`
   if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`
   if (n >= 1e3) return `${(n / 1e3).toFixed(1)}K`

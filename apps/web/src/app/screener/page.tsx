@@ -1,6 +1,7 @@
 ﻿'use client'
 
 import { useEffect, useState, useCallback } from 'react'
+import { useRouter } from 'next/navigation'
 import { TrendingUp, TrendingDown, BarChart2, Search, RefreshCw, ChevronRight, Star, Zap, Activity, Target, DollarSign, Calendar, Flame, ArrowUpRight, ArrowDownRight } from 'lucide-react'
 import Link from 'next/link'
 import { cn, formatPrice, formatScore, scoreColor, scoreBgColor, changeColor } from '@/lib/utils'
@@ -296,13 +297,14 @@ function MultiFactorScreener({ onTickerClick }: { onTickerClick: (ticker: string
 }
 
 export default function ScreenerPage() {
+  const router = useRouter()
   const [activeTicker, setActiveTicker] = useState<string | null>(null)
   const [refreshKey, setRefreshKey]     = useState(0)
 
   // Try to use global TickerDrawer context if available
   const handleTickerClick = (ticker: string) => {
     // Navigate to analysis page
-    window.open('/analysis/' + ticker, '_blank')
+    router.push('/analysis/' + ticker)
   }
 
   return (

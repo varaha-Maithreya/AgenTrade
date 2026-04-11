@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import Link from 'next/link'
 
 interface IndexQuote {
   ticker: string
@@ -27,13 +28,16 @@ function IndexCell({ q }: { q: IndexQuote }) {
   const sign  = up ? '+' : ''
 
   return (
-    <div className="flex items-center gap-2 px-4 border-r border-border last:border-r-0">
+    <Link
+      href={`/analysis/${q.ticker}`}
+      className="flex items-center gap-2 px-4 border-r border-border last:border-r-0 hover:bg-bg-elevated transition-colors cursor-pointer"
+    >
       <span className="text-[10px] font-semibold text-text-muted tracking-wider">{q.label}</span>
       <span className="num text-[11px] font-medium text-text-primary">{fmt(q.price)}</span>
       <span className={`num text-[10px] ${color}`}>
         {sign}{fmt(q.change)} ({sign}{q.changePct.toFixed(2)}%)
       </span>
-    </div>
+    </Link>
   )
 }
 

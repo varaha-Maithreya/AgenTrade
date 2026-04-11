@@ -1,6 +1,7 @@
 ﻿'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import Link from 'next/link'
 import { Plus, X, Search, TrendingUp, TrendingDown, AlertCircle, Target, ChevronDown, ChevronUp, Trash2 } from 'lucide-react'
 import { cn, formatPrice, formatScore, scoreColor, scoreBgColor, changeColor } from '@/lib/utils'
 
@@ -257,7 +258,7 @@ function WatchlistRow({ company, onRemove }: { company: WatchlistCompany; onRemo
       <div className="flex items-center gap-3 px-4 py-2.5 hover:bg-[var(--bg-hover,var(--bg-elevated))] transition-colors">
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
-            <a href={'/analysis/' + company.ticker} className="text-xs font-bold text-[var(--accent)] hover:underline">{company.ticker}</a>
+            <Link href={'/analysis/' + company.ticker} className="text-xs font-bold text-[var(--accent)] hover:underline">{company.ticker}</Link>
             <span className="text-[11px] text-[var(--text-secondary)]">{company.name}</span>
           </div>
           {company.thesis && (

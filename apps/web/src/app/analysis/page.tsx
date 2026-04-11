@@ -82,7 +82,7 @@ export default function AnalysisIndexPage() {
           {/* What you get */}
           <div className="grid grid-cols-2 gap-2 pt-2">
             {[
-              { label: 'Signal Score', desc: 'Multi-factor composite — sentiment, techincals, momentum' },
+              { label: 'Signal Score', desc: 'Multi-factor composite — sentiment, technicals, momentum' },
               { label: 'Causal Chains', desc: 'AI-traced news → market impact reasoning' },
               { label: 'Insider Activity', desc: 'SEC Form 4 filings — buy/sell patterns' },
               { label: 'Technical Analysis', desc: 'RSI, MACD, Bollinger Bands, SMA crossovers' },
