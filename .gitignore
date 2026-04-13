@@ -6,6 +6,10 @@
 **/__pycache__/
 *.tsbuildinfo
 
+# Explicit web ignores
+apps/web/node_modules/
+apps/web/.next/
+
 # Environment — NEVER commit these
 .env
 .env.local
