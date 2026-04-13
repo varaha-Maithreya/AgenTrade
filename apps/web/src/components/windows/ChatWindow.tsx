@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect } from 'react'
 import { Bot, Send, Loader2 } from 'lucide-react'
-import { postChat, type ChatMessage } from '@/lib/api'
+import { postChat, type ChatMessage, type ChatResponse } from '@/lib/api'
 
 const SUGGESTIONS = ['Top signals today?', 'Analyze AAPL', 'Portfolio risk summary', 'Macro risks to watch']
 
