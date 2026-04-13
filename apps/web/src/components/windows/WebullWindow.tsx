@@ -55,7 +55,11 @@ const parseStatus = (raw: unknown): WebullStatus => {
     return { environment: 'Unknown', configured: false }
   }
   const data = raw as Record<string, unknown>
-  const configured = Boolean(data.configured ?? data.isConfigured)
+  const configured = Boolean(
+    data.configured ??
+    data.isConfigured ??
+    (Boolean(data.hasAppKey) && Boolean(data.hasAppSecret)),
+  )
   return {
     environment: asString(data.environment || data.env) || 'Unknown',
     configured,

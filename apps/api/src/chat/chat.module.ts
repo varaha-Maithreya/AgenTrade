@@ -13,9 +13,11 @@ import { InsiderModule } from '../insider/insider.module'
 import { CausalModule } from '../causal/causal.module'
 import { FredModule } from '../ingestion/sources/fred/fred.module'
 import { SearchModule } from '../search/search.module'
+import { WebullModule } from '../webull/webull.module'
+import { DataSourceModule } from '../data-sources/data-source.module'
 
 @Module({
-  imports:     [ConfigModule, LlmModule, QuantModule, RiskModule, InsiderModule, CausalModule, FredModule, SearchModule],
+  imports:     [ConfigModule, LlmModule, QuantModule, RiskModule, InsiderModule, CausalModule, FredModule, SearchModule, WebullModule, DataSourceModule],
   controllers: [ChatController, McpController],
   providers:   [ChatService, MemoryService, BenchmarkService, PrismaService],
   exports:     [ChatService, MemoryService, BenchmarkService],

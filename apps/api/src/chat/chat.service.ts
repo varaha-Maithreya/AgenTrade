@@ -14,6 +14,9 @@ import { InsiderService } from '../insider/insider.service'
 import { CausalService } from '../causal/causal.service'
 import { FredService } from '../ingestion/sources/fred/fred.service'
 import { SearchService } from '../search/search.service'
+import { WebullService } from '../webull/webull.service'
+import { WebullRagService } from '../webull/webull-rag.service'
+import { DataSourceManager } from '../data-sources/data-source.manager'
 import axios from 'axios'
 
 /**
@@ -70,6 +73,9 @@ export class ChatService {
     private causalService: CausalService,
     private fredService: FredService,
     private searchService: SearchService,
+    private webullService: WebullService,
+    private webullRag: WebullRagService,
+    private dataSourceManager: DataSourceManager,
     private memory: MemoryService,
   ) {
     this.tools = this.buildToolRegistry()
@@ -317,6 +323,48 @@ ${toolList}`
         description: 'Get insider transaction history.',
         parameters: 'ticker (req)',
         execute: async (p) => this.insiderService.getInsiderActivity(p.ticker?.toUpperCase() || '')
+      },
+      {
+        name: 'get_data_source_status',
+        description: 'Get live status of all configured market/account data providers.',
+        parameters: '',
+        execute: async () => this.dataSourceManager.getStatus()
+      },
+      {
+        name: 'search_webull_docs',
+        description: 'Search local Webull OpenAPI/MCP docs corpus (llms.txt, about, trade overview, mcp).',
+        parameters: 'query (req)',
+        execute: async (p) => this.webullRag.search(p.query || '')
+      },
+      {
+        name: 'get_webull_accounts',
+        description: 'List connected Webull brokerage accounts.',
+        parameters: '',
+        execute: async () => this.webullService.getAccounts()
+      },
+      {
+        name: 'get_webull_portfolio',
+        description: 'Get full Webull portfolio summary with balances and positions.',
+        parameters: '',
+        execute: async () => this.webullService.getPortfolioSummary()
+      },
+      {
+        name: 'get_webull_positions',
+        description: 'Get Webull positions for one account.',
+        parameters: 'accountId (req)',
+        execute: async (p) => this.webullService.getPositions(p.accountId || p.account_id || '')
+      },
+      {
+        name: 'get_webull_snapshot',
+        description: 'Get real-time Webull stock snapshot for one or many symbols.',
+        parameters: 'symbols_csv (req)',
+        execute: async (p) => {
+          const symbols = (p.symbols_csv || p.symbols || '')
+            .split(',')
+            .map((s: string) => s.trim().toUpperCase())
+            .filter(Boolean)
+          return this.webullService.getStockSnapshot(symbols)
+        }
       }
     ]
   }

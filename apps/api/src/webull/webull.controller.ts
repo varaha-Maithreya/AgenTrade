@@ -4,21 +4,19 @@ import {
   Post,
   Query,
   Body,
-  Logger,
-  ParseArrayPipe,
   DefaultValuePipe,
   ParseIntPipe,
 } from '@nestjs/common'
 import { WebullService } from './webull.service'
 import { WebullAuthService } from './webull-auth.service'
+import { WebullRagService } from './webull-rag.service'
 
 @Controller('api/webull')
 export class WebullController {
-  private readonly logger = new Logger(WebullController.name)
-
   constructor(
     private readonly webull: WebullService,
     private readonly auth: WebullAuthService,
+    private readonly rag: WebullRagService,
   ) {}
 
   // ─── Status ───────────────────────────────────────────────────────────────
@@ -110,5 +108,10 @@ export class WebullController {
     @Body('redirectUri') redirectUri?: string,
   ) {
     return this.auth.getOAuthToken(code, redirectUri)
+  }
+
+  @Get('docs/search')
+  searchDocs(@Query('q') q: string) {
+    return this.rag.search(q || '')
   }
 }

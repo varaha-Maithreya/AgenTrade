@@ -38,6 +38,7 @@ COPY prisma ./prisma
 
 # Copy config seed scripts (ts-node runs them for initial seeding)
 COPY src/config ./src/config
+COPY rag ./rag
 COPY tsconfig.json ./
 
 EXPOSE 3001

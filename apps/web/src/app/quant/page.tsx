@@ -539,7 +539,11 @@ const QUANT_MODULES = [
 // ── Main Page ────────────────────────────────────────────────
 
 export default function QuantPage() {
-  return <QuantPageContent />
+  return (
+    <Suspense fallback={<div className="w-full h-full bg-bg-base" />}>
+      <QuantPageContent />
+    </Suspense>
+  )
 }
 
 function QuantPageContent() {

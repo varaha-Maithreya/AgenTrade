@@ -568,6 +568,15 @@ export interface WebullStockSnapshot {
   marketStatus: string
 }
 
+export interface WebullBar {
+  timestamp: string
+  open: number
+  high: number
+  low: number
+  close: number
+  volume: number
+}
+
 export function getDataSourceStatus(): Promise<DataSourceStatus> {
   return fetchAPI<DataSourceStatus>('/data-sources/status')
 }
@@ -590,6 +599,10 @@ export function getWebullPositions(accountId: string): Promise<WebullPosition[]>
 
 export function getWebullSnapshot(symbols: string[]): Promise<WebullStockSnapshot[]> {
   return fetchAPI<WebullStockSnapshot[]>(`/webull/snapshot?symbols=${encodeURIComponent(symbols.join(','))}`)
+}
+
+export function getWebullBars(symbol: string, timespan = 'd', count = 30): Promise<WebullBar[]> {
+  return fetchAPI<WebullBar[]>(`/webull/bars?symbol=${encodeURIComponent(symbol)}&timespan=${encodeURIComponent(timespan)}&count=${count}`)
 }
 
 export function createWebullToken(): Promise<{ token: string | null }> {

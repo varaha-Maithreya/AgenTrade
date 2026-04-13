@@ -1,6 +1,7 @@
 import { Module, Logger, MiddlewareConsumer } from '@nestjs/common'
 import { APP_GUARD, APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core'
 import { ConfigModule, ConfigService } from '@nestjs/config'
+import { DataSourceModule } from './data-sources/data-source.module'
 import { ScheduleModule } from '@nestjs/schedule'
 import { BullModule } from '@nestjs/bullmq'
 import { PrismaService } from './prisma/prisma.service'
@@ -111,6 +112,7 @@ import { CorrelationMiddleware } from './common/logging/correlation.middleware'
     LlmModule,
     ScreenerModule,
     WebullModule,
+    DataSourceModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: TraderAuthGuard },
