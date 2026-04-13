@@ -27,13 +27,9 @@ jest.mock('../src/ingestion/sources/fred/fred.service', () => ({
   })),
 }))
 
-jest.mock('../src/ingestion/sources/finnhub/finnhub.service', () => ({
-  FinnhubService: jest.fn().mockImplementation(() => ({
-    getQuote: jest.fn().mockResolvedValue({}),
-    getCandles: jest.fn().mockResolvedValue({ c: [], t: [] }),
-    isAvailable: jest.fn().mockResolvedValue(true),
-  })),
-}))
+jest.mock('../src/ingestion/sources/finnhub.adapter', () => ({
+   fetchFromFMP: jest.fn().mockResolvedValue([]),
+ }))
 
 global.beforeEach(async () => {
   // Clear test database before each test

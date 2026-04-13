@@ -29,11 +29,17 @@ export function SignalTable({ signals }: Props) {
             No signals yet — signals are generated after NLP processes articles. Check back in a few minutes.
           </div>
         )}
-        {signals.map(signal => (
+        {signals.map(signal => {
+          const eventType = signal.article?.eventType
+          const hasEvent = eventType && eventType !== 'unknown'
+          return (
           <Link
             key={signal.id}
             href={`/analysis/${signal.ticker}`}
-            className="grid grid-cols-12 gap-2 px-4 py-2 text-xs hover:bg-bg-hover transition-colors items-center"
+            className={`grid grid-cols-12 gap-2 px-4 py-2 text-xs hover:bg-bg-hover transition-colors items-center ${
+              hasEvent && signal.score >= 70 ? 'border-l-2 border-bearish' :
+              hasEvent ? 'border-l-2 border-accent' : ''
+            }`}
           >
             <div className={`col-span-1 font-bold tabular-nums ${scoreColor(signal.score)}`}>
               {formatScore(signal.score)}
@@ -44,7 +50,14 @@ export function SignalTable({ signals }: Props) {
                 {signal.label}
               </span>
             </div>
-            <div className="col-span-4 text-text-secondary truncate">{signal.headline}</div>
+            <div className="col-span-4 flex items-center gap-1.5 min-w-0">
+              {hasEvent && (
+                <span className="text-[8px] font-bold px-1 py-0.5 bg-accent/20 text-accent rounded uppercase tracking-wide shrink-0 border border-accent/30">
+                  {(eventType as string).replace(/_/g, ' ')}
+                </span>
+              )}
+              <span className="text-text-secondary truncate">{signal.headline}</span>
+            </div>
             <div className={`col-span-1 text-center tabular-nums ${sentimentColor(signal.sentiment ?? 0)}`}>
               {(signal.sentiment ?? 0) > 0 ? '+' : ''}{((signal.sentiment ?? 0) * 100).toFixed(0)}
             </div>
@@ -61,7 +74,8 @@ export function SignalTable({ signals }: Props) {
               {formatRelativeTime(signal.generatedAt)}
             </div>
           </Link>
-        ))}
+          )
+        })}
       </div>
     </div>
   )

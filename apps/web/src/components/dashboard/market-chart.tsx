@@ -10,6 +10,7 @@ import {
   ResponsiveContainer,
   CartesianGrid,
 } from 'recharts'
+import { getPricesChart } from '@/lib/api'
 
 interface PricePoint {
   date: string
@@ -55,9 +56,7 @@ export function MarketChart() {
 
     Promise.all(
       TABS.map(async (tab) => {
-        const res = await fetch(`/api/prices/chart?ticker=${tab}&days=30`)
-        if (!res.ok) throw new Error(`Failed to fetch ${tab}`)
-        const data: QuoteData = await res.json()
+        const data = await getPricesChart(tab, 30)
         return [tab, data] as [Tab, QuoteData]
       }),
     )

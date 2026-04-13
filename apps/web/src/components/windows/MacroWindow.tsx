@@ -1,12 +1,13 @@
 'use client'
 
 import React, { useEffect, useState } from 'react'
-import { getMacroAnalyses, type MacroAnalysis } from '@/lib/api'
+import { getMacroAnalyses, triggerMacroAutoDetect, type MacroAnalysis } from '@/lib/api'
 
 export function MacroWindow() {
   const [analyses, setAnalyses] = useState<MacroAnalysis[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
+  const [autoDetecting, setAutoDetecting] = useState(false)
 
   const load = async () => {
     setLoading(true)
@@ -14,6 +15,22 @@ export function MacroWindow() {
     try {
       const data = await getMacroAnalyses()
       setAnalyses(data)
+      // If no analyses, trigger background auto-detect
+      if (data.length === 0) {
+        setAutoDetecting(true)
+        triggerMacroAutoDetect()
+          .then(() => {
+            // Re-fetch after 8s to see if analyses were generated
+            setTimeout(async () => {
+              try {
+                const refreshed = await getMacroAnalyses()
+                setAnalyses(refreshed)
+              } catch { /* silent */ }
+              setAutoDetecting(false)
+            }, 8000)
+          })
+          .catch(() => setAutoDetecting(false))
+      }
     } catch {
       setError(true)
     } finally {
@@ -51,9 +68,32 @@ export function MacroWindow() {
 
       <div className="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-3">
         {analyses.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-40 gap-2">
-            <p className="text-xs text-text-secondary">No macro analyses available.</p>
-            <p className="text-[10px] text-text-muted">Macro intelligence generates from news ingestion.</p>
+          <div className="flex flex-col items-center justify-center h-40 gap-3">
+            {autoDetecting ? (
+              <>
+                <div className="text-[10px] text-text-muted uppercase tracking-widest animate-pulse">
+                  Running AI macro analysis...
+                </div>
+                <p className="text-[10px] text-text-muted text-center">
+                  Gemini is classifying recent news events and building causal chains.
+                  <br />Results will appear in ~8 seconds.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-xs text-text-secondary">No macro analyses available.</p>
+                <p className="text-[10px] text-text-muted text-center">
+                  Macro intelligence generates automatically from ingested news.
+                  <br />Trigger a news ingest or wait for the next scheduled run.
+                </p>
+                <button
+                  onClick={() => { setAutoDetecting(true); triggerMacroAutoDetect().then(() => setTimeout(() => load(), 8000)).catch(() => setAutoDetecting(false)) }}
+                  className="px-3 py-1 text-[10px] bg-accent/20 text-accent border border-accent/30 rounded-sm hover:bg-accent/30 transition-colors"
+                >
+                  Run Analysis Now
+                </button>
+              </>
+            )}
           </div>
         ) : analyses.map((analysis, idx) => (
           <MacroCard key={analysis.id ?? idx} analysis={analysis} />

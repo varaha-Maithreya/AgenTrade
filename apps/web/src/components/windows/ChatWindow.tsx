@@ -28,18 +28,21 @@ export function ChatWindow({ ticker }: Props) {
     setMessages(prev => [...prev, userMsg])
     setInput('')
     setLoading(true)
-    try {
-      const res = await postChat(userMsg.content, messages.slice(-10))
-      setMessages(prev => [...prev, { role: 'assistant', content: res.response || res.reply || 'No response' }])
-      setToolsUsed(Array.isArray(res.toolsUsed) ? res.toolsUsed : [])
-    } catch (err: unknown) {
-      const msg = err instanceof Error && err.message.includes('429')
-        ? 'AI rate limited — please wait a moment and try again.'
-        : 'Failed to reach AI. The service may be starting up.'
-      setMessages(prev => [...prev, { role: 'assistant', content: msg }])
-    } finally {
-      setLoading(false)
-    }
+     try {
+       const res = await postChat(userMsg.content, messages.slice(-10))
+       // Handle potential API response variations
+       const assistantContent = res.response || res.reply || 'No response'
+       const toolsUsed = Array.isArray(res.toolsUsed) ? res.toolsUsed : []
+       setMessages(prev => [...prev, { role: 'assistant', content: assistantContent }])
+       setToolsUsed(toolsUsed)
+     } catch (err: unknown) {
+       const msg = err instanceof Error && err.message.includes('429')
+         ? 'AI rate limited — please wait a moment and try again.'
+         : 'Failed to reach AI. The service may be starting up.'
+       setMessages(prev => [...prev, { role: 'assistant', content: msg }])
+     } finally {
+       setLoading(false)
+     }
   }
 
   return (

@@ -11,11 +11,16 @@ export function SignalFeed({ signals }: Props) {
   return (
     <div className="flex flex-col h-full bg-bg-base overflow-hidden">
       <div className="divide-y divide-border-subtle overflow-y-auto custom-scrollbar flex-1">
-        {signals.map(signal => (
+        {signals.map(signal => {
+          const eventType = signal.article?.eventType
+          const hasEvent = eventType && eventType !== 'unknown'
+          return (
           <button
             key={signal.id}
             onClick={() => dispatchOpenWindow('ANALYSIS', `Analysis: ${signal.ticker}`, { ticker: signal.ticker })}
-            className="flex items-center gap-2.5 px-3 py-2 hover:bg-bg-elevated transition-colors border-l-2 border-transparent hover:border-accent w-full text-left"
+            className={`flex items-center gap-2.5 px-3 py-2 hover:bg-bg-elevated transition-colors border-l-2 w-full text-left ${
+              hasEvent && signal.score >= 70 ? 'border-bearish' : hasEvent ? 'border-accent' : 'border-transparent hover:border-accent'
+            }`}
           >
             {/* Score Indicator */}
             <div className={clsx(
@@ -29,7 +34,7 @@ export function SignalFeed({ signals }: Props) {
 
             {/* Content */}
             <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="text-[10px] font-black text-accent tracking-tighter">{signal.ticker}</span>
                 <span className={clsx(
                   "text-[7px] font-bold px-1 py-0.5 uppercase tracking-tighter border",
@@ -38,6 +43,11 @@ export function SignalFeed({ signals }: Props) {
                 )}>
                   {signal.label}
                 </span>
+                {hasEvent && (
+                  <span className="text-[7px] font-bold px-1 py-0.5 bg-accent/20 text-accent border border-accent/30 uppercase tracking-tighter">
+                    {(eventType as string).replace(/_/g, ' ')}
+                  </span>
+                )}
               </div>
               <p className="text-[9px] text-text-secondary truncate mt-0.5 leading-tight">
                 {signal.headline}
@@ -54,7 +64,8 @@ export function SignalFeed({ signals }: Props) {
               </div>
             </div>
           </button>
-        ))}
+          )
+        })}
         {signals.length === 0 && (
           <div className="p-8 text-center">
             <div className="text-[10px] font-mono text-text-muted uppercase tracking-widest animate-pulse">

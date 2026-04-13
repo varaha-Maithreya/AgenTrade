@@ -66,62 +66,74 @@ export class CausalService {
         ).join(', ')
       : 'No portfolio holdings set up yet'
 
-    // Build the prompt for Claude
-    const prompt = `You are a macro market analyst. A significant market event has been detected.
+    // Build the prompt for Gemini
+    const prompt = `You are a senior macro market analyst at a quantitative hedge fund. A market-moving event has been detected from our news pipeline.
 
-EVENT: ${event.title}
-TYPE: ${event.eventType}
+EVENT HEADLINE: ${event.title}
+DECLARED TYPE: ${event.eventType === 'unknown' ? 'needs classification' : event.eventType}
 SEVERITY: ${event.severity}
 
-INDUSTRY IMPACT MAP (from our knowledge base):
+STEP 1 — CLASSIFY the event type if "unknown". Choose from: rate_decision, earnings_beat, earnings_miss, geopolitical_tension, regulatory_change, supply_shock, merger_acquisition, economic_data, commodity_shock, currency_crisis, bankruptcy, sector_rotation, or other.
+
+STEP 2 — MAP the industry causal chain. Based on the event, determine which sectors and stocks are affected.
+
+INDUSTRY KNOWLEDGE BASE (pre-computed impact graph for this event type):
 ${Array.isArray(graph)
   ? graph.map((g: any) => `- ${g.sector}: ${g.direction} impact, confidence ${(g.confidence * 100).toFixed(0)}%, timeline: ${g.timeline}`).join('\n')
-  : 'General market impact'}
+  : 'Use your knowledge of macro effects on industry sectors'}
 
-TOP COMPANIES BY SECTOR (from today's signals):
+LIVE MARKET DATA — TODAY'S TOP SIGNALS BY SECTOR:
 ${Object.entries(sectorCompanies).map(([sector, companies]) =>
-  `${sector}: ${(companies as any[]).map((c: any) => `${c.ticker}(${c.score})`).join(', ')}`
-).join('\n')}
+  `${sector}: ${(companies as any[]).map((c: any) => `${c.ticker} score=${c.score}`).join(', ')}`
+).join('\n') || 'No live signal data available'}
 
-USER PORTFOLIO: ${portfolioContext}
+USER PORTFOLIO EXPOSURE: ${portfolioContext}
 
-Provide a structured macro analysis in this exact JSON format:
+STEP 3 — PRODUCE a rigorous structured analysis. Be specific and actionable. Reference actual tickers from the signal data where possible.
+
+Respond ONLY with valid JSON in this exact format:
 {
-  "headline": "One sentence summary of the macro impact",
+  "headline": "One sentence: what happened and what it means for markets",
   "severity": "low|medium|high|critical",
+  "eventType": "the classified event type",
   "causalChain": [
-    { "step": 1, "cause": "what happened", "effect": "what it causes", "timeline": "immediate|days|weeks|months" }
+    { "step": 1, "cause": "specific thing that happened", "effect": "direct market consequence", "timeline": "immediate|days|weeks|months" },
+    { "step": 2, "cause": "consequence from step 1", "effect": "second-order effect", "timeline": "days|weeks|months" },
+    { "step": 3, "cause": "second-order effect", "effect": "long-term structural impact", "timeline": "weeks|months|quarters" }
   ],
   "sectorImpacts": [
-    { "sector": "sector name", "direction": "bullish|bearish|neutral", "reasoning": "why", "topPick": "TICKER", "confidence": 0.0-1.0 }
+    { "sector": "sector name", "direction": "bullish|bearish|neutral", "reasoning": "specific reason tied to this event", "topPick": "TICKER", "confidence": 0.85 }
   ],
   "portfolioExposure": {
     "overallRisk": "low|medium|high",
     "exposedHoldings": ["TICKER1", "TICKER2"],
-    "suggestions": ["specific actionable suggestion 1", "specific actionable suggestion 2"]
+    "suggestions": ["hedge with inverse ETF if X", "reduce exposure to sector Y because Z"]
   },
   "watchlist": ["TICKER1", "TICKER2", "TICKER3"],
-  "keyRisks": ["risk 1", "risk 2"],
+  "keyRisks": ["specific risk with probability context", "second key risk"],
   "timeHorizon": "short-term|medium-term|long-term"
 }
 
-Be specific with ticker symbols. Reference actual companies from the sector data provided. Keep suggestions actionable and precise.`
+Rules: Use real ticker symbols. Every claim must be tied to the event. No vague generalities. Confidence values must be 0.0-1.0 numbers.`
 
     try {
-      const text = await this.gemini.generate(prompt, { temperature: 0.3, maxTokens: 2000 })
+      const text = await this.gemini.generate(prompt, { temperature: 0.2, maxTokens: 2500 })
 
-      // Extract JSON from response
-      const jsonMatch = text.match(/\{[\s\S]*\}/)
+      // Extract JSON from response - handle markdown code blocks
+      const jsonMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/) || text.match(/(\{[\s\S]*\})/)
       if (!jsonMatch) throw new Error('No JSON in response')
 
-      const analysis = JSON.parse(jsonMatch[0])
+      const analysis = JSON.parse(jsonMatch[1] || jsonMatch[0])
+
+      // Use classified eventType if original was unknown
+      const resolvedEventType = event.eventType === 'unknown' ? (analysis.eventType || 'general') : event.eventType
 
       // Save to database
       const saved = await this.prisma.causalChain.create({
         data: {
           eventTitle:    event.title,
-          eventType:     event.eventType,
-          severity:      event.severity,
+          eventType:     resolvedEventType,
+          severity:      analysis.severity || event.severity,
           headline:      analysis.headline,
           causalSteps:   JSON.stringify(analysis.causalChain),
           sectorImpacts: JSON.stringify(analysis.sectorImpacts),
@@ -171,10 +183,10 @@ Be specific with ticker symbols. Reference actual companies from the sector data
       where: {
         fetchedAt:     { gte: since },
         eventSeverity: { in: ['high', 'critical'] },
-        eventType:     { not: 'unknown' },
+        // Include unknown eventType — we'll classify it in the analysis prompt
       },
       orderBy: { fetchedAt: 'desc' },
-      take: 3,
+      take: 5,
     })
 
     for (const article of articles) {

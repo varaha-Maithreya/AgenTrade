@@ -80,10 +80,11 @@ const WINDOW_SIZES: Record<string, { width: number; height: number }> = {
   'kelly':          { width: 300, height: 210 },
 }
 
-export function WorkspaceProvider({ children, storageKey = 'agentrade_workspace_v2' }: { children: React.ReactNode; storageKey?: string }) {
-  const [widgets, setWidgets] = useState<WidgetState[]>(DEFAULT_WIDGETS)
+export function WorkspaceProvider({ children, storageKey = 'agentrade_workspace_v2', defaultWidgets = DEFAULT_WIDGETS }: { children: React.ReactNode; storageKey?: string; defaultWidgets?: WidgetState[] }) {
+  const [widgets, setWidgets] = useState<WidgetState[]>(defaultWidgets)
   const [activeWidgetId, setActiveWidgetId] = useState<string | null>(null)
   const [maxZIndex, setMaxZIndex] = useState(10)
+  const isLoaded = React.useRef(false)
 
   useEffect(() => {
     const saved = localStorage.getItem(storageKey)
@@ -97,9 +98,11 @@ export function WorkspaceProvider({ children, storageKey = 'agentrade_workspace_
         }
       } catch { /* ignore */ }
     }
+    isLoaded.current = true
   }, [storageKey])
 
   useEffect(() => {
+    if (!isLoaded.current) return
     localStorage.setItem(storageKey, JSON.stringify(widgets))
   }, [widgets, storageKey])
 

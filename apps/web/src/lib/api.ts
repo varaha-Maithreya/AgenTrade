@@ -94,6 +94,11 @@ export interface Signal {
   headline: string
   summary: string
   generatedAt: string
+  article?: {
+    eventType?: string
+    sourceName?: string
+    url?: string
+  }
 }
 
 export interface Alert {
@@ -567,10 +572,20 @@ export function getSectorOverview(slug: string): Promise<SectorDetail> {
   return fetchAPI<SectorDetail>(`/overview/sector/${slug}`)
 }
 
+// ── Prices ──
+
+export function getPricesChart(ticker: string, days = 30): Promise<{ ticker: string; currentPrice: number; previousClose: number; data: Array<{ date: string; price: number }> }> {
+  return fetchAPI(`/prices/chart?ticker=${encodeURIComponent(ticker)}&days=${days}`)
+}
+
 // ── Macro ──
 
-export function getMacroAnalyses(): Promise<MacroAnalysis[]> {
-  return fetchAPI<MacroAnalysis[]>('/causal/macro')
+export function getMacroAnalyses(limit = 20): Promise<MacroAnalysis[]> {
+  return fetchAPI<MacroAnalysis[]>(`/macro/analyses?limit=${limit}`)
+}
+
+export function triggerMacroAutoDetect(): Promise<{ success: boolean; message: string }> {
+  return fetchAPI('/macro/auto-detect', { method: 'POST' })
 }
 
 // ── AI & Orchestration ──

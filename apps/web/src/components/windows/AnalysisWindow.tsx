@@ -59,9 +59,9 @@ export function AnalysisWindow({ ticker: initialTicker = 'SPY' }: Props) {
   const chartHistory = priceHistory.length > 0 ? priceHistory : (data?.history ?? [])
 
   return (
-    <div className="h-full overflow-auto bg-bg-base p-3 space-y-3">
-      {/* Header bar */}
-      <div className="flex items-center gap-3 flex-wrap">
+    <div className="absolute inset-0 flex flex-col bg-bg-base overflow-hidden">
+      {/* Fixed header — ticker search + price + score bar */}
+      <div className="shrink-0 flex items-center gap-3 flex-wrap px-3 py-2 border-b border-border bg-bg-secondary/30">
         <form onSubmit={handleSearch} className="flex items-center gap-1">
           <input
             type="text"
@@ -103,63 +103,66 @@ export function AnalysisWindow({ ticker: initialTicker = 'SPY' }: Props) {
         )}
       </div>
 
-      {/* Loading skeleton */}
-      {loading && (
-        <div className="space-y-3 animate-pulse">
-          <div className="h-48 bg-bg-card rounded-lg border border-border" />
-          <div className="grid grid-cols-3 gap-3">
-            <div className="h-32 bg-bg-card rounded-lg border border-border" />
-            <div className="h-32 bg-bg-card rounded-lg border border-border" />
-            <div className="h-32 bg-bg-card rounded-lg border border-border" />
-          </div>
-          <div className="h-24 bg-bg-card rounded-lg border border-border" />
-        </div>
-      )}
-
-      {/* Error state */}
-      {error && !loading && (
-        <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
-          <p className="text-xs text-status-bearish">{error}</p>
-          <button
-            onClick={() => fetchData(currentTicker)}
-            className="text-xs bg-bg-card border border-border text-text-secondary px-3 py-1 rounded hover:border-accent-blue hover:text-text-primary transition-colors"
-          >
-            Retry
-          </button>
-        </div>
-      )}
-
-      {/* Data content */}
-      {data && !loading && (
-        <>
-          {/* Row 1: PriceChart + FactorBreakdown */}
-          <div className="grid grid-cols-12 gap-3">
-            <div className="col-span-8">
-              <PriceChart history={chartHistory} ticker={currentTicker} />
+      {/* Scrollable body — independent scroll context */}
+      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-3 py-3 space-y-3">
+        {/* Loading skeleton */}
+        {loading && (
+          <div className="space-y-3 animate-pulse">
+            <div className="h-48 bg-bg-card rounded-lg border border-border" />
+            <div className="grid grid-cols-3 gap-3">
+              <div className="h-32 bg-bg-card rounded-lg border border-border" />
+              <div className="h-32 bg-bg-card rounded-lg border border-border" />
+              <div className="h-32 bg-bg-card rounded-lg border border-border" />
             </div>
-            <div className="col-span-4">
-              <FactorBreakdown mf={multiFactorScore ?? null} fundamental={fundamental ?? null} />
-            </div>
+            <div className="h-24 bg-bg-card rounded-lg border border-border" />
           </div>
+        )}
 
-          {/* Row 2: TechnicalChart (only if technical data exists) */}
-          {technical && (
-            <div>
-              <TechnicalChart technical={technical} />
-            </div>
-          )}
-
-          {/* Row 3: TechnicalPanel + EntryExit + InsiderPanel */}
-          <div className="grid grid-cols-3 gap-3">
-            <TechnicalPanel t={technical ?? null} />
-            <EntryExit data={entryExit ?? null} currentPrice={quote?.price} />
-            <InsiderPanel data={insiderActivity ?? null} />
+        {/* Error state */}
+        {error && !loading && (
+          <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
+            <p className="text-xs text-status-bearish">{error}</p>
+            <button
+              onClick={() => fetchData(currentTicker)}
+              className="text-xs bg-bg-card border border-border text-text-secondary px-3 py-1 rounded hover:border-accent-blue hover:text-text-primary transition-colors"
+            >
+              Retry
+            </button>
           </div>
+        )}
 
-          {/* Row 4: SignalHistory */}
-          <SignalHistory signals={signals} />
-        </>
-      )}
+        {/* Data content */}
+        {data && !loading && (
+          <>
+            {/* Row 1: PriceChart + FactorBreakdown */}
+            <div className="grid grid-cols-12 gap-3">
+              <div className="col-span-8">
+                <PriceChart history={chartHistory} ticker={currentTicker} />
+              </div>
+              <div className="col-span-4">
+                <FactorBreakdown mf={multiFactorScore ?? null} fundamental={fundamental ?? null} />
+              </div>
+            </div>
+
+            {/* Row 2: TechnicalChart */}
+            {technical && (
+              <div>
+                <TechnicalChart technical={technical} />
+              </div>
+            )}
+
+            {/* Row 3: TechnicalPanel + EntryExit + InsiderPanel */}
+            <div className="grid grid-cols-3 gap-3">
+              <TechnicalPanel t={technical ?? null} />
+              <EntryExit data={entryExit ?? null} currentPrice={quote?.price} />
+              <InsiderPanel data={insiderActivity ?? null} />
+            </div>
+
+            {/* Row 4: SignalHistory */}
+            <SignalHistory signals={signals} />
+          </>
+        )}
+      </div>
     </div>
   )
 }

@@ -14,7 +14,7 @@ interface Props {
 export function QuantWindow({ ticker }: Props) {
   return (
     // Isolated storageKey prevents quant widgets from overwriting the main dashboard workspace
-    <WorkspaceProvider storageKey="agentrade_quant_workspace">
+    <WorkspaceProvider storageKey="agentrade_quant_workspace" defaultWidgets={[]}>
       <div className="h-full overflow-hidden bg-bg-base relative" data-quant-window>
         <Suspense fallback={
           <div className="h-full flex items-center justify-center">
