@@ -416,11 +416,42 @@ export function getTopMultiFactor(): Promise<MultiFactorEntry[]> {
 }
 
 export function getStockQuote(ticker: string): Promise<StockQuote> {
-  return fetchAPI<StockQuote>(`/prices/quote/${ticker.toUpperCase()}`)
+  return fetchAPI<{ ticker: string; currentPrice: number; previousClose: number; data: Array<{ date: string; price: number }> }>(
+    `/prices/chart?ticker=${ticker.toUpperCase()}&days=2`
+  ).then((res) => {
+    const current = res.currentPrice ?? res.data?.at(-1)?.price ?? 0
+    const prev = res.previousClose ?? res.data?.at(-2)?.price ?? current
+    const change = current - prev
+    const changePercent = prev > 0 ? (change / prev) * 100 : 0
+    return {
+      ticker: ticker.toUpperCase(),
+      price: current,
+      change,
+      changePct: changePercent,
+      changePercent,
+      open: prev,
+      high: current,
+      low: current,
+      prevClose: prev,
+      volume: null,
+    }
+  })
 }
 
 export function getPriceHistory(ticker: string, days = 30): Promise<PricePoint[]> {
-  return fetchAPI<PricePoint[]>(`/prices/history/${ticker.toUpperCase()}?days=${days}`)
+  return fetchAPI<{ ticker: string; currentPrice: number; previousClose: number; data: Array<{ date: string; price: number }> }>(
+    `/prices/chart?ticker=${ticker.toUpperCase()}&days=${days}`
+  ).then((res) =>
+    (res.data ?? []).map((p) => ({
+      date: p.date,
+      price: p.price,
+      open: p.price,
+      high: p.price,
+      low: p.price,
+      close: p.price,
+      volume: 0,
+    }))
+  )
 }
 
 export function getAnalysis(ticker: string): Promise<AnalysisData> {
@@ -519,6 +550,7 @@ export interface WebullStatus {
   hasAppSecret: boolean
   hasOAuthClientId: boolean
   environment: string
+  runtimeConfigActive?: boolean
 }
 
 export interface WebullAccount {
@@ -616,6 +648,26 @@ export function checkWebullToken(token: string): Promise<{ token: string; status
 export function getWebullOAuthConnectUrl(redirectUri?: string): Promise<{ url: string }> {
   const suffix = redirectUri ? `?redirectUri=${encodeURIComponent(redirectUri)}` : ''
   return fetchAPI<{ url: string }>(`/webull/auth/oauth/connect${suffix}`)
+}
+
+export function setWebullRuntimeConfig(cfg: {
+  appKey: string
+  appSecret: string
+  oauthClientId?: string
+  oauthClientSecret?: string
+  oauthRedirectUri?: string
+  environment?: 'prod' | 'uat'
+}): Promise<{ success: boolean }> {
+  return fetchAPI<{ success: boolean }>('/webull/runtime-config', {
+    method: 'POST',
+    body: JSON.stringify(cfg),
+  })
+}
+
+export function clearWebullRuntimeConfig(): Promise<{ success: boolean }> {
+  return fetchAPI<{ success: boolean }>('/webull/runtime-config/clear', {
+    method: 'POST',
+  })
 }
 
 export function exchangeWebullOAuthCode(code: string, redirectUri?: string): Promise<{ token: string; expiry: string; refreshToken?: string; tokenType?: 'direct' | 'oauth' } | null> {

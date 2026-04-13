@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config'
 import axios, { AxiosRequestConfig } from 'axios'
 import { WebullSignatureService } from './webull-signature.service'
 import { WebullAuthService } from './webull-auth.service'
+import { WebullRuntimeConfigService } from './webull-runtime-config.service'
 import {
   WebullAccount,
   WebullBalance,
@@ -21,29 +22,37 @@ export class WebullService {
     private readonly config: ConfigService,
     private readonly signature: WebullSignatureService,
     private readonly auth: WebullAuthService,
+    private readonly runtimeConfig: WebullRuntimeConfigService,
   ) {}
 
   // ─── Configuration Helpers ───────────────────────────────────────────────
 
-  isConfigured(): boolean {
-    const appKey = this.config.get<string>('WEBULL_APP_KEY')
-    const appSecret = this.config.get<string>('WEBULL_APP_SECRET')
+  async isConfigured(): Promise<boolean> {
+    const runtime = await this.runtimeConfig.getConfig()
+    const appKey = runtime?.appKey || this.config.get<string>('WEBULL_APP_KEY')
+    const appSecret = runtime?.appSecret || this.config.get<string>('WEBULL_APP_SECRET')
     return Boolean(appKey && appSecret)
   }
 
-  getStatus() {
+  async getStatus() {
+    const runtime = await this.runtimeConfig.getConfig()
+    const appKey = runtime?.appKey || this.config.get<string>('WEBULL_APP_KEY')
+    const appSecret = runtime?.appSecret || this.config.get<string>('WEBULL_APP_SECRET')
+    const oauthClientId = runtime?.oauthClientId || this.config.get<string>('WEBULL_OAUTH_CLIENT_ID')
+    const env = runtime?.environment || this.config.get<string>('WEBULL_ENVIRONMENT') || 'uat'
     return {
-      hasAppKey: Boolean(this.config.get<string>('WEBULL_APP_KEY')),
-      hasAppSecret: Boolean(this.config.get<string>('WEBULL_APP_SECRET')),
-      hasOAuthClientId: Boolean(this.config.get<string>('WEBULL_OAUTH_CLIENT_ID')),
-      environment: this.config.get<string>('WEBULL_ENVIRONMENT') ?? 'uat',
+      hasAppKey: Boolean(appKey),
+      hasAppSecret: Boolean(appSecret),
+      hasOAuthClientId: Boolean(oauthClientId),
+      environment: env,
+      runtimeConfigActive: Boolean(runtime),
     }
   }
 
   // ─── Account APIs ────────────────────────────────────────────────────────
 
   async getAccounts(): Promise<WebullAccount[]> {
-    if (!this.isConfigured()) {
+    if (!(await this.isConfigured())) {
       this.logger.warn('getAccounts: Webull credentials not configured')
       return []
     }
@@ -55,7 +64,7 @@ export class WebullService {
   }
 
   async getBalance(accountId: string): Promise<WebullBalance | null> {
-    if (!this.isConfigured()) {
+    if (!(await this.isConfigured())) {
       this.logger.warn('getBalance: Webull credentials not configured')
       return null
     }
@@ -68,7 +77,7 @@ export class WebullService {
   }
 
   async getPositions(accountId: string): Promise<WebullPosition[]> {
-    if (!this.isConfigured()) {
+    if (!(await this.isConfigured())) {
       this.logger.warn('getPositions: Webull credentials not configured')
       return []
     }
@@ -83,7 +92,7 @@ export class WebullService {
   // ─── Market Data APIs ────────────────────────────────────────────────────
 
   async getStockSnapshot(symbols: string[]): Promise<WebullStockSnapshot[]> {
-    if (!this.isConfigured()) {
+    if (!(await this.isConfigured())) {
       this.logger.warn('getStockSnapshot: Webull credentials not configured')
       return []
     }
@@ -100,7 +109,7 @@ export class WebullService {
     timespan: string = 'd',
     count: number = 30,
   ): Promise<WebullBar[]> {
-    if (!this.isConfigured()) {
+    if (!(await this.isConfigured())) {
       this.logger.warn('getHistoricalBars: Webull credentials not configured')
       return []
     }
@@ -120,7 +129,7 @@ export class WebullService {
   // ─── Order APIs ──────────────────────────────────────────────────────────
 
   async getOpenOrders(accountId: string): Promise<WebullOrder[]> {
-    if (!this.isConfigured()) {
+    if (!(await this.isConfigured())) {
       this.logger.warn('getOpenOrders: Webull credentials not configured')
       return []
     }
@@ -133,7 +142,7 @@ export class WebullService {
   }
 
   async getOrderHistory(accountId: string): Promise<WebullOrder[]> {
-    if (!this.isConfigured()) {
+    if (!(await this.isConfigured())) {
       this.logger.warn('getOrderHistory: Webull credentials not configured')
       return []
     }
@@ -156,7 +165,7 @@ export class WebullService {
       totalUnrealizedPnl: 0,
     }
 
-    if (!this.isConfigured()) {
+    if (!(await this.isConfigured())) {
       this.logger.warn('getPortfolioSummary: Webull credentials not configured')
       return empty
     }
@@ -198,7 +207,7 @@ export class WebullService {
     const stored = await this.auth.getStoredToken()
     const accessToken = stored?.token
 
-    const headers = this.signature.buildHeaders(path, queryParams, undefined, accessToken)
+    const headers = await this.signature.buildHeaders(path, queryParams, undefined, accessToken)
 
     const config: AxiosRequestConfig = {
       headers,

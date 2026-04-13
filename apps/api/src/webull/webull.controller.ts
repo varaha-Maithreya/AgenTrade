@@ -10,6 +10,7 @@ import {
 import { WebullService } from './webull.service'
 import { WebullAuthService } from './webull-auth.service'
 import { WebullRagService } from './webull-rag.service'
+import { WebullRuntimeConfigService } from './webull-runtime-config.service'
 
 @Controller('api/webull')
 export class WebullController {
@@ -17,6 +18,7 @@ export class WebullController {
     private readonly webull: WebullService,
     private readonly auth: WebullAuthService,
     private readonly rag: WebullRagService,
+    private readonly runtimeConfig: WebullRuntimeConfigService,
   ) {}
 
   // ─── Status ───────────────────────────────────────────────────────────────
@@ -24,6 +26,28 @@ export class WebullController {
   @Get('status')
   getStatus() {
     return this.webull.getStatus()
+  }
+
+  @Post('runtime-config')
+  async setRuntimeConfig(
+    @Body()
+    body: {
+      appKey: string
+      appSecret: string
+      oauthClientId?: string
+      oauthClientSecret?: string
+      oauthRedirectUri?: string
+      environment?: 'prod' | 'uat'
+    },
+  ) {
+    await this.runtimeConfig.setConfig(body)
+    return { success: true }
+  }
+
+  @Post('runtime-config/clear')
+  async clearRuntimeConfig() {
+    await this.runtimeConfig.clearConfig()
+    return { success: true }
   }
 
   // ─── Account ─────────────────────────────────────────────────────────────
@@ -97,8 +121,8 @@ export class WebullController {
   // ─── OAuth Connect ────────────────────────────────────────────────────────
 
   @Get('auth/oauth/connect')
-  getOAuthConnect(@Query('redirectUri') redirectUri?: string) {
-    const url = this.auth.getOAuthAuthorizationUrl(redirectUri)
+  async getOAuthConnect(@Query('redirectUri') redirectUri?: string) {
+    const url = await this.auth.getOAuthAuthorizationUrlAsync(redirectUri)
     return { url }
   }
 

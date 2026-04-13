@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config'
 import * as crypto from 'crypto'
 import { randomUUID } from 'crypto'
 import { WebullSignatureHeaders } from './webull.types'
+import { WebullRuntimeConfigService } from './webull-runtime-config.service'
 
 /**
  * Generates HMAC-SHA1 signatures for Webull OpenAPI requests.
@@ -18,7 +19,10 @@ import { WebullSignatureHeaders } from './webull.types'
  */
 @Injectable()
 export class WebullSignatureService {
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    private readonly config: ConfigService,
+    private readonly runtimeConfig: WebullRuntimeConfigService,
+  ) {}
 
   /**
    * Build the full set of signed request headers for a Webull API call.
@@ -28,9 +32,19 @@ export class WebullSignatureService {
     queryParams: Record<string, string> = {},
     body?: string,
     accessToken?: string,
-  ): WebullSignatureHeaders & Record<string, string> {
-    const appKey = this.config.get<string>('WEBULL_APP_KEY') ?? ''
-    const appSecret = this.config.get<string>('WEBULL_APP_SECRET') ?? ''
+  ): Promise<WebullSignatureHeaders & Record<string, string>> {
+    return this.buildHeadersAsync(path, queryParams, body, accessToken)
+  }
+
+  async buildHeadersAsync(
+    path: string,
+    queryParams: Record<string, string> = {},
+    body?: string,
+    accessToken?: string,
+  ): Promise<WebullSignatureHeaders & Record<string, string>> {
+    const runtime = await this.runtimeConfig.getConfig()
+    const appKey = runtime?.appKey || this.config.get<string>('WEBULL_APP_KEY') || ''
+    const appSecret = runtime?.appSecret || this.config.get<string>('WEBULL_APP_SECRET') || ''
     const host = this.resolveHost()
 
     const timestamp = this.formatTimestamp(new Date())

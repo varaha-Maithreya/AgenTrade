@@ -3,6 +3,7 @@
 import React from 'react'
 import { useWorkspace } from '@/lib/contexts/WorkspaceContext'
 import { cn } from '@/lib/utils'
+import { getWebullStatus } from '@/lib/api'
 import { WidgetWindow } from './WidgetWindow'
 import { MarketChart } from './market-chart'
 import { SectorHeatmap } from './sector-heatmap'
@@ -33,8 +34,26 @@ interface Props {
 }
 
 export function TerminalWorkspace({ data }: Props) {
-  const { widgets, addWidget } = useWorkspace()
+  const { widgets, addWidget, openWindow } = useWorkspace()
   const [showAddMenu, setShowAddMenu] = React.useState(false)
+  const [webullConnected, setWebullConnected] = React.useState(false)
+  const [webullOauthReady, setWebullOauthReady] = React.useState(false)
+
+  React.useEffect(() => {
+    let cancelled = false
+    getWebullStatus()
+      .then((s) => {
+        if (cancelled) return
+        setWebullConnected(Boolean(s.hasAppKey && s.hasAppSecret))
+        setWebullOauthReady(Boolean(s.hasOAuthClientId))
+      })
+      .catch(() => {
+        if (cancelled) return
+        setWebullConnected(false)
+        setWebullOauthReady(false)
+      })
+    return () => { cancelled = true }
+  }, [])
 
   const WIDGET_TYPES = [
     { type: 'MARKET_CHART',    title: 'Market Chart',      icon: '📈', group: 'Market' },
@@ -148,6 +167,20 @@ export function TerminalWorkspace({ data }: Props) {
         </div>
 
         <div className="flex items-center gap-4 relative">
+          <button
+            onClick={() => openWindow('WEBULL', 'Webull Portfolio')}
+            className={cn(
+              'px-3 py-1.5 border text-[9px] font-black uppercase tracking-widest transition-colors',
+              webullConnected
+                ? 'bg-bullish/15 border-bullish/40 text-bullish hover:bg-bullish hover:text-black'
+                : webullOauthReady
+                  ? 'bg-caution/15 border-caution/40 text-caution hover:text-white'
+                  : 'bg-bg-card border-white/10 text-text-muted hover:text-white'
+            )}
+            title={webullConnected ? 'Webull connected' : webullOauthReady ? 'OAuth configured, connect account' : 'Webull not configured'}
+          >
+            ● WEBULL
+          </button>
           <button 
             className="px-3 py-1.5 bg-bg-card border border-white/5 text-text-muted text-[9px] font-black uppercase tracking-widest hover:text-bearish transition-colors"
             onClick={() => {

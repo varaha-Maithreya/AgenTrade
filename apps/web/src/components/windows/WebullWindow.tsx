@@ -1,4 +1,4 @@
-'use client'
+﻿'use client'
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import * as api from '@/lib/api'
@@ -6,6 +6,8 @@ import * as api from '@/lib/api'
 interface WebullStatus {
   environment: string
   configured: boolean
+  oauthReady: boolean
+  runtimeActive: boolean
 }
 
 interface WebullAccount {
@@ -30,7 +32,18 @@ interface WebullTokenState {
 type WebullApi = typeof api & {
   getWebullStatus?: () => Promise<unknown>
   getWebullAccounts?: () => Promise<unknown>
-  getWebullPortfolio?: (accountId?: string) => Promise<unknown>
+  getWebullPortfolio?: () => Promise<unknown>
+  getWebullPositions?: (accountId: string) => Promise<unknown>
+  getWebullOAuthConnectUrl?: (redirectUri?: string) => Promise<{ url: string }>
+  setWebullRuntimeConfig?: (cfg: {
+    appKey: string
+    appSecret: string
+    oauthClientId?: string
+    oauthClientSecret?: string
+    oauthRedirectUri?: string
+    environment?: 'prod' | 'uat'
+  }) => Promise<{ success: boolean }>
+  clearWebullRuntimeConfig?: () => Promise<{ success: boolean }>
   createWebullToken?: () => Promise<unknown>
   checkWebullToken?: (token: string) => Promise<unknown>
 }
@@ -52,7 +65,7 @@ const formatMoney = (value: number) => `$${value.toLocaleString('en-US', { minim
 
 const parseStatus = (raw: unknown): WebullStatus => {
   if (!raw || typeof raw !== 'object') {
-    return { environment: 'Unknown', configured: false }
+    return { environment: 'Unknown', configured: false, oauthReady: false, runtimeActive: false }
   }
   const data = raw as Record<string, unknown>
   const configured = Boolean(
@@ -63,6 +76,8 @@ const parseStatus = (raw: unknown): WebullStatus => {
   return {
     environment: asString(data.environment || data.env) || 'Unknown',
     configured,
+    oauthReady: Boolean(data.hasOAuthClientId),
+    runtimeActive: Boolean(data.runtimeConfigActive),
   }
 }
 
@@ -127,11 +142,20 @@ const parseTokenCheck = (raw: unknown): 'pending' | 'verified' | 'expired' | 'fa
 export function WebullWindow() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [status, setStatus] = useState<WebullStatus>({ environment: 'Unknown', configured: false })
+  const [status, setStatus] = useState<WebullStatus>({ environment: 'Unknown', configured: false, oauthReady: false, runtimeActive: false })
   const [accounts, setAccounts] = useState<WebullAccount[]>([])
   const [selectedAccount, setSelectedAccount] = useState<string>('')
   const [positions, setPositions] = useState<WebullPosition[]>([])
   const [tokenState, setTokenState] = useState<WebullTokenState>({ status: 'idle', token: null, message: '' })
+  const [runtimeConfig, setRuntimeConfig] = useState({
+    appKey: '',
+    appSecret: '',
+    oauthClientId: '',
+    oauthClientSecret: '',
+    oauthRedirectUri: '',
+    environment: 'prod' as 'prod' | 'uat',
+  })
+  const [savingRuntime, setSavingRuntime] = useState(false)
   const pollTimerRef = useRef<number | null>(null)
 
   const clearPollTimer = () => {
@@ -142,11 +166,17 @@ export function WebullWindow() {
   }
 
   const loadPortfolio = async (accountId?: string) => {
+    if (accountId && typeof webullApi.getWebullPositions === 'function') {
+      const rows = await webullApi.getWebullPositions(accountId)
+      setPositions(parsePositions(rows))
+      return
+    }
+
     if (typeof webullApi.getWebullPortfolio !== 'function') {
       setPositions([])
       return
     }
-    const data = await webullApi.getWebullPortfolio(accountId)
+    const data = await webullApi.getWebullPortfolio()
     setPositions(parsePositions(data))
   }
 
@@ -252,6 +282,77 @@ export function WebullWindow() {
     }
   }
 
+  const onOAuthConnect = async () => {
+    if (typeof webullApi.getWebullOAuthConnectUrl !== 'function') {
+      setError('Webull OAuth API is unavailable in this build.')
+      return
+    }
+
+    try {
+      const redirectUri = `${window.location.origin}/webull/callback`
+      const res = await webullApi.getWebullOAuthConnectUrl(redirectUri)
+      if (!res?.url) {
+        setError('Failed to get Webull OAuth login URL from API.')
+        return
+      }
+      window.open(res.url, '_blank', 'noopener,noreferrer')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to start OAuth login.')
+    }
+  }
+
+  const onSaveRuntimeConfig = async () => {
+    if (typeof webullApi.setWebullRuntimeConfig !== 'function') {
+      setError('Runtime Webull config API is unavailable in this build.')
+      return
+    }
+    if (!runtimeConfig.appKey || !runtimeConfig.appSecret) {
+      setError('App Key and App Secret are required.')
+      return
+    }
+
+    setSavingRuntime(true)
+    setError(null)
+    try {
+      const redirectUri = runtimeConfig.oauthRedirectUri || `${window.location.origin}/webull/callback`
+      await webullApi.setWebullRuntimeConfig({
+        appKey: runtimeConfig.appKey,
+        appSecret: runtimeConfig.appSecret,
+        oauthClientId: runtimeConfig.oauthClientId || undefined,
+        oauthClientSecret: runtimeConfig.oauthClientSecret || undefined,
+        oauthRedirectUri: redirectUri,
+        environment: runtimeConfig.environment,
+      })
+      await loadStatusAndAccounts()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save runtime config.')
+    } finally {
+      setSavingRuntime(false)
+    }
+  }
+
+  const onClearRuntimeConfig = async () => {
+    if (typeof webullApi.clearWebullRuntimeConfig !== 'function') {
+      setError('Runtime config clear API is unavailable in this build.')
+      return
+    }
+
+    try {
+      await webullApi.clearWebullRuntimeConfig()
+      setRuntimeConfig({
+        appKey: '',
+        appSecret: '',
+        oauthClientId: '',
+        oauthClientSecret: '',
+        oauthRedirectUri: '',
+        environment: 'prod',
+      })
+      await loadStatusAndAccounts()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to clear runtime config.')
+    }
+  }
+
   const summary = useMemo(() => {
     const totalMarketValue = positions.reduce((sum, row) => sum + row.marketValue, 0)
     const winningPositions = positions.filter(row => row.pnl > 0).length
@@ -271,6 +372,12 @@ export function WebullWindow() {
           <span className={status.configured ? 'text-bullish font-semibold' : 'text-bearish font-semibold'}>
             {status.configured ? 'Configured' : 'Not Configured'}
           </span>
+          <span className={status.oauthReady ? 'text-bullish font-semibold' : 'text-caution font-semibold'}>
+            {status.oauthReady ? 'OAuth Ready' : 'OAuth Missing'}
+          </span>
+          <span className={status.runtimeActive ? 'text-accent font-semibold' : 'text-text-muted font-semibold'}>
+            {status.runtimeActive ? 'Runtime Config' : 'Env Config'}
+          </span>
         </div>
         <button
           onClick={() => void loadStatusAndAccounts()}
@@ -285,10 +392,86 @@ export function WebullWindow() {
         {error && <div className="text-[11px] text-bearish">{error}</div>}
 
         {!status.configured && !loading && (
-          <div className="border border-border bg-bg-elevated/70 p-3 rounded-sm text-[11px] text-text-secondary">
-            Configure WEBULL_APP_KEY and WEBULL_APP_SECRET in the API environment to enable Webull account sync.
+          <div className="border border-border bg-bg-elevated/70 p-3 rounded-sm text-[11px] text-text-secondary space-y-2">
+            <p>
+              No Webull credentials configured. Use runtime config below to connect on-the-go without hardcoding anything in source code.
+            </p>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              <input
+                value={runtimeConfig.appKey}
+                onChange={(e) => setRuntimeConfig((s) => ({ ...s, appKey: e.target.value }))}
+                className="h-8 bg-bg-base border border-border px-2 text-[11px]"
+                placeholder="WEBULL_APP_KEY"
+              />
+              <input
+                value={runtimeConfig.appSecret}
+                onChange={(e) => setRuntimeConfig((s) => ({ ...s, appSecret: e.target.value }))}
+                className="h-8 bg-bg-base border border-border px-2 text-[11px]"
+                placeholder="WEBULL_APP_SECRET"
+                type="password"
+              />
+              <input
+                value={runtimeConfig.oauthClientId}
+                onChange={(e) => setRuntimeConfig((s) => ({ ...s, oauthClientId: e.target.value }))}
+                className="h-8 bg-bg-base border border-border px-2 text-[11px]"
+                placeholder="WEBULL_OAUTH_CLIENT_ID (optional)"
+              />
+              <input
+                value={runtimeConfig.oauthClientSecret}
+                onChange={(e) => setRuntimeConfig((s) => ({ ...s, oauthClientSecret: e.target.value }))}
+                className="h-8 bg-bg-base border border-border px-2 text-[11px]"
+                placeholder="WEBULL_OAUTH_CLIENT_SECRET (optional)"
+                type="password"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                value={runtimeConfig.oauthRedirectUri}
+                onChange={(e) => setRuntimeConfig((s) => ({ ...s, oauthRedirectUri: e.target.value }))}
+                className="h-8 bg-bg-base border border-border px-2 text-[11px] flex-1"
+                placeholder="OAuth redirect URI (defaults to /webull/callback)"
+              />
+              <select
+                value={runtimeConfig.environment}
+                onChange={(e) => setRuntimeConfig((s) => ({ ...s, environment: e.target.value as 'prod' | 'uat' }))}
+                className="h-8 bg-bg-base border border-border px-2 text-[11px]"
+              >
+                <option value="prod">prod</option>
+                <option value="uat">uat</option>
+              </select>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => void onSaveRuntimeConfig()}
+                disabled={savingRuntime}
+                className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider bg-accent/20 border border-accent/40 text-accent hover:bg-accent hover:text-white transition-colors disabled:opacity-60"
+              >
+                {savingRuntime ? 'Saving...' : 'Save Runtime Config'}
+              </button>
+              <button
+                onClick={() => void onClearRuntimeConfig()}
+                className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider bg-bg-base border border-border text-text-muted hover:text-white transition-colors"
+              >
+                Clear Runtime Config
+              </button>
+            </div>
           </div>
         )}
+
+        <div className="border border-border bg-bg-elevated/70 rounded-sm p-3 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-semibold uppercase tracking-widest text-text-muted">Webull OAuth Login</span>
+            <button
+              onClick={() => void onOAuthConnect()}
+              className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider bg-bullish/20 border border-bullish/40 text-bullish hover:bg-bullish hover:text-black transition-colors"
+            >
+              Login with Webull
+            </button>
+          </div>
+          <div className="text-[11px] text-text-muted">
+            Opens Webull consent in a new tab. After approving access, return and click Refresh.
+          </div>
+        </div>
 
         <div className="border border-border bg-bg-elevated/70 rounded-sm p-3 space-y-2">
           <div className="flex items-center justify-between">

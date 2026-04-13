@@ -4,6 +4,7 @@ import axios from 'axios'
 import Redis from 'ioredis'
 import { WebullSignatureService } from './webull-signature.service'
 import { WebullStoredToken, WebullTokenStatus } from './webull.types'
+import { WebullRuntimeConfigService } from './webull-runtime-config.service'
 
 const TOKEN_KEY = 'webull:auth:token'
 
@@ -15,6 +16,7 @@ export class WebullAuthService {
   constructor(
     private readonly config: ConfigService,
     private readonly signature: WebullSignatureService,
+    private readonly runtimeConfig: WebullRuntimeConfigService,
   ) {
     const redisUrl = this.config.get<string>('REDIS_URL') ?? 'redis://localhost:6379'
     this.redis = new Redis(redisUrl)
@@ -31,7 +33,7 @@ export class WebullAuthService {
     const path = '/openapi/token'
     const body = JSON.stringify({ account_type: 2 })
 
-    const headers = this.signature.buildHeaders(path, {}, body)
+    const headers = await this.signature.buildHeaders(path, {}, body)
 
     try {
       const { data } = await axios.post(`${baseUrl}${path}`, body, {
@@ -58,7 +60,7 @@ export class WebullAuthService {
     const path = '/openapi/token'
     const queryParams: Record<string, string> = { token }
 
-    const headers = this.signature.buildHeaders(path, queryParams)
+    const headers = await this.signature.buildHeaders(path, queryParams)
 
     try {
       const { data } = await axios.get(`${baseUrl}${path}`, {
@@ -89,6 +91,14 @@ export class WebullAuthService {
     return `${base}?response_type=code&client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirect)}`
   }
 
+  async getOAuthAuthorizationUrlAsync(redirectUri?: string): Promise<string> {
+    const runtime = await this.runtimeConfig.getConfig()
+    const clientId = runtime?.oauthClientId || this.config.get<string>('WEBULL_OAUTH_CLIENT_ID') || ''
+    const redirect = redirectUri || runtime?.oauthRedirectUri || this.config.get<string>('WEBULL_OAUTH_REDIRECT_URI') || ''
+    const base = 'https://us-oauth-open-api.webull.com/oauth-openapi/authorize'
+    return `${base}?response_type=code&client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirect)}`
+  }
+
   /**
    * Exchange an authorization code for OAuth tokens.
    */
@@ -96,9 +106,10 @@ export class WebullAuthService {
     code: string,
     redirectUri?: string,
   ): Promise<WebullStoredToken | null> {
-    const clientId = this.config.get<string>('WEBULL_OAUTH_CLIENT_ID')
-    const clientSecret = this.config.get<string>('WEBULL_OAUTH_CLIENT_SECRET')
-    const redirect = redirectUri ?? this.config.get<string>('WEBULL_OAUTH_REDIRECT_URI') ?? ''
+    const runtime = await this.runtimeConfig.getConfig()
+    const clientId = runtime?.oauthClientId || this.config.get<string>('WEBULL_OAUTH_CLIENT_ID')
+    const clientSecret = runtime?.oauthClientSecret || this.config.get<string>('WEBULL_OAUTH_CLIENT_SECRET')
+    const redirect = redirectUri ?? runtime?.oauthRedirectUri ?? this.config.get<string>('WEBULL_OAUTH_REDIRECT_URI') ?? ''
 
     if (!clientId || !clientSecret) {
       this.logger.warn('getOAuthToken: WEBULL_OAUTH_CLIENT_ID or CLIENT_SECRET not configured')
@@ -137,8 +148,9 @@ export class WebullAuthService {
    * Refresh an OAuth access token using the refresh token.
    */
   async refreshOAuthToken(refreshToken: string): Promise<WebullStoredToken | null> {
-    const clientId = this.config.get<string>('WEBULL_OAUTH_CLIENT_ID')
-    const clientSecret = this.config.get<string>('WEBULL_OAUTH_CLIENT_SECRET')
+    const runtime = await this.runtimeConfig.getConfig()
+    const clientId = runtime?.oauthClientId || this.config.get<string>('WEBULL_OAUTH_CLIENT_ID')
+    const clientSecret = runtime?.oauthClientSecret || this.config.get<string>('WEBULL_OAUTH_CLIENT_SECRET')
 
     if (!clientId || !clientSecret) {
       this.logger.warn('refreshOAuthToken: OAuth credentials not configured')
