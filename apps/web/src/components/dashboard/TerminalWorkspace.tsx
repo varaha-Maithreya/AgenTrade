@@ -19,7 +19,10 @@ import { ScreenerWindow } from '@/components/windows/ScreenerWindow'
 import { MacroWindow } from '@/components/windows/MacroWindow'
 import { QuantWindow } from '@/components/windows/QuantWindow'
 import { ChatWindow } from '@/components/windows/ChatWindow'
+import { SectorWindow } from '@/components/windows/SectorWindow'
+import { WebullWindow } from '@/components/windows/WebullWindow'
 import type { OverviewData, Signal, MultiFactorEntry } from '@/lib/api'
+
 
 interface Props {
   data: {
@@ -49,6 +52,7 @@ export function TerminalWorkspace({ data }: Props) {
     { type: 'NEWS',           title: 'News Feed',           icon: '📰', group: 'Tools' },
     { type: 'MACRO',          title: 'Macro Intelligence',  icon: '🌐', group: 'Tools' },
     { type: 'CHAT',           title: 'AI Copilot',          icon: '🤖', group: 'Tools' },
+    { type: 'WEBULL',         title: 'Webull Portfolio',    icon: '🏦', group: 'Tools' },
   ]
 
   const renderWidgetContent = (widget: { type: string; id: string; params?: Record<string, string> }) => {
@@ -85,10 +89,14 @@ export function TerminalWorkspace({ data }: Props) {
         return <ScreenerWindow />
       case 'MACRO':
         return <MacroWindow />
+      case 'SECTOR':
+        return <SectorWindow slug={widget.params?.slug} />
       case 'QUANT':
         return <QuantWindow ticker={widget.params?.ticker} />
       case 'CHAT':
         return <ChatWindow ticker={widget.params?.ticker} />
+      case 'WEBULL':
+        return <WebullWindow />
       case 'PAGE_SIGNALS':   return <SignalsWindow />
       case 'PAGE_QUANT':     return <QuantWindow />
       case 'PAGE_SCREENER':  return <ScreenerWindow />
@@ -96,6 +104,7 @@ export function TerminalWorkspace({ data }: Props) {
       case 'PAGE_WATCHLIST': return <WatchlistWindow />
       case 'PAGE_ANALYSIS':  return <AnalysisWindow />
       case 'PAGE_CHAT':      return <ChatWindow />
+      case 'PAGE_WEBULL':    return <WebullWindow />
       default:
         return (
           <div className="flex items-center justify-center h-full text-text-muted text-[10px] uppercase">
@@ -139,6 +148,17 @@ export function TerminalWorkspace({ data }: Props) {
         </div>
 
         <div className="flex items-center gap-4 relative">
+          <button 
+            className="px-3 py-1.5 bg-bg-card border border-white/5 text-text-muted text-[9px] font-black uppercase tracking-widest hover:text-bearish transition-colors"
+            onClick={() => {
+              if (confirm('Erase all dashboard widgets?')) {
+                localStorage.removeItem('agentrade_workspace_v2')
+                window.location.reload()
+              }
+            }}
+          >
+            Clear
+          </button>
           <span className="text-[10px] font-bold text-text-secondary uppercase hidden md:block">
             <span className="text-accent/80 font-black tabular-nums">{widgets.length}</span> CHANNELS ACTIVE
           </span>

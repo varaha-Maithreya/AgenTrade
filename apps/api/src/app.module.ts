@@ -48,6 +48,7 @@ import { SlowQueryInterceptor } from './common/logging/slow-query.interceptor'
 import { MetricsModule } from './common/metrics/metrics.module'
 import { LlmModule } from './llm/llm.module'
 import { ScreenerModule } from './screener/screener.module'
+import { WebullModule } from './webull/webull.module'
 import { CorrelationInterceptor } from './common/correlation.interceptor'
 import { CorrelationMiddleware } from './common/logging/correlation.middleware'
 
@@ -109,6 +110,7 @@ import { CorrelationMiddleware } from './common/logging/correlation.middleware'
     MetricsModule,
     LlmModule,
     ScreenerModule,
+    WebullModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: TraderAuthGuard },

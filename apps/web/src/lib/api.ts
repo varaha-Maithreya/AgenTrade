@@ -501,6 +501,117 @@ export interface PortfolioHolding {
   dayChange?: number
 }
 
+export interface DataSourceStatus {
+  sources: Array<{
+    id: string
+    name: string
+    available: boolean
+    priority: number
+    capabilities: string[]
+  }>
+  primaryQuoteSource: string
+  primaryBarSource: string
+  hasAccountAccess: boolean
+}
+
+export interface WebullStatus {
+  hasAppKey: boolean
+  hasAppSecret: boolean
+  hasOAuthClientId: boolean
+  environment: string
+}
+
+export interface WebullAccount {
+  accountId: string
+  accountType: string
+  currency: string
+  status: string
+}
+
+export interface WebullPosition {
+  symbol: string
+  instrumentId: string
+  quantity: number
+  avgCost: number
+  marketValue: number
+  unrealizedPnl: number
+  unrealizedPnlPercent: number
+  currentPrice: number
+}
+
+export interface WebullPortfolioSummary {
+  accounts: WebullAccount[]
+  balances: Array<{
+    accountId: string
+    netLiquidation: number
+    totalCash: number
+    buyingPower: number
+    unrealizedPnl: number
+    realizedPnl: number
+    currency: string
+  }>
+  positions: WebullPosition[]
+  totalNetLiquidation: number
+  totalUnrealizedPnl: number
+}
+
+export interface WebullStockSnapshot {
+  symbol: string
+  open: number
+  high: number
+  low: number
+  close: number
+  lastPrice: number
+  volume: number
+  changePercent: number
+  change: number
+  marketStatus: string
+}
+
+export function getDataSourceStatus(): Promise<DataSourceStatus> {
+  return fetchAPI<DataSourceStatus>('/data-sources/status')
+}
+
+export function getWebullStatus(): Promise<WebullStatus> {
+  return fetchAPI<WebullStatus>('/webull/status')
+}
+
+export function getWebullAccounts(): Promise<WebullAccount[]> {
+  return fetchAPI<WebullAccount[]>('/webull/accounts')
+}
+
+export function getWebullPortfolio(): Promise<WebullPortfolioSummary> {
+  return fetchAPI<WebullPortfolioSummary>('/webull/portfolio')
+}
+
+export function getWebullPositions(accountId: string): Promise<WebullPosition[]> {
+  return fetchAPI<WebullPosition[]>(`/webull/positions?accountId=${encodeURIComponent(accountId)}`)
+}
+
+export function getWebullSnapshot(symbols: string[]): Promise<WebullStockSnapshot[]> {
+  return fetchAPI<WebullStockSnapshot[]>(`/webull/snapshot?symbols=${encodeURIComponent(symbols.join(','))}`)
+}
+
+export function createWebullToken(): Promise<{ token: string | null }> {
+  return fetchAPI<{ token: string | null }>('/webull/auth/token', { method: 'POST' })
+}
+
+export function checkWebullToken(token: string): Promise<{ token: string; status: string; expiry?: string } | null> {
+  return fetchAPI<{ token: string; status: string; expiry?: string } | null>(`/webull/auth/token/check?token=${encodeURIComponent(token)}`)
+}
+
+export function getWebullOAuthConnectUrl(redirectUri?: string): Promise<{ url: string }> {
+  const suffix = redirectUri ? `?redirectUri=${encodeURIComponent(redirectUri)}` : ''
+  return fetchAPI<{ url: string }>(`/webull/auth/oauth/connect${suffix}`)
+}
+
+export function exchangeWebullOAuthCode(code: string, redirectUri?: string): Promise<{ token: string; expiry: string; refreshToken?: string; tokenType?: 'direct' | 'oauth' } | null> {
+  return fetchAPI<{ token: string; expiry: string; refreshToken?: string; tokenType?: 'direct' | 'oauth' } | null>('/webull/auth/oauth/token', {
+    method: 'POST',
+    body: JSON.stringify({ code, redirectUri }),
+  })
+}
+
 // ── Risk ──
 
 export function getPortfolioRisk(): Promise<RiskMetrics> {

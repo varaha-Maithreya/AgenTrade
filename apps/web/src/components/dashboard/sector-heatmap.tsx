@@ -54,7 +54,7 @@ export function SectorHeatmap({ sectors }: Props) {
           return (
             <button
               key={sector.slug}
-              onClick={() => dispatchOpenWindow('ANALYSIS', sector.sectorName ?? sector.name ?? '', { ticker: sector.topTicker || 'SPY' })}
+              onClick={() => dispatchOpenWindow('SECTOR', sector.sectorName ?? sector.name ?? '', { slug: sector.slug })}
               className="group relative p-2 bg-bg-card hover:bg-bg-elevated transition-colors flex flex-col justify-between min-h-[90px] text-left w-full"
             >
               <div 

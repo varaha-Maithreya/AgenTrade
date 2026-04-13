@@ -43,7 +43,15 @@ function ErrorState({ message }: { message: string }) {
   return (
     <div className="flex flex-col items-center justify-center h-full gap-2 p-4 text-center">
       <AlertCircle className="w-4 h-4 text-bearish" />
-      <span className="text-[8px] font-black text-bearish uppercase tracking-wider leading-relaxed">{message}</span>
+      <span className="text-[9px] font-black text-bearish uppercase tracking-wider leading-relaxed break-words max-w-full">
+        {message || 'ANALYSIS_VECTOR_FAILURE'}
+      </span>
+      <button 
+        onClick={() => window.location.reload()}
+        className="mt-1 text-[7px] text-text-muted hover:text-accent underline uppercase tracking-widest"
+      >
+        Retry Vector
+      </button>
     </div>
   )
 }
