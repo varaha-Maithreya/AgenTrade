@@ -290,14 +290,41 @@ export class GeminiService implements OnModuleInit {
       const model = options?.model || 'llama-3.3-70b-versatile'
       await this.checkGroqRateLimit(model)
 
+      // Separate system message (must be first) from conversation messages
+      const systemMsg = messages.find(m => m.role === 'system')
+      const convMsgs = messages.filter(m => m.role !== 'system')
+
+      // Sanitize: ensure strict user/assistant alternation (Groq requirement)
+      const sanitized: { role: string; content: string }[] = []
+      for (const msg of convMsgs) {
+        const role = msg.role === 'model' ? 'assistant' : msg.role // Gemini → OpenAI role
+        if (sanitized.length > 0 && sanitized[sanitized.length - 1].role === role) {
+          // Merge consecutive same-role messages
+          sanitized[sanitized.length - 1].content += '\n' + msg.content
+        } else {
+          sanitized.push({ role, content: msg.content })
+        }
+      }
+      // Ensure last message is 'user'; avoid ending on 'assistant'
+      if (sanitized.length > 0 && sanitized[sanitized.length - 1].role !== 'user') {
+        sanitized.pop()
+      }
+      if (sanitized.length === 0) {
+        return this.unavailableMessage()
+      }
+
+      const finalMessages = systemMsg
+        ? [systemMsg, ...sanitized]
+        : sanitized
+
       const stopSeq = options?.stopSequences?.length ? { stop: options.stopSequences } : undefined
       const response = await axios.post(
         `${this.groqBaseUrl}/chat/completions`,
         {
           model,
-          messages: options?.compactMode 
-            ? this.buildCompactMessages(messages, true) 
-            : messages,
+          messages: options?.compactMode
+            ? this.buildCompactMessages(finalMessages, true)
+            : finalMessages,
           temperature: options?.temperature ?? 0.3,
           max_tokens: options?.maxTokens ?? 1024,
           ...stopSeq,
