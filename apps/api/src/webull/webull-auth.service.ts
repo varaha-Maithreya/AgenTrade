@@ -29,7 +29,7 @@ export class WebullAuthService {
    * Returns the token string to pass to checkToken().
    */
   async createToken(): Promise<string | null> {
-    const baseUrl = this.resolveBaseUrl()
+    const baseUrl = await this.resolveBaseUrl()
     const path = '/openapi/token'
     const body = JSON.stringify({ account_type: 2 })
 
@@ -56,7 +56,7 @@ export class WebullAuthService {
    * Check the status of a 2FA token.
    */
   async checkToken(token: string): Promise<WebullTokenStatus | null> {
-    const baseUrl = this.resolveBaseUrl()
+    const baseUrl = await this.resolveBaseUrl()
     const path = '/openapi/token'
     const queryParams: Record<string, string> = { token }
 
@@ -216,8 +216,9 @@ export class WebullAuthService {
 
   // ─── Helpers ─────────────────────────────────────────────────────────────
 
-  private resolveBaseUrl(): string {
-    const env = this.config.get<string>('WEBULL_ENVIRONMENT') ?? 'uat'
+  private async resolveBaseUrl(): Promise<string> {
+    const runtime = await this.runtimeConfig.getConfig()
+    const env = runtime?.environment || this.config.get<string>('WEBULL_ENVIRONMENT') || 'uat'
     return env === 'prod'
       ? 'https://api.webull.com'
       : 'https://us-openapi-alb.uat.webullbroker.com'

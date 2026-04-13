@@ -17,8 +17,7 @@ function CallbackContent() {
       return
     }
 
-    const redirectUri = `${window.location.origin}/webull/callback`
-    exchangeWebullOAuthCode(code, redirectUri)
+    exchangeWebullOAuthCode(code)
       .then((res) => {
         if (!res?.token) {
           setStatus('error')

@@ -201,7 +201,7 @@ export class WebullService {
     path: string,
     queryParams: Record<string, string> = {},
   ): Promise<T | null> {
-    const baseUrl = this.resolveBaseUrl()
+    const baseUrl = await this.resolveBaseUrl()
 
     // Retrieve optional access token (2FA or OAuth)
     const stored = await this.auth.getStoredToken()
@@ -227,8 +227,9 @@ export class WebullService {
     }
   }
 
-  private resolveBaseUrl(): string {
-    const env = this.config.get<string>('WEBULL_ENVIRONMENT') ?? 'uat'
+  private async resolveBaseUrl(): Promise<string> {
+    const runtime = await this.runtimeConfig.getConfig()
+    const env = runtime?.environment || this.config.get<string>('WEBULL_ENVIRONMENT') || 'uat'
     return env === 'prod'
       ? 'https://api.webull.com'
       : 'https://us-openapi-alb.uat.webullbroker.com'

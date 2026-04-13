@@ -45,7 +45,7 @@ export class WebullSignatureService {
     const runtime = await this.runtimeConfig.getConfig()
     const appKey = runtime?.appKey || this.config.get<string>('WEBULL_APP_KEY') || ''
     const appSecret = runtime?.appSecret || this.config.get<string>('WEBULL_APP_SECRET') || ''
-    const host = this.resolveHost()
+    const host = this.resolveHost(runtime?.environment)
 
     const timestamp = this.formatTimestamp(new Date())
     const nonce = randomUUID().replace(/-/g, '')
@@ -116,8 +116,8 @@ export class WebullSignatureService {
     return hmac.digest('base64')
   }
 
-  private resolveHost(): string {
-    const env = this.config.get<string>('WEBULL_ENVIRONMENT') ?? 'uat'
+  private resolveHost(runtimeEnvironment?: 'prod' | 'uat'): string {
+    const env = runtimeEnvironment || this.config.get<string>('WEBULL_ENVIRONMENT') || 'uat'
     return env === 'prod'
       ? 'api.webull.com'
       : 'us-openapi-alb.uat.webullbroker.com'

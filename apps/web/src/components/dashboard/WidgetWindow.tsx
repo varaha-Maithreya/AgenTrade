@@ -77,8 +77,8 @@ export function WidgetWindow({ widget, children }: Props) {
         </div>
       </div>
 
-      {/* Content Area — min-h-0 ensures h-full resolves in children; overflow-hidden clips outside-bounds content */}
-      <div key={refreshKey} className="flex-1 min-h-0 overflow-hidden relative bg-bg-base/40">
+      {/* Content Area — min-h-0 ensures h-full resolves in children; overflow-auto allows scrolling if children overflow */}
+      <div key={refreshKey} className="flex-1 min-h-0 overflow-auto relative bg-bg-base/40">
         {children}
       </div>
     </Rnd>

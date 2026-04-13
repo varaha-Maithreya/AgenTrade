@@ -1,4 +1,4 @@
-﻿'use client'
+'use client'
 
 import React from 'react'
 import { useWorkspace } from '@/lib/contexts/WorkspaceContext'
@@ -23,7 +23,6 @@ import { ChatWindow } from '@/components/windows/ChatWindow'
 import { SectorWindow } from '@/components/windows/SectorWindow'
 import { WebullWindow } from '@/components/windows/WebullWindow'
 import type { OverviewData, Signal, MultiFactorEntry } from '@/lib/api'
-
 
 interface Props {
   data: {
@@ -134,7 +133,7 @@ export function TerminalWorkspace({ data }: Props) {
   }
 
   return (
-    <div className="w-full h-full relative overflow-hidden bg-bg-base/30 select-none">
+    <div className="w-full h-full relative overflow-hidden bg-bg-base/30">
       <div
         className="absolute inset-0 opacity-[0.04] pointer-events-none"
         style={{ backgroundImage: 'radial-gradient(var(--color-border) 1.5px, transparent 1.5px)', backgroundSize: '32px 32px' }}

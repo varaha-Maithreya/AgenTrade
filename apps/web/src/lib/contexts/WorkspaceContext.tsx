@@ -86,7 +86,7 @@ export function WorkspaceProvider({ children, storageKey = 'agentrade_workspace_
   const [widgets, setWidgets] = useState<WidgetState[]>(defaultWidgets)
   const [activeWidgetId, setActiveWidgetId] = useState<string | null>(null)
   const [maxZIndex, setMaxZIndex] = useState(10)
-  const isLoaded = React.useRef(false)
+  const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
     const saved = localStorage.getItem(storageKey)
@@ -100,13 +100,13 @@ export function WorkspaceProvider({ children, storageKey = 'agentrade_workspace_
         }
       } catch { /* ignore */ }
     }
-    isLoaded.current = true
+    setLoaded(true)
   }, [storageKey])
 
   useEffect(() => {
-    if (!isLoaded.current) return
+    if (!loaded) return
     localStorage.setItem(storageKey, JSON.stringify(widgets))
-  }, [widgets, storageKey])
+  }, [widgets, storageKey, loaded])
 
   const updateWidget = useCallback((id: string, updates: Partial<WidgetState>) => {
     setWidgets(prev => prev.map(w => w.id === id ? { ...w, ...updates } : w))

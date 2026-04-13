@@ -573,7 +573,7 @@ function QuantPageContent() {
   }, [widgets, addWidget])
 
   return (
-    <div className="w-full h-full relative overflow-hidden bg-bg-base select-none">
+    <div className="w-full h-full relative bg-bg-base">
       <div className="absolute inset-0 pointer-events-none z-[1000] opacity-[0.015] bg-[linear-gradient(rgba(18,16,16,0)_50%,rgba(0,0,0,0.25)_50%),linear-gradient(90deg,rgba(255,0,0,0.06),rgba(0,255,0,0.02),rgba(0,0,255,0.06))] bg-[length:100%_4px,3px_100%]" />
       <div className="absolute inset-0 pointer-events-none z-[1000] bg-[radial-gradient(circle_at_50%_-20%,rgba(79,110,247,0.05),transparent_50%)]" />
       <div className="absolute inset-0 opacity-[0.03] pointer-events-none" style={{ backgroundImage: `radial-gradient(var(--color-border) 1.5px, transparent 1.5px)`, backgroundSize: '32px 32px' }} />
@@ -590,7 +590,7 @@ function QuantPageContent() {
         })}
       </div>
 
-      <div className="absolute top-4 bottom-16 right-4 w-72 bg-bg-elevated/90 backdrop-blur-xl border border-white/10 shadow-2xl flex flex-col pointer-events-auto overflow-hidden">
+      <div className="absolute top-4 bottom-16 right-4 w-72 bg-bg-elevated/90 backdrop-blur-xl border border-white/10 shadow-2xl flex flex-col pointer-events-auto overflow-hidden z-[50]">
         <div className="p-4 border-b border-white/10 bg-bg-header/50">
           <h2 className="text-[11px] font-black text-white uppercase tracking-[0.2em] mb-1">Quant Command</h2>
           <p className="text-[8px] text-text-muted uppercase tracking-widest font-bold">14 Active Analytical Vectors</p>

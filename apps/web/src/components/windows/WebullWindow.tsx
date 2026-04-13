@@ -289,8 +289,7 @@ export function WebullWindow() {
     }
 
     try {
-      const redirectUri = `${window.location.origin}/webull/callback`
-      const res = await webullApi.getWebullOAuthConnectUrl(redirectUri)
+      const res = await webullApi.getWebullOAuthConnectUrl()
       if (!res?.url) {
         setError('Failed to get Webull OAuth login URL from API.')
         return
