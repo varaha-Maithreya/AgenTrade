@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, Suspense, useRef } from 'react'
+import { useState, useEffect, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { cn } from '@/lib/utils'
 import { WidgetWindow } from '@/components/dashboard/WidgetWindow'
@@ -583,27 +583,17 @@ function QuantPageContent() {
   const { widgets, addWidget } = useWorkspace()
   const searchParams = useSearchParams()
   const tickerFromUrl = searchParams.get('ticker')
-  const initialized = useRef(false)
 
-  // Auto-initialize with some quant widgets if the current workspace doesn't have any and is relatively empty
+  // Seed default modules if the workspace is empty
   useEffect(() => {
-    if (initialized.current) return
-
-    // Small delay to allow WorkspaceProvider's useEffect to load from localStorage first
-    const timer = setTimeout(() => {
-      if (initialized.current) return
-      
-      const hasQuantWidgets = widgets.some(w => QUANT_MODULES.some(m => m.id === w.type))
-      if (!hasQuantWidgets && widgets.length === 0) {
-        addWidget('risk-metrics', 'Portfolio Risk')
-        addWidget('kalman', 'Kalman Filter')
-        addWidget('garch', 'GARCH(1,1)')
-      }
-      initialized.current = true
-    }, 800)
-    
-    return () => clearTimeout(timer)
-  }, [widgets, addWidget])
+    const hasQuantWidgets = widgets.some(w => QUANT_MODULES.some(m => m.id === w.type))
+    if (!hasQuantWidgets) {
+      addWidget('risk-metrics', 'Portfolio Risk')
+      addWidget('kalman', 'Kalman Filter')
+      addWidget('garch', 'GARCH(1,1)')
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   return (
     <div className="w-full h-full relative bg-bg-base">
@@ -671,10 +661,7 @@ function QuantPageContent() {
           </div>
           <button 
             className="px-4 py-1.5 bg-accent/20 border border-accent/40 text-accent text-[9px] font-black uppercase tracking-widest hover:bg-accent hover:text-white transition-all active:scale-95" 
-            onClick={() => {
-              localStorage.removeItem('agentrade_quant_workspace')
-              window.location.reload()
-            }}
+            onClick={() => window.location.reload()}
           >
             Clear Workspace
           </button>

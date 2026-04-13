@@ -82,39 +82,10 @@ const WINDOW_SIZES: Record<string, { width: number; height: number }> = {
   'kelly':          { width: 300, height: 210 },
 }
 
-export function WorkspaceProvider({ children, storageKey = 'agentrade_workspace_v2', defaultWidgets = DEFAULT_WIDGETS }: { children: React.ReactNode; storageKey?: string; defaultWidgets?: WidgetState[] }) {
+export function WorkspaceProvider({ children, defaultWidgets = DEFAULT_WIDGETS }: { children: React.ReactNode; storageKey?: string; defaultWidgets?: WidgetState[] }) {
   const [widgets, setWidgets] = useState<WidgetState[]>(defaultWidgets)
   const [activeWidgetId, setActiveWidgetId] = useState<string | null>(null)
   const [maxZIndex, setMaxZIndex] = useState(10)
-  const [loaded, setLoaded] = useState(false)
-
-  useEffect(() => {
-    const saved = localStorage.getItem(storageKey)
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved)
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          const normalized = parsed.map((w: WidgetState) => ({
-            ...w,
-            x: Number(w.x) || 0,
-            y: Number(w.y) || 0,
-            width: Number(w.width) || 700,
-            height: Number(w.height) || 460,
-            zIndex: Number(w.zIndex) || 1,
-          }))
-          setWidgets(normalized)
-          const highestZ = Math.max(...normalized.map((w: WidgetState) => w.zIndex), 10)
-          setMaxZIndex(highestZ + 1)
-        }
-      } catch { /* ignore */ }
-    }
-    setLoaded(true)
-  }, [storageKey])
-
-  useEffect(() => {
-    if (!loaded) return
-    localStorage.setItem(storageKey, JSON.stringify(widgets))
-  }, [widgets, storageKey, loaded])
 
   const updateWidget = useCallback((id: string, updates: Partial<WidgetState>) => {
     setWidgets(prev => prev.map(w => w.id === id ? { ...w, ...updates } : w))

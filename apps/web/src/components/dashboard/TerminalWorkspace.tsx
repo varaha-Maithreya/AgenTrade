@@ -184,7 +184,6 @@ export function TerminalWorkspace({ data }: Props) {
             className="px-3 py-1.5 bg-bg-card border border-white/5 text-text-muted text-[9px] font-black uppercase tracking-widest hover:text-bearish transition-colors"
             onClick={() => {
               if (confirm('Erase all dashboard widgets?')) {
-                localStorage.removeItem('agentrade_workspace_v2')
                 window.location.reload()
               }
             }}

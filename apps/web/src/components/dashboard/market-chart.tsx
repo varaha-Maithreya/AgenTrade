@@ -10,7 +10,7 @@ import {
   ResponsiveContainer,
   CartesianGrid,
 } from 'recharts'
-import { getPricesChart, getPriceHistory, getStockQuote, getWebullBars, getWebullSnapshot } from '@/lib/api'
+import { getPricesChart } from '@/lib/api'
 
 interface PricePoint {
   date: string
@@ -52,121 +52,42 @@ export function MarketChart() {
   useEffect(() => {
     let cancelled = false
 
-    const loadOne = async (tab: Tab): Promise<[Tab, QuoteData]> => {
-      try {
-        const primary = await getPricesChart(tab, 30)
-        if (primary?.data?.length) {
-          return [tab, primary as QuoteData]
-        }
-      } catch {
-        // Fall through to Webull fallback
-      }
-
-      let bars: Array<{ timestamp: string; close: number }> = []
-      let snap: Array<{ lastPrice: number }> = []
-
-      try {
-        ;[bars, snap] = await Promise.all([
-          getWebullBars(tab, 'd', 60),
-          getWebullSnapshot([tab]),
-        ])
-      } catch {
-        // fallback below
-      }
-
-      if (!bars?.length) {
-        const [history, quote] = await Promise.all([
-          getPriceHistory(tab, 30),
-          getStockQuote(tab),
-        ])
-
-        if (!history?.length) {
-          throw new Error(`No market data available for ${tab}`)
-        }
-
-        const mapped = history
-          .map((h) => ({
-            date: new Date(h.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-            price: h.close ?? h.price,
-          }))
-          .filter((p) => Number.isFinite(p.price))
-
-        const currentPrice = quote?.price ?? mapped[mapped.length - 1].price
-        const previousClose = quote?.prevClose ?? (mapped.length > 1 ? mapped[mapped.length - 2].price : currentPrice)
-
-        return [
-          tab,
-          {
-            ticker: tab,
-            currentPrice,
-            previousClose,
-            data: mapped,
-          },
-        ]
-      }
-
-      const series = bars
-        .map((b) => ({
-          date: new Date(b.timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-          price: b.close,
-        }))
-        .filter((p) => Number.isFinite(p.price))
-
-      if (!series.length) {
-        throw new Error(`Webull bars returned empty series for ${tab}`)
-      }
-
-      const currentPrice = snap?.[0]?.lastPrice ?? series[series.length - 1].price
-      const previousClose = series.length > 1 ? series[series.length - 2].price : currentPrice
-
-      return [
-        tab,
-        {
-          ticker: tab,
-          currentPrice,
-          previousClose,
-          data: series,
-        },
-      ]
-    }
-
-    const loadAll = async (showLoading: boolean) => {
-      if (showLoading) setLoading(true)
+    const loadAll = async () => {
+      setLoading(true)
       setError(null)
 
-      const results = await Promise.allSettled(TABS.map((tab) => loadOne(tab)))
+      const results = await Promise.allSettled(
+        TABS.map(tab => getPricesChart(tab, 30).then(data => [tab, data] as [Tab, QuoteData]))
+      )
+
       if (cancelled) return
 
       const map: Partial<Record<Tab, QuoteData>> = {}
-      const failures: string[] = []
+      let firstError: string | null = null
 
       for (const r of results) {
         if (r.status === 'fulfilled') {
           const [tab, payload] = r.value
-          map[tab] = payload
-        } else {
-          failures.push(r.reason?.message || 'data source failure')
+          if (payload?.data?.length) {
+            map[tab] = payload
+          }
+        } else if (!firstError) {
+          firstError = r.reason?.message || 'Failed to fetch market data'
         }
       }
 
-      if (Object.keys(map).length) {
+      if (Object.keys(map).length > 0) {
         setQuotes(map)
       } else {
-        setError(failures[0] || 'Unable to fetch market chart data')
+        setError(firstError || 'Market data unavailable')
       }
 
       setLoading(false)
     }
 
-    void loadAll(true)
-    const retryTimer = window.setInterval(() => {
-      void loadAll(false)
-    }, 20000)
+    void loadAll()
 
-    return () => {
-      cancelled = true
-      window.clearInterval(retryTimer)
-    }
+    return () => { cancelled = true }
   }, [])
 
   const quote = quotes[activeTab]
