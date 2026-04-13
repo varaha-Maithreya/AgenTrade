@@ -1,15 +1,9 @@
-venv/
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
-.Python
-*.egg-info/
-# Node
-node_modules/
-.next/
-dist/
-build/
+**/node_modules/
+**/dist/
+**/build/
+**/.next/
+**/venv/
+**/__pycache__/
 *.tsbuildinfo
 
 # Environment — NEVER commit these
