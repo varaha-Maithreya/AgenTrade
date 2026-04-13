@@ -36,7 +36,9 @@ export async function fetchFromFMP(
         }
       )
 
-      for (const item of data || []) {
+      // FMP returns { value: [...] } or directly an array depending on endpoint version
+      const items: any[] = Array.isArray(data) ? data : (data?.value || [])
+      for (const item of items) {
         if (!item.title) continue
         articles.push({
           title:       item.title.slice(0, 500),

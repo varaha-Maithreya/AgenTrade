@@ -3,49 +3,25 @@ import { TerminalWorkspace } from '@/components/dashboard/TerminalWorkspace'
 
 export const dynamic = 'force-dynamic'
 
-export default async function DashboardPage() {
-  let overview, signals, topFactors
-  let error = null
-
-  try {
-    overview = await getOverview()
-    signals = await getSignals({ limit: 25 })
-    topFactors = await getTopMultiFactor()
-  } catch (err) {
-    error = err
-    console.error('Dashboard error:', err)
-  }
-
-  if (error) {
-    return <DashboardError error={error} />
-  }
-
-  return (
-    <div className="w-full h-screen">
-      <TerminalWorkspace 
-        data={{
-          overview,
-          signals,
-          topFactors
-        }} 
-      />
-    </div>
-  )
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+  return Promise.race([
+    promise.catch(() => undefined),
+    new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), ms)),
+  ])
 }
 
-function DashboardError({ error }: { error: any }) {
+export default async function DashboardPage() {
+  const [overview, signals, topFactors] = await Promise.all([
+    withTimeout(getOverview(), 2000),
+    withTimeout(getSignals({ limit: 25 }), 2000),
+    withTimeout(getTopMultiFactor(), 2000),
+  ])
+
   return (
-    <div className="flex flex-col items-center justify-center h-full gap-3 text-center p-8">
-      <div className="w-2 h-2 rounded-full bg-bearish" />
-      <p className="text-sm font-medium text-text-primary">Unable to connect to AgenTrade API</p>
-      <p className="text-[11px] text-text-muted">
-        {error?.message || 'Make sure all services are running: docker compose up -d'}
-      </p>
-      {error?.stack && (
-        <pre className="text-xs text-text-muted bg-bg-base p-4 rounded w-full text-left">
-          {error.stack}
-        </pre>
-      )}
+    <div className="w-full h-full">
+      <TerminalWorkspace
+        data={{ overview, signals, topFactors }}
+      />
     </div>
   )
 }

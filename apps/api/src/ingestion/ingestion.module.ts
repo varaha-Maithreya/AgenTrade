@@ -4,6 +4,7 @@ import { ConfigModule } from '@nestjs/config'
 import { IngestionService } from './ingestion.service'
 import { IngestionScheduler } from './ingestion.scheduler'
 import { IngestionProcessor } from './ingestion.processor'
+import { IngestionController } from './ingestion.controller'
 import { PrismaService } from '../prisma/prisma.service'
 import { SearchModule } from '../search/search.module'
 
@@ -30,6 +31,7 @@ import { SearchModule } from '../search/search.module'
     IngestionScheduler,
     IngestionProcessor,
   ],
+  controllers: [IngestionController],
   exports: [IngestionService],
 })
 export class IngestionModule {}

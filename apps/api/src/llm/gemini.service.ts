@@ -52,7 +52,7 @@ export class GeminiService implements OnModuleInit {
   }
 
   private lastRequestTime = 0
-  private readonly minInterval = 5000
+  private readonly minInterval = 2000
   private requestQueue: (() => void)[] = []
   private processingQueue = false
 
@@ -68,10 +68,20 @@ export class GeminiService implements OnModuleInit {
       this.logger.warn('Neither GEMINI_API_KEY nor GROQ_API_KEY set — LLM features disabled')
       return
     }
+    
     try {
       if (this.apiKey) {
-        await this.checkAvailability()
-        this.logger.log(`Gemini service available (model: ${this.model})`)
+        const geminiOk = await this.checkAvailability()
+        if (geminiOk) {
+          this.logger.log(`Gemini service available (model: ${this.model})`)
+          this.available = true
+        } else {
+          this.logger.warn('Gemini API reachable but returned error or invalid state')
+          if (this.groqApiKey) {
+            this.logger.log('Using Groq as primary LLM (Gemini fallback active).')
+            this.available = true
+          }
+        }
       } else {
         this.logger.log('Gemini key missing, using Groq as primary LLM.')
         this.available = true
@@ -90,10 +100,9 @@ export class GeminiService implements OnModuleInit {
           timeout: 10000,
         })
       )
-      this.available = true
       return true
-    } catch {
-      this.available = false
+    } catch (err: any) {
+      this.logger.debug(`Gemini availability check failed: ${err.message}`)
       return false
     }
   }

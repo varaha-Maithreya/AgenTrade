@@ -143,7 +143,8 @@ export function MarketChart() {
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 pt-2">
+      <div className="flex-1 min-h-0 relative overflow-hidden">
+        <div className="absolute inset-0 pt-2">
         {loading ? (
           <div className="h-full flex items-center justify-center text-text-muted text-[10px] uppercase tracking-widest animate-pulse">
             Loading market stream…
@@ -190,6 +191,7 @@ export function MarketChart() {
             </AreaChart>
           </ResponsiveContainer>
         )}
+        </div>
       </div>
     </div>
   )

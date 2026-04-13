@@ -92,7 +92,7 @@ export class ChatService {
   async chat(message: string, history: { role: string; content: string }[] = [], userId = 'anonymous', sessionId?: string): Promise<ChatResponse> {
     if (!this.gemini.available) {
       return {
-        response: "Gemini API key is not configured.",
+        response: "LLM services are currently unavailable. Please ensure GEMINI_API_KEY or GROQ_API_KEY is configured.",
         toolsUsed: [],
         toolsCount: 0,
         model: 'none',

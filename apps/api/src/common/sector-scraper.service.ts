@@ -10,6 +10,9 @@ interface SectorPerformance {
 @Injectable()
 export class SectorScraperService {
   private readonly logger = new Logger(SectorScraperService.name)
+  private cache: { data: SectorPerformance[]; timestamp: number } | null = null
+  private readonly CACHE_TTL = 5 * 60 * 1000 // 5 minutes
+  private refreshing = false
 
   private readonly YAHOO_SECTORS = [
     { name: 'Technology', path: 'sector?section=sp_sector_tab&sectorId=101' },
@@ -26,26 +29,46 @@ export class SectorScraperService {
   ]
 
   async getSectorPerformances(): Promise<SectorPerformance[]> {
-    const results: SectorPerformance[] = []
+    const now = Date.now()
 
-    for (const sector of this.YAHOO_SECTORS) {
-      try {
-        const data = await this.scrapeSector(sector.name, sector.path)
-        if (data) {
-          results.push(data)
-        }
-      } catch (err) {
-        this.logger.warn(`Failed to scrape sector ${sector.name}: ${err.message}`)
-      }
+    // Fresh cache — return immediately
+    if (this.cache && now - this.cache.timestamp < this.CACHE_TTL) {
+      return this.cache.data
     }
 
-    return results.sort((a, b) => b.changePercent - a.changePercent)
+    // Stale cache — return stale data and refresh in background
+    if (this.cache) {
+      if (!this.refreshing) {
+        void this.refreshCache()
+      }
+      return this.cache.data
+    }
+
+    // No cache at all — must wait (first load only)
+    return this.refreshCache()
+  }
+
+  private async refreshCache(): Promise<SectorPerformance[]> {
+    if (this.refreshing) return this.cache?.data ?? []
+    this.refreshing = true
+    try {
+      // Fetch all sectors in parallel instead of sequential
+      const results = await Promise.all(
+        this.YAHOO_SECTORS.map(s => this.scrapeSector(s.name, s.path).catch(() => null))
+      )
+      const sorted = (results.filter(Boolean) as SectorPerformance[])
+        .sort((a, b) => b.changePercent - a.changePercent)
+      this.cache = { data: sorted, timestamp: Date.now() }
+      return sorted
+    } finally {
+      this.refreshing = false
+    }
   }
 
   private async scrapeSector(sectorName: string, path: string): Promise<SectorPerformance | null> {
     try {
       const response = await axios.get(`https://finance.yahoo.com/${path}`, {
-        timeout: 10000,
+        timeout: 6000,
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
         },

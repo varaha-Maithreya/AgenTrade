@@ -43,7 +43,7 @@ export function QuantWindow({ ticker }: Props) {
   return (
     // Isolated storageKey prevents quant widgets from overwriting the main dashboard workspace
     <WorkspaceProvider storageKey="agentrade_quant_workspace" defaultWidgets={DEFAULT_QUANT_WIDGETS}>
-      <div className="absolute inset-0 bg-bg-base" data-quant-window>
+      <div className="absolute inset-0 flex flex-col bg-bg-base" data-quant-window>
         <Suspense fallback={
           <div className="h-full flex items-center justify-center">
             <div className="text-[10px] text-text-muted uppercase tracking-widest animate-pulse">Loading Quant Lab...</div>

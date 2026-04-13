@@ -161,7 +161,7 @@ export class OverviewService {
         eventSeverity: { in: ['high', 'critical', 'medium'] },
       },
       orderBy: { publishedAt: 'desc' },
-      take: 10,
+      take: 50,
     })
 
     const newSuggestions = alerts.filter((a) =>
