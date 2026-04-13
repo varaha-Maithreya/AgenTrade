@@ -55,7 +55,7 @@ export function MarketChart() {
 
     Promise.all(
       TABS.map(async (tab) => {
-        const res = await fetch(`/api/market-quote?ticker=${tab}&range=1mo`)
+        const res = await fetch(`/api/prices/chart?ticker=${tab}&days=30`)
         if (!res.ok) throw new Error(`Failed to fetch ${tab}`)
         const data: QuoteData = await res.json()
         return [tab, data] as [Tab, QuoteData]

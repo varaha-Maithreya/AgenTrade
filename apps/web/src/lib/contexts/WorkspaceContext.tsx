@@ -63,15 +63,30 @@ const WINDOW_SIZES: Record<string, { width: number; height: number }> = {
   MARKET_OVERVIEW: { width: 390, height: 300 },
   MACRO_ALERTS:    { width: 400, height: 320 },
   TOP_MOVERS:      { width: 400, height: 320 },
+  // Quant Lab inner module windows (compact panels)
+  'risk-metrics':   { width: 320, height: 280 },
+  'garch':          { width: 300, height: 230 },
+  'kalman':         { width: 300, height: 220 },
+  'timesfm':        { width: 320, height: 280 },
+  'monte-carlo':    { width: 300, height: 210 },
+  'backtest':       { width: 320, height: 280 },
+  'mvo':            { width: 300, height: 250 },
+  'factor-exposure':{ width: 300, height: 250 },
+  'regression':     { width: 300, height: 210 },
+  'correlation':    { width: 340, height: 290 },
+  'regime':         { width: 300, height: 200 },
+  'options-bs':     { width: 300, height: 260 },
+  'risk-parity':    { width: 300, height: 210 },
+  'kelly':          { width: 300, height: 210 },
 }
 
-export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
+export function WorkspaceProvider({ children, storageKey = 'agentrade_workspace_v2' }: { children: React.ReactNode; storageKey?: string }) {
   const [widgets, setWidgets] = useState<WidgetState[]>(DEFAULT_WIDGETS)
   const [activeWidgetId, setActiveWidgetId] = useState<string | null>(null)
   const [maxZIndex, setMaxZIndex] = useState(10)
 
   useEffect(() => {
-    const saved = localStorage.getItem('agentrade_workspace_v2')
+    const saved = localStorage.getItem(storageKey)
     if (saved) {
       try {
         const parsed = JSON.parse(saved)
@@ -82,11 +97,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         }
       } catch { /* ignore */ }
     }
-  }, [])
+  }, [storageKey])
 
   useEffect(() => {
-    localStorage.setItem('agentrade_workspace_v2', JSON.stringify(widgets))
-  }, [widgets])
+    localStorage.setItem(storageKey, JSON.stringify(widgets))
+  }, [widgets, storageKey])
 
   const updateWidget = useCallback((id: string, updates: Partial<WidgetState>) => {
     setWidgets(prev => prev.map(w => w.id === id ? { ...w, ...updates } : w))
