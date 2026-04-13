@@ -1,9 +1,9 @@
 import { Controller, Post, Get, Body, Param, Query } from '@nestjs/common'
-import { RagService } from './rag.service'
+import { SearchService } from './search.service'
 
 @Controller('api/search')
 export class RagController {
-  constructor(private ragService: RagService) {}
+  constructor(private searchService: SearchService) {}
 
   @Post('semantic')
   async semanticSearch(
@@ -12,7 +12,7 @@ export class RagController {
     if (!body.query) {
       return { error: 'Query is required' }
     }
-    const results = await this.ragService.semanticSearch(
+    const results = await this.searchService.searchArticles(
       body.query,
       body.limit,
       body.ticker,
@@ -20,36 +20,31 @@ export class RagController {
     return { query: body.query, results, count: results.length }
   }
 
-  @Post('hybrid')
-  async hybridSearch(
-    @Body() body: { query: string; limit?: number; ticker?: string },
+  @Post('query')
+  async ragQuery(
+    @Body() body: { query: string; ticker?: string },
   ) {
     if (!body.query) {
       return { error: 'Query is required' }
     }
-    const results = await this.ragService.hybridSearch(
+    const result = await this.searchService.query(
       body.query,
-      body.limit,
       body.ticker,
     )
-    return { query: body.query, results, count: results.length }
+    return result
   }
 
-  @Get('similar/:articleId')
-  async findSimilarArticles(
-    @Param('articleId') articleId: string,
-    @Query('limit') limit?: string,
+  @Post('web')
+  async webSearch(
+    @Body() body: { query: string; limit?: number },
   ) {
-    const results = await this.ragService.findSimilarArticles(
-      articleId,
-      limit ? parseInt(limit) : undefined,
+    if (!body.query) {
+      return { error: 'Query is required' }
+    }
+    const results = await this.searchService.webSearch(
+      body.query,
+      body.limit,
     )
-    return { articleId, results, count: results.length }
-  }
-
-  @Post('index')
-  async indexPendingArticles() {
-    const indexed = await this.ragService.indexPendingArticles()
-    return { indexed, message: `Indexed ${indexed} articles` }
+    return { query: body.query, results, count: results.length }
   }
 }

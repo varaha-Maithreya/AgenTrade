@@ -1,6 +1,8 @@
 import { PrismaClient } from '@prisma/client'
+import { Logger } from '@nestjs/common'
 
 const prisma = new PrismaClient()
+const logger = new Logger('SeedExtraCompanies')
 
 const EXTRA_COMPANIES: Record<string, any[]> = {
   'technology': [
@@ -89,7 +91,7 @@ const EXTRA_COMPANIES: Record<string, any[]> = {
 }
 
 async function main() {
-  console.log('Adding extra companies to each sector...')
+  logger.log('Adding extra companies to each sector...')
   let added = 0
 
   for (const [sectorSlug, companies] of Object.entries(EXTRA_COMPANIES)) {
@@ -98,7 +100,7 @@ async function main() {
     })
 
     if (!sector) {
-      console.warn(`Sector not found: ${sectorSlug}`)
+      logger.warn(`Sector not found: ${sectorSlug}`)
       continue
     }
 
@@ -108,21 +110,24 @@ async function main() {
         where: { ticker: company.ticker },
       })
       if (existing) {
-        console.log(`  Skipping ${company.ticker} — already exists`)
+        logger.log(`  Skipping ${company.ticker} — already exists`)
         continue
       }
 
       await prisma.company.create({
         data: { ...company, sectorId: sector.id },
       })
-      console.log(`  Added ${company.ticker} to ${sector.name}`)
+      logger.log(`  Added ${company.ticker} to ${sector.name}`)
       added++
     }
   }
 
   const total = await prisma.company.count()
-  console.log(`\nDone — added ${added} companies. Total: ${total} companies`)
+  logger.log(`Done — added ${added} companies. Total: ${total} companies`)
   await prisma.$disconnect()
 }
 
-main().catch(console.error)
+main().catch(err => {
+  logger.error(err)
+  process.exit(1)
+})

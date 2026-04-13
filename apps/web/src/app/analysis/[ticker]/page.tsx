@@ -20,6 +20,16 @@ export default async function AnalysisPage({ params }: Props) {
   const { ticker } = await params
   let data: AnalysisData | null
 
+  // Handle case where ticker might be undefined or empty
+  if (!ticker) {
+    return (
+      <div className="p-8 text-center">
+        <p className="text-text-secondary">No ticker specified</p>
+        <Link href="/" className="text-xs text-accent mt-2 inline-block">← Back to dashboard</Link>
+      </div>
+    )
+  }
+
   try {
     data = await getAnalysis(ticker.toUpperCase())
   } catch {

@@ -1,26 +1,31 @@
 import { PrismaClient } from '@prisma/client'
+import { Logger } from '@nestjs/common'
 
 const prisma = new PrismaClient()
+const logger = new Logger('ClearHistory')
 
 async function main() {
-  console.log('Clearing all price history for clean re-fetch...')
+  logger.log('Clearing all price history for clean re-fetch...')
   
   const deleted = await prisma.priceHistory.deleteMany({
     where: { interval: '1d' }
   })
   
-  console.log(`Deleted ${deleted.count} price history rows`)
+  logger.log(`Deleted ${deleted.count} price history rows`)
   
   // Also clear technical analysis since it was computed from bad data
   const deletedTA = await prisma.technicalAnalysis.deleteMany({})
-  console.log(`Deleted ${deletedTA.count} technical analysis rows`)
+  logger.log(`Deleted ${deletedTA.count} technical analysis rows`)
   
   // Clear multi-factor scores too
   const deletedMF = await prisma.multiFactorScore.deleteMany({})
-  console.log(`Deleted ${deletedMF.count} multi-factor score rows`)
+  logger.log(`Deleted ${deletedMF.count} multi-factor score rows`)
   
-  console.log('Done — ready for clean re-fetch')
+  logger.log('Done — ready for clean re-fetch')
   await prisma.$disconnect()
 }
 
-main().catch(console.error)
+main().catch(err => {
+  logger.error(err)
+  process.exit(1)
+})

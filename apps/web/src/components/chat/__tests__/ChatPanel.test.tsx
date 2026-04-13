@@ -30,7 +30,7 @@ describe('ChatPanel', () => {
     expect(screen.getByText('AI Copilot')).toBeInTheDocument()
   })
 
-  it('shows "GeoThread AI" label on toggle button', () => {
+  it('shows "AgenTrade AI" label on toggle button', () => {
     render(<ChatPanel />)
     expect(screen.getByText('AI Chat')).toBeInTheDocument()
   })

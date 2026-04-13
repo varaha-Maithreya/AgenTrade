@@ -1,5 +1,5 @@
 # Step 1 — navigate to nlp folder
-cd ~/Documents/geothread/apps/nlp
+cd ~/Documents/agentrade/apps/nlp
 
 # Step 2 — create venv with Python 3.11
 python3.11 -m venv venv

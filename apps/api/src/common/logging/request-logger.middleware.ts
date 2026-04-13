@@ -10,7 +10,7 @@ export class RequestLoggerMiddleware implements NestMiddleware {
     const { method, originalUrl, ip } = req
     const start = Date.now()
 
-    const requestId = req.headers['x-request-id'] as string | undefined
+    const requestId = (req['correlationId'] as string) || (req.headers['x-request-id'] as string | undefined)
 
     this.logger.log(`${method} ${originalUrl}`, {
       method,

@@ -7,7 +7,7 @@ import { PrismaService } from '../prisma/prisma.service'
 @Module({
   imports:     [ConfigModule],
   controllers: [PriceController],
-  providers:   [PriceService, PrismaService],
+  providers:   [PriceService],
   exports:     [PriceService],
 })
 export class PriceModule {}

@@ -5,7 +5,7 @@ import { PrismaService } from '../prisma/prisma.service'
 
 @Module({
   controllers: [RiskController],
-  providers:   [RiskService, PrismaService],
+  providers:   [RiskService],
   exports:     [RiskService],
 })
 export class RiskModule {}

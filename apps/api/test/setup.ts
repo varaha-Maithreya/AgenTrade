@@ -3,7 +3,7 @@ import { PrismaClient } from '@prisma/client'
 const prisma = new PrismaClient()
 
 beforeAll(async () => {
-  process.env.DATABASE_URL = process.env.TEST_DATABASE_URL || 'postgresql://geothread:geothread_secret@localhost:5432/geothread_test'
+  process.env.DATABASE_URL = process.env.TEST_DATABASE_URL || 'postgresql://agentrade:agentrade_secret@localhost:5432/agentrade_test'
   
   try {
     await prisma.$connect()
@@ -19,13 +19,6 @@ afterAll(async () => {
     // Ignore disconnect errors
   }
 })
-
-jest.mock('../src/ingestion/sources/ollama/ollama.service', () => ({
-  OllamaService: jest.fn().mockImplementation(() => ({
-    generate: jest.fn().mockResolvedValue({ response: 'mocked response' }),
-    isAvailable: jest.fn().mockResolvedValue(true),
-  })),
-}))
 
 jest.mock('../src/ingestion/sources/fred/fred.service', () => ({
   FredService: jest.fn().mockImplementation(() => ({

@@ -9,14 +9,26 @@ import { RegimeSwitchingService } from './regime-switching.service'
 import { RegressionService } from './regression.service'
 import { HMMService } from './hmm.service'
 import { TimesFMService } from './timesfm.service'
+import { GarchService } from './garch.service'
+import { KalmanService } from './kalman.service'
 import { QuantController } from './quant.controller'
 import { PrismaService } from '../prisma/prisma.service'
 import { PriceService } from '../prices/price.service'
 import { ConfigService } from '@nestjs/config'
+import { FundamentalModule } from '../fundamentals/fundamental.module'
+import { TechnicalModule } from '../technical/technical.module'
+import { MultiFactorModule } from '../multifactor/multifactor.module'
+import { RiskModule } from '../risk/risk.module'
 
 @Module({
+  imports: [
+    FundamentalModule,
+    TechnicalModule,
+    MultiFactorModule,
+    RiskModule,
+  ],
   controllers: [QuantController],
-  providers:   [QuantService, MonteCarloService, BacktestService, PortfolioOptimizerService, OptionsPricingService, FactorExposureService, RegimeSwitchingService, RegressionService, HMMService, TimesFMService, PrismaService, PriceService, ConfigService],
-  exports:     [QuantService, MonteCarloService, BacktestService, PortfolioOptimizerService, OptionsPricingService, FactorExposureService, RegimeSwitchingService, RegressionService, HMMService, TimesFMService],
+  providers:   [QuantService, MonteCarloService, BacktestService, PortfolioOptimizerService, OptionsPricingService, FactorExposureService, RegimeSwitchingService, RegressionService, HMMService, TimesFMService, GarchService, KalmanService, PriceService, ConfigService],
+  exports:     [QuantService, MonteCarloService, BacktestService, PortfolioOptimizerService, OptionsPricingService, FactorExposureService, RegimeSwitchingService, RegressionService, HMMService, TimesFMService, GarchService, KalmanService],
 })
 export class QuantModule {}

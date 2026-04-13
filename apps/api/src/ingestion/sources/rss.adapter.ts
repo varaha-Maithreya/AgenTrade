@@ -121,7 +121,7 @@ export async function fetchFromRSS(tickers: string[]): Promise<RawArticle[]> {
       const response = await axios.get(feed.url, {
         timeout: 8000,
         headers: {
-          'User-Agent': 'GeoThread/1.0 (Market Intelligence Platform)',
+          'User-Agent': 'AgenTrade/1.0 (Market Intelligence Platform)',
           'Accept': 'application/rss+xml, application/xml, text/xml, application/atom+xml',
         },
       })

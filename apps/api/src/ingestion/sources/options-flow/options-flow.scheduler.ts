@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common'
-import { Cron } from '@nestjs/schedule'
+import { Cron, CronExpression } from '@nestjs/schedule'
 import { OptionsFlowService } from './options-flow.service'
 import { PrismaService } from '../../../prisma/prisma.service'
 
@@ -13,28 +13,26 @@ export class OptionsFlowScheduler {
     private prisma: PrismaService,
   ) {}
 
-  @Cron('0 17 * * 1-5')
+  @Cron(CronExpression.EVERY_DAY_AT_5PM)
   async scheduledFetch() {
     this.logger.log('Scheduled options flow fetch starting...')
 
     const holdings = await this.prisma.portfolioHolding.findMany({ select: { ticker: true } })
     const tickers = [...new Set([...this.defaultTickers, ...holdings.map(h => h.ticker)])]
 
-    let totalFetched = 0
     let totalSaved = 0
 
     for (const ticker of tickers) {
       try {
-        const result = await this.optionsFlowService.fetchAndSave(ticker)
-        totalFetched += result.fetched
-        totalSaved += result.saved
-        this.logger.log(`${ticker}: ${result.fetched} fetched, ${result.saved} saved`)
+        const saved = await this.optionsFlowService.fetchAndSave(ticker)
+        totalSaved += saved
+        this.logger.log(`${ticker}: ${saved} options saved`)
         await new Promise(resolve => setTimeout(resolve, 500))
-      } catch (err) {
-        this.logger.error(`Failed to fetch options for ${ticker}: ${err}`)
+      } catch (err: any) {
+        this.logger.error(`Failed to fetch options for ${ticker}: ${err.message}`)
       }
     }
 
-    this.logger.log(`Options flow fetch complete — ${totalFetched} fetched, ${totalSaved} saved across ${tickers.length} tickers`)
+    this.logger.log(`Options flow fetch complete — ${totalSaved} records saved across ${tickers.length} tickers`)
   }
 }

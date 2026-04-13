@@ -10,7 +10,18 @@ import { SearchModule } from '../search/search.module'
 @Module({
   imports: [
     ConfigModule,
-    BullModule.registerQueue({ name: 'analysis' }),
+    BullModule.registerQueue({ 
+      name: 'analysis',
+      defaultJobOptions: {
+        attempts: 3,
+        backoff: {
+          type: 'exponential',
+          delay: 5000,
+        },
+        removeOnComplete: true,
+        removeOnFail: false, // Keep in DB for manual inspection (dead-letter logic)
+      }
+    }),
     SearchModule,
   ],
   providers: [

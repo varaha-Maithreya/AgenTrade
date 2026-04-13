@@ -1,8 +1,10 @@
-import { Injectable } from '@nestjs/common'
+import { Injectable, Logger } from '@nestjs/common'
+import { Cron, CronExpression } from '@nestjs/schedule'
 import { PrismaService } from '../prisma/prisma.service'
 
 @Injectable()
 export class SignalsService {
+  private readonly logger = new Logger(SignalsService.name)
   constructor(private prisma: PrismaService) {}
 
   async getSignals(options: {
@@ -119,5 +121,24 @@ export class SignalsService {
       where: { isRead: false },
       data:  { isRead: true },
     })
+  }
+
+  @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
+  async cleanupOldSignals(): Promise<void> {
+    this.logger.log('Starting daily signal cleanup...')
+    
+    const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) // 7 days
+    
+    try {
+      const [signalsResult, watchlistSignalsResult, alertsResult] = await Promise.all([
+        this.prisma.signal.deleteMany({ where: { generatedAt: { lt: cutoff } } }),
+        this.prisma.watchlistSignal.deleteMany({ where: { generatedAt: { lt: cutoff } } }),
+        this.prisma.alert.deleteMany({ where: { sentAt: { lt: cutoff }, isRead: true } }),
+      ])
+      
+      this.logger.log(`Cleanup complete: removed ${signalsResult.count} signals, ${watchlistSignalsResult.count} watchlist signals, ${alertsResult.count} read alerts`)
+    } catch (err) {
+      this.logger.error(`Signal cleanup failed: ${err.message}`)
+    }
   }
 }

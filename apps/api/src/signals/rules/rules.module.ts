@@ -5,7 +5,7 @@ import { PrismaService } from '../../prisma/prisma.service'
 
 @Module({
   controllers: [RulesController],
-  providers: [RulesService, PrismaService],
+  providers: [RulesService],
   exports: [RulesService],
 })
 export class RulesModule {}

@@ -31,6 +31,58 @@ export class PriceController {
     }
   }
 
+  @ApiOperation({ summary: 'Get OHLC price history for chart rendering' })
+  @Get('chart')
+  async getPriceChart(
+    @Query('ticker') ticker: string,
+    @Query('days') days: string,
+  ) {
+    const t = (ticker || '').toUpperCase().trim()
+    if (!t) return { error: 'ticker required' }
+    const numDays = Math.min(parseInt(days || '30', 10) || 30, 365)
+    const since = new Date(Date.now() - numDays * 24 * 60 * 60 * 1000)
+
+    // Ensure ticker + price data exists
+    await this.priceService.ensurePriceData(t).catch(() => null)
+
+    const rows = await this.prisma.priceHistory.findMany({
+      where: { ticker: t, interval: '1d', date: { gte: since } },
+      orderBy: { date: 'asc' },
+      select: { date: true, close: true, open: true, high: true, low: true, volume: true },
+    })
+
+    if (rows.length === 0) {
+      // Try fetching from FMP directly
+      const history = await this.priceService.fetchDailyHistory(
+        await this.priceService.ensureTickerExists(t), t
+      ).catch(() => null)
+      if (!history) return { ticker: t, data: [] }
+
+      const fresh = await this.prisma.priceHistory.findMany({
+        where: { ticker: t, interval: '1d', date: { gte: since } },
+        orderBy: { date: 'asc' },
+        select: { date: true, close: true },
+      })
+      return {
+        ticker: t,
+        data: fresh.map(r => ({
+          date: r.date.toISOString().split('T')[0],
+          price: r.close,
+        })),
+      }
+    }
+
+    return {
+      ticker: t,
+      currentPrice: rows.at(-1)?.close ?? 0,
+      previousClose: rows.at(-2)?.close ?? rows.at(-1)?.close ?? 0,
+      data: rows.map(r => ({
+        date: new Date(r.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+        price: r.close,
+      })),
+    }
+  }
+
   @ApiOperation({ summary: 'Get price history row count for a ticker' })
   @Get('count')
   async getPriceCount(@Query('ticker') ticker: string) {

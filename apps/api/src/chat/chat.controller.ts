@@ -16,7 +16,7 @@ export class ChatController {
   /**
    * POST /api/chat
    * Main chat endpoint — send a message, get AI analysis back.
-   * The LLM can call any GeoThread tool to gather data.
+   * The LLM can call any AgenTrade tool to gather data.
    * Stores conversation in Redis memory.
    */
   @Post()
@@ -42,7 +42,7 @@ export class ChatController {
     const history = body.history?.length
       ? body.history
       : await this.memoryService.getHistory(userId, sessionId, 10)
-    const result = await this.chatService.chat(body.message, history)
+    const result = await this.chatService.chat(body.message, history, userId, sessionId)
 
     await this.memoryService.addMessage(userId, sessionId, {
       role: 'assistant',
@@ -75,17 +75,21 @@ export class ChatController {
   async tickerChat(@Body() body: {
     message: string
     ticker: string
+    sessionId?: string
     history?: { role: string; content: string }[]
   }) {
     if (!body.message?.trim()) return { error: 'Message is required' }
     if (!body.ticker?.trim()) return { error: 'Ticker is required' }
 
+    const sessionId = body.sessionId || this.generateId()
     const result = await this.chatService.tickerChat(
       body.message,
       body.ticker.toUpperCase(),
       body.history ?? [],
+      'anonymous',
+      sessionId
     )
-    return { ...result, ticker: body.ticker.toUpperCase() }
+    return { ...result, ticker: body.ticker.toUpperCase(), sessionId }
   }
 
   /**
@@ -153,6 +157,29 @@ export class ChatController {
     const uid = userId || 'anonymous'
     const summary = await this.memoryService.getSessionSummary(uid, sessionId)
     return { userId: uid, sessionId, summary }
+  }
+
+  /**
+   * GET /api/chat/sessions/:sessionId/activity
+   * Get current activity/thinking step for a session.
+   */
+  @Get('sessions/:sessionId/activity')
+  async getSessionActivity(
+    @Param('sessionId') sessionId: string,
+    @Query('userId') userId?: string,
+  ) {
+    const uid = userId || 'anonymous'
+    const activity = await this.memoryService.getActivity(uid, sessionId)
+    return { sessionId, activity: activity || 'Processing...' }
+  }
+
+  /**
+   * GET /api/chat/status
+   * Returns LLM availability, current model, and usage/quota stats.
+   */
+  @Get('status')
+  async getStatus() {
+    return this.chatService.getStatus()
   }
 
   private generateId(): string {

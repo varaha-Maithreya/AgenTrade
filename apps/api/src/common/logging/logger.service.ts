@@ -69,7 +69,7 @@ export class StructuredLogger implements NestLoggerService {
     const entry: LogEntry = {
       timestamp: new Date().toISOString(),
       level,
-      service: 'geothread-api',
+      service: 'agentrade-api',
       message,
     }
 

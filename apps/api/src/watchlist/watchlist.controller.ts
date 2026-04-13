@@ -1,12 +1,14 @@
 import { Controller, Get, Post, Delete, Body, Param, Query } from '@nestjs/common'
 import { WatchlistService } from './watchlist.service'
 import { EntryExitService } from '../entryexit/entryexit.service'
+import { PriceService } from '../prices/price.service'
 
 @Controller('api/watchlist')
 export class WatchlistController {
   constructor(
     private watchlistService: WatchlistService,
     private entryExitService: EntryExitService,
+    private priceService: PriceService,
   ) {}
 
   // GET http://localhost:3001/api/watchlist
@@ -52,6 +54,9 @@ export class WatchlistController {
     exchange?:    string
     country?:     string
   }) {
+    // JIT Ingestion
+    await this.priceService.ensurePriceData(body.ticker.toUpperCase())
+
     return this.watchlistService.addCompany(body)
   }
 
@@ -65,6 +70,9 @@ export class WatchlistController {
   // Returns auto-calculated entry/exit points for a ticker
   @Get('entry-exit/:ticker')
   async getEntryExit(@Param('ticker') ticker: string) {
+    // JIT Ingestion
+    await this.priceService.ensurePriceData(ticker.toUpperCase())
+
     return this.entryExitService.calculate(ticker)
   }
 }

@@ -1,11 +1,11 @@
 #!/bin/sh
-# GeoThread Database Backup Script
+# AgenTrade Database Backup Script
 # Usage: ./backup.sh [database_url]
 
 set -e
 
 DB_URL="${1:-$DATABASE_URL}"
-DB_NAME="${DB_NAME:-geothread}"
+DB_NAME="${DB_NAME:-agentrade}"
 BACKUP_DIR="${BACKUP_DIR:-$(dirname "$0")/../backups}"
 RETENTION_DAYS="${RETENTION_DAYS:-7}"
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
@@ -25,8 +25,8 @@ fi
 
 DB_HOST="${DB_HOST:-localhost}"
 DB_PORT="${DB_PORT:-5432}"
-DB_USER="${DB_USER:-geothread}"
-DB_PASS="${DB_PASS:-geothread_secret}"
+DB_USER="${DB_USER:-agentrade}"
+DB_PASS="${DB_PASS:-agentrade_secret}"
 
 echo "[$(date -Iseconds)] Starting backup of database '${DB_NAME}'"
 
@@ -34,9 +34,9 @@ echo "[$(date -Iseconds)] Starting backup of database '${DB_NAME}'"
 mkdir -p "$BACKUP_DIR"
 
 # Check if running in Docker
-if command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}' | grep -q 'geothread_postgres'; then
+if command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}' | grep -q 'agentrade_postgres'; then
   echo "[$(date -Iseconds)] Running backup via Docker container"
-  docker exec geothread_postgres pg_dump -U "$DB_USER" -d "$DB_NAME" -h localhost -p 5432 | gzip > "$BACKUP_FILE"
+  docker exec agentrade_postgres pg_dump -U "$DB_USER" -d "$DB_NAME" -h localhost -p 5432 | gzip > "$BACKUP_FILE"
 else
   # Direct pg_dump execution
   if command -v pg_dump >/dev/null 2>&1; then

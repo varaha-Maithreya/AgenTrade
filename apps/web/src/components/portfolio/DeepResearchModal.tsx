@@ -232,10 +232,10 @@ function TechnicalTab({ ticker }: { ticker: string }) {
   if (!data) return null
 
   const { technical: t, priceHistory, quote } = data
-  const rsi = t.rsi14
+  const rsi = t?.rsi14
   const rsiZone = rsi < 30 ? 'OVERSOLD' : rsi > 70 ? 'OVERBOUGHT' : 'NEUTRAL'
   const rsiColor = rsi < 30 ? 'text-bullish' : rsi > 70 ? 'text-bearish' : 'text-caution'
-  const rsiPct = Math.min(99, Math.max(1, rsi))
+  const rsiPct = Math.min(99, Math.max(1, rsi ?? 50))
 
   const chartData = priceHistory.slice(-30).map(p => ({
     date: p.date.slice(5, 10),
@@ -260,7 +260,7 @@ function TechnicalTab({ ticker }: { ticker: string }) {
           <span>0 · Oversold</span><span>30</span><span>70</span><span>Overbought · 100</span>
         </div>
         <div className="flex items-center justify-between mt-2">
-          <span className={`text-xl font-black tabular-nums ${rsiColor}`}>{rsi.toFixed(1)}</span>
+          <span className={`text-xl font-black tabular-nums ${rsiColor}`}>{rsi?.toFixed(1) ?? '0.0'}</span>
           <span className={`text-xs font-semibold ${rsiColor}`}>{rsiZone}</span>
         </div>
       </div>
@@ -269,28 +269,28 @@ function TechnicalTab({ ticker }: { ticker: string }) {
       <div className="bg-bg-tertiary rounded-lg p-4 grid grid-cols-3 gap-3">
         <div>
           <p className="text-[10px] text-text-muted mb-1">MACD Line</p>
-          <p className={`text-sm font-semibold tabular-nums ${changeColor(t.macdLine)}`}>{t.macdLine.toFixed(3)}</p>
+          <p className={`text-sm font-semibold tabular-nums ${changeColor(t?.macdLine ?? 0)}`}>{t?.macdLine?.toFixed(3) ?? '0.000'}</p>
         </div>
         <div>
           <p className="text-[10px] text-text-muted mb-1">Signal</p>
-          <p className={`text-sm font-semibold tabular-nums ${changeColor(t.macdSignal)}`}>{t.macdSignal.toFixed(3)}</p>
+          <p className={`text-sm font-semibold tabular-nums ${changeColor(t?.macdSignal ?? 0)}`}>{t?.macdSignal?.toFixed(3) ?? '0.000'}</p>
         </div>
         <div>
           <p className="text-[10px] text-text-muted mb-1">Histogram</p>
-          <p className={`text-sm font-semibold tabular-nums ${changeColor(t.macdHistogram)}`}>{t.macdHistogram.toFixed(3)}</p>
+          <p className={`text-sm font-semibold tabular-nums ${changeColor(t?.macdHistogram ?? 0)}`}>{t?.macdHistogram?.toFixed(3) ?? '0.000'}</p>
         </div>
       </div>
 
       {/* Moving Averages */}
       <div className="bg-bg-tertiary rounded-lg p-4 grid grid-cols-2 gap-3">
         {[
-          { label: 'SMA 20', val: t.sma20 },
-          { label: 'SMA 50', val: t.sma50 },
+          { label: 'SMA 20', val: t?.sma20 },
+          { label: 'SMA 50', val: t?.sma50 },
         ].map(({ label, val }) => (
           <div key={label}>
             <p className="text-[10px] text-text-muted mb-1">{label}</p>
             <p className="text-sm font-semibold tabular-nums text-text-primary">{formatPrice(val)}</p>
-            {currentPrice > 0 && (
+            {currentPrice > 0 && val && (
               <p className={`text-[10px] tabular-nums mt-0.5 ${currentPrice >= val ? 'text-bullish' : 'text-bearish'}`}>
                 {currentPrice >= val ? 'Price above ▲' : 'Price below ▼'}
               </p>
@@ -302,9 +302,9 @@ function TechnicalTab({ ticker }: { ticker: string }) {
       {/* Bollinger Bands */}
       <div className="bg-bg-tertiary rounded-lg p-4 grid grid-cols-3 gap-3">
         {[
-          { label: 'Upper', val: t.bollingerUpper },
-          { label: 'Middle', val: t.bollingerMiddle },
-          { label: 'Lower', val: t.bollingerLower },
+          { label: 'Upper', val: t?.bollingerUpper },
+          { label: 'Middle', val: t?.bollingerMiddle },
+          { label: 'Lower', val: t?.bollingerLower },
         ].map(({ label, val }) => (
           <div key={label}>
             <p className="text-[10px] text-text-muted mb-1">BB {label}</p>
@@ -447,12 +447,12 @@ function QuantTab({ ticker }: { ticker: string }) {
         {btResult && (
           <div className="grid grid-cols-3 gap-2 mt-3">
             {[
-              { label: 'Total Return', val: `${(btResult.totalReturn * 100).toFixed(1)}%`, color: changeColor(btResult.totalReturn) },
-              { label: 'Sharpe', val: btResult.sharpeRatio.toFixed(2), color: 'text-text-primary' },
-              { label: 'Max DD', val: `${(btResult.maxDrawdown * 100).toFixed(1)}%`, color: 'text-bearish' },
-              { label: 'Win Rate', val: `${(btResult.winRate * 100).toFixed(0)}%`, color: changeColor(btResult.winRate - 0.5) },
-              { label: 'Trades', val: String(btResult.totalTrades), color: 'text-text-primary' },
-              { label: 'CAGR', val: `${(btResult.cagr * 100).toFixed(1)}%`, color: changeColor(btResult.cagr) },
+              { label: 'Total Return', val: `${((btResult.totalReturn ?? 0) * 100).toFixed(1)}%`, color: changeColor(btResult.totalReturn) },
+              { label: 'Sharpe', val: (btResult.sharpeRatio ?? 0).toFixed(2), color: 'text-text-primary' },
+              { label: 'Max DD', val: `${((btResult.maxDrawdown ?? 0) * 100).toFixed(1)}%`, color: 'text-bearish' },
+              { label: 'Win Rate', val: `${((btResult.winRate ?? 0) * 100).toFixed(0)}%`, color: changeColor((btResult.winRate ?? 0) - 0.5) },
+              { label: 'Trades', val: String(btResult.totalTrades ?? 0), color: 'text-text-primary' },
+              { label: 'CAGR', val: `${((btResult.cagr ?? 0) * 100).toFixed(1)}%`, color: changeColor(btResult.cagr) },
             ].map(({ label, val, color }) => (
               <div key={label} className="bg-bg-secondary rounded p-2 text-center">
                 <div className="text-[9px] text-text-muted">{label}</div>

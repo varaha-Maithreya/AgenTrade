@@ -1,9 +1,13 @@
 import { Injectable } from '@nestjs/common'
 import { PrismaService } from '../prisma/prisma.service'
+import { SectorScraperService } from '../common/sector-scraper.service'
 
 @Injectable()
 export class OverviewService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private sectorScraper: SectorScraperService,
+  ) {}
 
   async getOverview() {
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000)
@@ -11,6 +15,7 @@ export class OverviewService {
     const [signals, alerts, articles, sectors] = await Promise.all([
       this.prisma.signal.findMany({
         where: { generatedAt: { gte: since } },
+        include: { article: true },
         orderBy: { generatedAt: 'desc' },
         take: 200,
       }),
@@ -33,31 +38,86 @@ export class OverviewService {
       }),
     ])
 
-    const globalSentiment =
-      signals.length > 0
-        ? Math.round(signals.reduce((sum, s) => sum + s.score, 0) / signals.length)
-        : 50
+    // ── Weighted Global Sentiment ───────────────────────────────
+    let totalWeight = 0
+    let weightedScoreSum = 0
+    const now = Date.now()
+
+    signals.forEach(s => {
+      // 1. Severity Weight
+      let weight = 1.0
+      const severity = s.article?.eventSeverity?.toLowerCase()
+      if (severity === 'critical') weight = 5.0
+      else if (severity === 'high') weight = 3.0
+      else if (severity === 'medium') weight = 1.5
+
+      // 2. Macro/Geopolitical Boost
+      const eventType = s.article?.eventType?.toLowerCase() || ''
+      if (eventType.includes('geopolitical') || eventType.includes('macro')) {
+        weight *= 2.5 // Significant boost for market-moving macro events
+      }
+
+      // 3. Recency Decay (Exponential)
+      // Age in hours
+      const ageHours = (now - s.generatedAt.getTime()) / (1000 * 60 * 60)
+      const decay = Math.exp(-0.05 * ageHours) // ~30% decay over 24 hours
+
+      const finalWeight = weight * decay
+      weightedScoreSum += s.score * finalWeight
+      totalWeight += finalWeight
+    })
+
+    const globalSentiment = totalWeight > 0
+      ? Math.round(weightedScoreSum / totalWeight)
+      : 50
+
+    // Batch all sector MF queries into ONE DB call instead of N
+    const allSectorTickers = sectors.flatMap(s => s.companies.map(c => c.ticker))
+    const mfSince = new Date(Date.now() - 72 * 60 * 60 * 1000) // 72h window — covers weekends/delays
+    const allMFScores = await this.prisma.multiFactorScore.findMany({
+      where: { ticker: { in: allSectorTickers }, computedAt: { gte: mfSince } },
+      orderBy: { finalScore: 'desc' },
+      select: { ticker: true, finalScore: true, finalLabel: true },
+    })
+    // Build best-score-per-ticker map in memory
+    const mfByTicker = new Map<string, { ticker: string; finalScore: number; finalLabel: string | null }>()
+    for (const mf of allMFScores) {
+      const existing = mfByTicker.get(mf.ticker)
+      if (!existing || mf.finalScore > existing.finalScore) mfByTicker.set(mf.ticker, mf)
+    }
 
     const sectorHeatmap = await Promise.all(sectors.map(async (sector) => {
       const sectorTickers = sector.companies.map((c) => c.ticker)
       const sectorSignals = signals.filter((s) => sectorTickers.includes(s.ticker))
 
-      // Find top recommendation in sector using MultiFactorScore
-      const topMF = await this.prisma.multiFactorScore.findFirst({
-        where: {
-          ticker: { in: sectorTickers },
-          computedAt: { gte: since },
-        },
-        orderBy: { finalScore: 'desc' },
-        select: { ticker: true, finalScore: true, finalLabel: true },
+      // In-memory lookup — no DB query per sector
+      const topMF = sectorTickers
+        .map(ticker => mfByTicker.get(ticker))
+        .filter((mf): mf is NonNullable<typeof mf> => mf !== undefined)
+        .reduce((best, mf) => (!best || mf.finalScore > best.finalScore ? mf : best), null as { ticker: string; finalScore: number; finalLabel: string | null } | null)
+
+      // ── Weighted Sector Sentiment ───────────────────────────
+      let sTotalWeight = 0
+      let sWeightedSum = 0
+      
+      sectorSignals.forEach(s => {
+        let weight = 1.0
+        const severity = s.article?.eventSeverity?.toLowerCase()
+        if (severity === 'critical') weight = 4.0
+        else if (severity === 'high') weight = 2.5
+        else if (severity === 'medium') weight = 1.2
+
+        const ageHours = (now - s.generatedAt.getTime()) / (1000 * 60 * 60)
+        const decay = Math.exp(-0.04 * ageHours)
+
+        const finalWeight = weight * decay
+        sWeightedSum += s.score * finalWeight
+        sTotalWeight += finalWeight
       })
 
-      const avgScore =
-        sectorSignals.length > 0
-          ? Math.round(
-              sectorSignals.reduce((sum, s) => sum + s.score, 0) / sectorSignals.length
-            )
-          : 50
+      const avgScore = sTotalWeight > 0
+        ? Math.round(sWeightedSum / sTotalWeight)
+        : 50
 
       const direction =
         avgScore >= 60 ? 'bullish' :
@@ -73,16 +133,35 @@ export class OverviewService {
         direction,
         signalCount: sectorSignals.length,
         companyCount: sector.companies.length,
-        topTicker: topMF?.ticker || sectorSignals[0]?.ticker || null,
+        topTicker: topMF?.ticker || sectorSignals[0]?.ticker || sector.companies[0]?.ticker || null,
         topScore: topMF?.finalScore || sectorSignals[0]?.score || null,
+        realtimeChange: null,
       }
     }))
 
-    const macroEventsToday = await this.prisma.article.count({
+    const realtimeSectors = await this.sectorScraper.getSectorPerformances().catch(() => [])
+    
+    if (realtimeSectors.length > 0) {
+      for (const realtime of realtimeSectors) {
+        const sector = sectorHeatmap.find(s => 
+          s.sectorName.toLowerCase().includes(realtime.sector.toLowerCase().split(' ')[0])
+        )
+        if (sector) {
+          sector.realtimeChange = realtime.changePercent
+          if (realtime.tickers[0]) {
+            sector.topTicker = sector.topTicker || realtime.tickers[0].ticker
+          }
+        }
+      }
+    }
+
+    const macroArticles = await this.prisma.article.findMany({
       where: {
         fetchedAt: { gte: since },
-        eventSeverity: { in: ['high', 'critical'] },
+        eventSeverity: { in: ['high', 'critical', 'medium'] },
       },
+      orderBy: { publishedAt: 'desc' },
+      take: 10,
     })
 
     const newSuggestions = alerts.filter((a) =>
@@ -95,7 +174,8 @@ export class OverviewService {
         globalSentiment >= 60 ? 'bullish' :
         globalSentiment <= 40 ? 'bearish' :
         'neutral',
-      macroEventsToday,
+      macroEventsToday: macroArticles.length,
+      macroEvents: macroArticles,
       articlesToday: articles,
       newSuggestions,
       sectorHeatmap,

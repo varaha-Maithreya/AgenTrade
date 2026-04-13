@@ -1,12 +1,12 @@
 #!/bin/sh
-# GeoThread Database Restore Script
+# AgenTrade Database Restore Script
 # Usage: ./restore.sh [backup_file] [database_url]
 
 set -e
 
 BACKUP_FILE="${1:-}"
 DB_URL="${2:-$DATABASE_URL}"
-DB_NAME="${DB_NAME:-geothread}"
+DB_NAME="${DB_NAME:-agentrade}"
 BACKUP_DIR="${BACKUP_DIR:-$(dirname "$0")/../backups}"
 
 # Parse database URL if not using direct connection params
@@ -23,8 +23,8 @@ fi
 
 DB_HOST="${DB_HOST:-localhost}"
 DB_PORT="${DB_PORT:-5432}"
-DB_USER="${DB_USER:-geothread}"
-DB_PASS="${DB_PASS:-geothread_secret}"
+DB_USER="${DB_USER:-agentrade}"
+DB_PASS="${DB_PASS:-agentrade_secret}"
 
 # If no backup file specified, list available backups
 if [ -z "$BACKUP_FILE" ]; then
@@ -101,16 +101,16 @@ fi
 echo "[$(date -Iseconds)] Starting restore..."
 
 # Drop and recreate database
-if command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}' | grep -q 'geothread_postgres'; then
+if command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}' | grep -q 'agentrade_postgres'; then
   echo "[$(date -Iseconds)] Using Docker container for restore"
   
   # Drop and recreate via Docker
-  docker exec geothread_postgres psql -U "$DB_USER" -d postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${DB_NAME}' AND pid <> pg_backend_pid();" 2>/dev/null || true
-  docker exec geothread_postgres psql -U "$DB_USER" -d postgres -c "DROP DATABASE IF EXISTS ${DB_NAME};"
-  docker exec geothread_postgres psql -U "$DB_USER" -d postgres -c "CREATE DATABASE ${DB_NAME};"
+  docker exec agentrade_postgres psql -U "$DB_USER" -d postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${DB_NAME}' AND pid <> pg_backend_pid();" 2>/dev/null || true
+  docker exec agentrade_postgres psql -U "$DB_USER" -d postgres -c "DROP DATABASE IF EXISTS ${DB_NAME};"
+  docker exec agentrade_postgres psql -U "$DB_USER" -d postgres -c "CREATE DATABASE ${DB_NAME};"
   
   # Restore from backup
-  gunzip -c "$RESOLVED_FILE" | docker exec -i geothread_postgres psql -U "$DB_USER" -d "$DB_NAME"
+  gunzip -c "$RESOLVED_FILE" | docker exec -i agentrade_postgres psql -U "$DB_USER" -d "$DB_NAME"
 else
   # Direct restore
   export PGPASSWORD="$DB_PASS"

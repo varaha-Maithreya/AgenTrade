@@ -1,12 +1,15 @@
 import axios from 'axios'
+import { Logger } from '@nestjs/common'
 import { RawArticle } from './newsapi.adapter'
+
+const logger = new Logger('FMPAdapter')
 
 export async function fetchFromFMP(
   apiKey: string,
   tickers: string[],
 ): Promise<RawArticle[]> {
   if (!apiKey) {
-    console.warn('FMP key not configured — skipping')
+    logger.warn('FMP key not configured — skipping')
     return []
   }
 
@@ -48,10 +51,10 @@ export async function fetchFromFMP(
       await new Promise(r => setTimeout(r, 300))
 
     } catch (err: any) {
-      console.error('FMP news batch failed:', err.message)
+      logger.error(`FMP news batch failed: ${err.message}`)
     }
   }
 
-  console.log(`FMP News: ${articles.length} articles fetched across ${batches.length} batches`)
+  logger.log(`FMP News: ${articles.length} articles fetched across ${batches.length} batches`)
   return articles
 }

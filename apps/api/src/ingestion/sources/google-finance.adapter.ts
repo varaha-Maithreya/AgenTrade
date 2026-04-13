@@ -1,6 +1,7 @@
-import axios from 'axios'
+import axios, { AxiosError } from 'axios'
 import { RawArticle } from './newsapi.adapter'
 import { Logger } from '@nestjs/common'
+import { reportIngestionError } from '../../common/logging/ingestion-error.report'
 
 const logger = new Logger('GoogleFinanceAdapter')
 
@@ -87,7 +88,6 @@ function extractNewsFromHTML(html: string, sourceName: string): RawArticle[] {
   // Google Finance wraps news in divs with data-article-url or anchor tags
   // Extract article links and titles from the HTML using regex patterns
   // Pattern 1: News card with title and source
-  const newsCardPattern = /<div[^>]*class="[^"]*yY3Lee[^"]*"[^>]*>([\s\S]*?)<\/div>/gi
   const linkPattern = /<a[^>]*href="(https?:\/\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi
 
   // Extract all external news links
@@ -121,7 +121,7 @@ function extractNewsFromHTML(html: string, sourceName: string): RawArticle[] {
       summary: '',
       url,
       sourceName,
-      publishedAt: new Date(), // Google Finance doesn't always show exact times
+      publishedAt: new Date(), 
       fetchedFrom: 'google_finance',
     })
   }
@@ -134,38 +134,53 @@ function extractNewsFromHTML(html: string, sourceName: string): RawArticle[] {
  * Returns price, change, name for a ticker.
  */
 export async function scrapeGoogleQuote(ticker: string): Promise<GoogleQuote | null> {
+  let lastErr: any
   try {
     // Try NASDAQ first, then NYSE
     for (const exchange of ['NASDAQ', 'NYSE']) {
-      const url = `${GOOGLE_FINANCE_BASE}/quote/${ticker}:${exchange}`
-      const response = await axios.get(url, {
-        timeout: 8000,
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-          'Accept': 'text/html',
-        },
-      })
+      try {
+        const url = `${GOOGLE_FINANCE_BASE}/quote/${ticker}:${exchange}`
+        const response = await axios.get(url, {
+          timeout: 8000,
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+            'Accept': 'text/html',
+          },
+        })
 
-      const html = response.data as string
+        const html = response.data as string
 
-      // Extract price from the page
-      // Google Finance shows the price in a specific data attribute pattern
-      const priceMatch = html.match(/data-last-price="([0-9.]+)"/)
-      const changeMatch = html.match(/data-last-normal-market-change="([+-]?[0-9.]+)"/)
-      const pctMatch = html.match(/data-last-normal-market-change-pct="([+-]?[0-9.]+)"/)
+        // Extract price from the page
+        const priceMatch = html.match(/data-last-price="([0-9.]+)"/)
+        const changeMatch = html.match(/data-last-normal-market-change="([+-]?[0-9.]+)"/)
+        const pctMatch = html.match(/data-last-normal-market-change-pct="([+-]?[0-9.]+)"/)
 
-      if (priceMatch) {
-        return {
-          ticker,
-          price: parseFloat(priceMatch[1]),
-          change: changeMatch ? parseFloat(changeMatch[1]) : 0,
-          changePercent: pctMatch ? parseFloat(pctMatch[1]) : 0,
-          name: ticker,
+        if (priceMatch) {
+          return {
+            ticker,
+            price: parseFloat(priceMatch[1]),
+            change: changeMatch ? parseFloat(changeMatch[1]) : 0,
+            changePercent: pctMatch ? parseFloat(pctMatch[1]) : 0,
+            name: ticker,
+          }
         }
+      } catch (e) {
+        lastErr = e
       }
     }
+    
+    if (lastErr) {
+      logger.debug(`Google Quote scrape failed for ${ticker}: ${lastErr.message}`)
+    }
     return null
-  } catch {
+  } catch (err: any) {
+    reportIngestionError({
+      source: 'GoogleFinanceAdapter',
+      operation: 'scrapeGoogleQuote',
+      ticker,
+      error: err.message,
+      stack: err.stack,
+    })
     return null
   }
 }

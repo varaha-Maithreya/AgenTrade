@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Query } from '@nestjs/common'
+import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common'
 import { ApiTags, ApiOperation, ApiQuery, ApiBody } from '@nestjs/swagger'
 import { QuantService } from './quant.service'
 import { MonteCarloService } from './montecarlo.service'
@@ -10,6 +10,13 @@ import { RegimeSwitchingService } from './regime-switching.service'
 import { RegressionService } from './regression.service'
 import { HMMService } from './hmm.service'
 import { TimesFMService } from './timesfm.service'
+import { GarchService } from './garch.service'
+import { KalmanService } from './kalman.service'
+import { PriceService } from '../prices/price.service'
+import { FundamentalService } from '../fundamentals/fundamental.service'
+import { TechnicalService } from '../technical/technical.service'
+import { MultiFactorService } from '../multifactor/multifactor.service'
+import { RiskService } from '../risk/risk.service'
 import type {
   MVOParams,
   FrontierParams,
@@ -32,12 +39,19 @@ export class QuantController {
     private regressionService: RegressionService,
     private hmmService: HMMService,
     private timesFMService: TimesFMService,
+    private garchService: GarchService,
+    private kalmanService: KalmanService,
+    private priceService: PriceService,
+    private fundamentalService: FundamentalService,
+    private technicalService: TechnicalService,
+    private multiFactorService: MultiFactorService,
+    private riskService: RiskService,
   ) {}
 
   @ApiOperation({ summary: 'Get portfolio risk metrics' })
   @Get('risk')
   async getPortfolioRisk() {
-    return this.quantService.getPortfolioRisk()
+    return this.riskService.getRiskDashboard()
   }
 
   @ApiOperation({ summary: 'Get correlation matrix for given tickers' })
@@ -48,6 +62,9 @@ export class QuantController {
     if (tickers.length < 2) {
       return { error: 'Provide at least 2 tickers separated by commas' }
     }
+    // JIT
+    for (const t of tickers) await this.priceService.ensurePriceData(t)
+    
     return this.quantService.getCorrelationMatrix(tickers)
   }
 
@@ -56,6 +73,8 @@ export class QuantController {
   @Get('regime')
   async getRegime(@Query('ticker') ticker: string) {
     if (!ticker) return { error: 'Provide a ticker' }
+    // JIT
+    await this.priceService.ensurePriceData(ticker.toUpperCase())
     return this.quantService.detectRegime(ticker.toUpperCase())
   }
 
@@ -68,6 +87,16 @@ export class QuantController {
     @Query('t2') t2: string,
   ) {
     if (!t1 || !t2) return { error: 'Provide t1 and t2' }
+    // JIT
+    await this.priceService.ensurePriceData(t1.toUpperCase())
+    await this.priceService.ensurePriceData(t2.toUpperCase())
+    await this.fundamentalService.ensureFundamentalsData(t1.toUpperCase())
+    await this.fundamentalService.ensureFundamentalsData(t2.toUpperCase())
+    await this.technicalService.ensureTechnicalAnalysis(t1.toUpperCase())
+    await this.technicalService.ensureTechnicalAnalysis(t2.toUpperCase())
+    await this.multiFactorService.ensureMultiFactorScore(t1.toUpperCase())
+    await this.multiFactorService.ensureMultiFactorScore(t2.toUpperCase())
+
     return this.quantService.compareRelativeValue(t1.toUpperCase(), t2.toUpperCase())
   }
 
@@ -113,6 +142,9 @@ export class QuantController {
     if (!body.ticker) {
       return { error: 'Provide a ticker' }
     }
+    // JIT
+    await this.priceService.ensurePriceData(body.ticker.toUpperCase())
+
     if (!body.days || body.days < 1) {
       return { error: 'Provide a valid number of days' }
     }
@@ -177,6 +209,9 @@ export class QuantController {
       return { error: 'Provide at least 2 tickers' }
     }
     params.tickers = params.tickers.map(t => t.toUpperCase())
+    // JIT
+    for (const t of params.tickers) await this.priceService.ensurePriceData(t)
+
     return this.optimizer.optimizeMeanVariance(params)
   }
 
@@ -196,6 +231,9 @@ export class QuantController {
       return { error: 'Provide at least 2 tickers' }
     }
     params.tickers = params.tickers.map(t => t.toUpperCase())
+    // JIT
+    for (const t of params.tickers) await this.priceService.ensurePriceData(t)
+
     return this.optimizer.generateEfficientFrontier(params)
   }
 
@@ -258,6 +296,9 @@ export class QuantController {
     }
 
     try {
+      // JIT
+      await this.priceService.ensurePriceData(ticker.toUpperCase())
+
       return await this.backtestService.runBacktest({
         ticker: ticker.toUpperCase(),
         startDate: new Date(startDate),
@@ -392,7 +433,7 @@ export class QuantController {
   async factorExposure(@Body() body: { tickers: string[]; weights?: Record<string, number> }) {
     const { tickers, weights } = body
     if (!tickers?.length) return { error: 'Required: tickers[]' }
-    return this.factorExposureService.analyzeFactorExposure({ tickers: tickers.map(t => t.toUpperCase()), weights })
+    return this.factorExposureService.analyzeFactorExposure(tickers.map(t => t.toUpperCase()), weights)
   }
 
   /**
@@ -527,5 +568,38 @@ export class QuantController {
       return { error: err instanceof Error ? err.message : 'Unknown error' }
     }
   }
-}
 
+  @ApiOperation({ summary: 'GARCH(1,1) volatility model for time-varying volatility forecasting' })
+  @ApiQuery({ name: 'ticker', description: 'Stock ticker symbol', example: 'NVDA' })
+  @ApiQuery({ name: 'lookback', description: 'Number of days for analysis (default 252)', example: '252' })
+  @Get('garch')
+  async garchAnalyze(@Query('ticker') ticker: string, @Query('lookback') lookback?: string) {
+    if (!ticker) return { error: 'Provide a ticker' }
+    try {
+      await this.priceService.ensurePriceData(ticker.toUpperCase())
+      return await this.garchService.analyze(
+        ticker.toUpperCase(),
+        lookback ? parseInt(lookback, 10) : 252,
+      )
+    } catch (err: unknown) {
+      return { error: err instanceof Error ? err.message : 'Unknown error' }
+    }
+  }
+
+  @ApiOperation({ summary: 'Kalman filter for adaptive trend estimation with uncertainty quantification' })
+  @ApiQuery({ name: 'ticker', description: 'Stock ticker symbol', example: 'NVDA' })
+  @ApiQuery({ name: 'lookback', description: 'Number of days for analysis (default 90)', example: '90' })
+  @Get('kalman')
+  async kalmanAnalyze(@Query('ticker') ticker: string, @Query('lookback') lookback?: string) {
+    if (!ticker) return { error: 'Provide a ticker' }
+    try {
+      await this.priceService.ensurePriceData(ticker.toUpperCase())
+      return await this.kalmanService.analyze(
+        ticker.toUpperCase(),
+        lookback ? parseInt(lookback, 10) : 90,
+      )
+    } catch (err: unknown) {
+      return { error: err instanceof Error ? err.message : 'Unknown error' }
+    }
+  }
+}

@@ -1,4 +1,7 @@
+import { Logger } from '@nestjs/common'
 import { PrismaService } from '../prisma/prisma.service'
+
+const logger = new Logger('SectorsSeed')
 
 const SECTORS_SEED = [
   {
@@ -182,11 +185,11 @@ const SECTORS_SEED = [
 export async function seedSectors(prisma: PrismaService): Promise<void> {
   const count = await prisma.sector.count()
   if (count > 0) {
-    console.log(`Sectors already seeded (${count} sectors) — skipping`)
+    logger.log(`Sectors already seeded (${count} sectors) — skipping`)
     return
   }
 
-  console.log('Seeding sectors and companies...')
+  logger.log('Seeding sectors and companies...')
 
   for (const sectorData of SECTORS_SEED) {
     const { companies, ...sectorInfo } = sectorData
@@ -196,9 +199,9 @@ export async function seedSectors(prisma: PrismaService): Promise<void> {
         data: { ...company, sectorId: sector.id },
       })
     }
-    console.log(`  Seeded: ${sector.name} (${companies.length} companies)`)
+    logger.log(`  Seeded: ${sector.name} (${companies.length} companies)`)
   }
 
   const total = await prisma.company.count()
-  console.log(`Done — ${total} companies seeded across 11 sectors`)
+  logger.log(`Done — ${total} companies seeded across 11 sectors`)
 }

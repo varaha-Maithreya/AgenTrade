@@ -5,7 +5,7 @@ import { PrismaService } from '../prisma/prisma.service'
 
 @Module({
   imports:   [ConfigModule],
-  providers: [InsiderService, PrismaService],
+  providers: [InsiderService],
   exports:   [InsiderService],
 })
 export class InsiderModule {}

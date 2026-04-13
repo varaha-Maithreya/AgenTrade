@@ -89,7 +89,7 @@ export function MacroCard({ analysis }: Props) {
             }`}>
               Risk: {analysis.portfolioExposure.overallRisk?.toUpperCase()}
             </div>
-            {analysis.portfolioExposure.suggestions?.map((s, i) => (
+            {analysis.portfolioExposure.suggestions?.map((s: string, i: number) => (
               <div key={i} className="text-[10px] text-text-secondary mt-1">• {s}</div>
             ))}
           </div>

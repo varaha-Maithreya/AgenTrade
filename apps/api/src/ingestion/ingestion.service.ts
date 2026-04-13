@@ -8,6 +8,7 @@ import { fetchFromNewsAPI, RawArticle } from './sources/newsapi.adapter'
 import { fetchFromFMP } from './sources/finnhub.adapter'
 import { fetchFromRSS } from './sources/rss.adapter'
 import { fetchFromGoogleFinance } from './sources/google-finance.adapter'
+import { REDIS_KEYS } from '../common/redis-keys'
 import Redis from 'ioredis'
 
 @Injectable()
@@ -95,19 +96,20 @@ export class IngestionService {
   }
 
   private async processArticle(article: RawArticle): Promise<boolean> {
-    // Create unique fingerprint for this article
+    // Create unique fingerprint — use URL as primary key (most reliable),
+    // fall back to title+source+time when URL is missing/unstable.
     const hash = createHash('sha256')
-      .update(article.title.toLowerCase().trim())
+      .update(article.url || article.title.toLowerCase().trim())
       .update(article.sourceName.toLowerCase())
-      .update(article.publishedAt.toDateString())
+      .update(article.publishedAt.toISOString().slice(0, 16)) // minute-precision
       .digest('hex')
 
     // Check Redis — seen before?
-    const seen = await this.redis.get(`dedup:${hash}`)
+    const seen = await this.redis.get(REDIS_KEYS.dedup(hash))
     if (seen) return false
 
     // Mark as seen for 24 hours
-    await this.redis.setex(`dedup:${hash}`, 86400, '1')
+    await this.redis.setex(REDIS_KEYS.dedup(hash), 86400, '1')
 
     // Track velocity — how many sources covered this story?
     const titleHash = createHash('sha256')
@@ -115,8 +117,8 @@ export class IngestionService {
       .digest('hex')
       .slice(0, 16)
 
-    const velocity = await this.redis.incr(`velocity:${titleHash}`)
-    await this.redis.expire(`velocity:${titleHash}`, 7200)
+    const velocity = await this.redis.incr(REDIS_KEYS.velocity(titleHash))
+    await this.redis.expire(REDIS_KEYS.velocity(titleHash), 7200)
     const velocityScore = Math.min(velocity / 10, 1.0)
 
     // Save to database

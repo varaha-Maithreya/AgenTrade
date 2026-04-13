@@ -1,18 +1,18 @@
-# GeoThread — Workspace Instructions
-
+# AgenTrade — Workspace Instructions
+Always use subagents. Use Gemini cli and OpenCode-cli to delegate tasks and use github subagents to accelerate work. 
 ## Project Overview
-GeoThread is an offline-first, institutional-grade market intelligence platform. AI-powered news sentiment, technical analysis, multi-factor scoring, causal chain reasoning, and quantitative strategies.
+AgenTrade is an online-first, institutional-grade market intelligence platform. AI-powered news sentiment, technical analysis, multi-factor scoring, causal chain reasoning, and quantitative strategies.
 
 ## Architecture
 - **Frontend**: Next.js 15 (App Router) + Tailwind CSS + shadcn/ui + Recharts/Lightweight Charts — `apps/web/`
 - **Backend API**: NestJS 11 + Prisma + BullMQ — `apps/api/`
 - **NLP Service**: Python FastAPI + FinBERT + spaCy — `apps/nlp/`
-- **Local LLM**: Ollama (Mistral/Llama3) for causal analysis — replaces Anthropic Claude
+- **LLM**: Gemini 2.0 Flash via Google AI Studio — `apps/api/src/llm/gemini.service.ts`
 - **Database**: PostgreSQL 16 — `docker-compose.yml`
 - **Queue/Cache**: Redis 7 — `docker-compose.yml`
 
 ## Key Principles
-1. **Offline-first**: No paid API dependencies. Use web scraping (RSS, SEC EDGAR, Yahoo Finance) over paid APIs
+1. **Online-first**: Use FMP for reliable data, with fallback to Google Finance scraping
 2. **Deterministic scoring**: Signal scores are pure math — never LLM-generated numbers
 3. **Separation of concerns**: Python = AI inference only, NestJS = business logic, Next.js = display only
 4. **Professional UI**: Bloomberg/TradingView-grade dark theme. No toy dashboards
@@ -40,7 +40,7 @@ GeoThread is an offline-first, institutional-grade market intelligence platform.
 - Python: pytest
 
 ## Environment
-- Local LLM via Ollama on localhost:11434
+- Gemini LLM: via GEMINI_API_KEY env variable
 - PostgreSQL on localhost:5432
 - Redis on localhost:6379
 - Python NLP on localhost:8000

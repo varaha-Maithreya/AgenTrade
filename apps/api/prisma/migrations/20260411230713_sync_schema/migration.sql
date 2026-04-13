@@ -1,28 +1,3 @@
--- AlterTable
-ALTER TABLE "Article" ADD COLUMN "fetchedFrom" TEXT NOT NULL DEFAULT 'newsapi';
-
--- CreateTable
-CREATE TABLE "MultiFactorScore" (
-    "id" TEXT NOT NULL,
-    "companyId" TEXT NOT NULL,
-    "ticker" TEXT NOT NULL,
-    "date" TIMESTAMP(3) NOT NULL,
-    "newsScore" DOUBLE PRECISION NOT NULL,
-    "technicalScore" DOUBLE PRECISION NOT NULL,
-    "volumeScore" DOUBLE PRECISION NOT NULL,
-    "candleScore" DOUBLE PRECISION NOT NULL,
-    "valuationScore" DOUBLE PRECISION NOT NULL,
-    "finalScore" DOUBLE PRECISION NOT NULL,
-    "finalLabel" TEXT NOT NULL,
-    "confidence" DOUBLE PRECISION NOT NULL,
-    "explanation" TEXT NOT NULL,
-    "conflictingFactors" TEXT,
-    "computedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "expiresAt" TIMESTAMP(3) NOT NULL,
-
-    CONSTRAINT "MultiFactorScore_pkey" PRIMARY KEY ("id")
-);
-
 -- CreateTable
 CREATE TABLE "BacktestRun" (
     "id" TEXT NOT NULL,
@@ -304,93 +279,145 @@ CREATE TABLE "AgentReflection" (
 );
 
 -- CreateIndex
-CREATE INDEX "MultiFactorScore_ticker_idx" ON "MultiFactorScore"("ticker");
-CREATE INDEX "MultiFactorScore_finalLabel_idx" ON "MultiFactorScore"("finalLabel");
-CREATE INDEX "MultiFactorScore_computedAt_idx" ON "MultiFactorScore"("computedAt");
+CREATE INDEX "BacktestRun_strategy_idx" ON "BacktestRun"("strategy");
 
 -- CreateIndex
-CREATE INDEX "BacktestRun_strategy_idx" ON "BacktestRun"("strategy");
 CREATE INDEX "BacktestRun_ticker_idx" ON "BacktestRun"("ticker");
+
+-- CreateIndex
 CREATE INDEX "BacktestRun_runAt_idx" ON "BacktestRun"("runAt");
 
 -- CreateIndex
 CREATE INDEX "EconomicIndicator_series_idx" ON "EconomicIndicator"("series");
+
+-- CreateIndex
 CREATE INDEX "EconomicIndicator_date_idx" ON "EconomicIndicator"("date");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "EconomicIndicator_series_date_key" ON "EconomicIndicator"("series", "date");
 
 -- CreateIndex
 CREATE INDEX "EarningsEvent_ticker_idx" ON "EarningsEvent"("ticker");
+
+-- CreateIndex
 CREATE INDEX "EarningsEvent_reportDate_idx" ON "EarningsEvent"("reportDate");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "EarningsEvent_ticker_reportDate_key" ON "EarningsEvent"("ticker", "reportDate");
 
 -- CreateIndex
 CREATE INDEX "DividendEvent_ticker_idx" ON "DividendEvent"("ticker");
+
+-- CreateIndex
 CREATE INDEX "DividendEvent_paymentDate_idx" ON "DividendEvent"("paymentDate");
+
+-- CreateIndex
 CREATE INDEX "DividendEvent_exDate_idx" ON "DividendEvent"("exDate");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "DividendEvent_ticker_paymentDate_amount_key" ON "DividendEvent"("ticker", "paymentDate", "amount");
 
 -- CreateIndex
 CREATE INDEX "IPOEvent_expectedDate_idx" ON "IPOEvent"("expectedDate");
+
+-- CreateIndex
 CREATE INDEX "IPOEvent_status_idx" ON "IPOEvent"("status");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "IPOEvent_companyName_expectedDate_key" ON "IPOEvent"("companyName", "expectedDate");
 
 -- CreateIndex
 CREATE INDEX "AlertRule_ticker_idx" ON "AlertRule"("ticker");
+
+-- CreateIndex
 CREATE INDEX "AlertRule_isActive_idx" ON "AlertRule"("isActive");
 
 -- CreateIndex
 CREATE INDEX "SignalLearning_category_idx" ON "SignalLearning"("category");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "SignalLearning_category_categoryValue_key" ON "SignalLearning"("category", "categoryValue");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "ArticleEmbedding_articleId_key" ON "ArticleEmbedding"("articleId");
+
+-- CreateIndex
 CREATE INDEX "ArticleEmbedding_articleId_idx" ON "ArticleEmbedding"("articleId");
 
 -- CreateIndex
 CREATE INDEX "SearchQuery_query_idx" ON "SearchQuery"("query");
+
+-- CreateIndex
 CREATE INDEX "SearchQuery_createdAt_idx" ON "SearchQuery"("createdAt");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "ArticleSummary_articleId_key" ON "ArticleSummary"("articleId");
+
+-- CreateIndex
 CREATE INDEX "ArticleSummary_articleId_idx" ON "ArticleSummary"("articleId");
+
+-- CreateIndex
 CREATE INDEX "ArticleSummary_generatedAt_idx" ON "ArticleSummary"("generatedAt");
 
 -- CreateIndex
 CREATE INDEX "OptionsSnapshot_ticker_idx" ON "OptionsSnapshot"("ticker");
+
+-- CreateIndex
 CREATE INDEX "OptionsSnapshot_expiry_idx" ON "OptionsSnapshot"("expiry");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "OptionsSnapshot_ticker_strike_expiry_type_key" ON "OptionsSnapshot"("ticker", "strike", "expiry", "type");
 
 -- CreateIndex
 CREATE INDEX "DarkPoolActivity_ticker_idx" ON "DarkPoolActivity"("ticker");
+
+-- CreateIndex
 CREATE INDEX "DarkPoolActivity_date_idx" ON "DarkPoolActivity"("date");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "DarkPoolActivity_ticker_date_key" ON "DarkPoolActivity"("ticker", "date");
 
 -- CreateIndex
 CREATE INDEX "CryptoPrice_coinId_idx" ON "CryptoPrice"("coinId");
+
+-- CreateIndex
 CREATE INDEX "CryptoPrice_fetchedAt_idx" ON "CryptoPrice"("fetchedAt");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "CryptoPrice_coinId_fetchedAt_key" ON "CryptoPrice"("coinId", "fetchedAt");
 
 -- CreateIndex
 CREATE INDEX "EntityLink_articleId_idx" ON "EntityLink"("articleId");
+
+-- CreateIndex
 CREATE INDEX "EntityLink_entityType_idx" ON "EntityLink"("entityType");
+
+-- CreateIndex
 CREATE INDEX "EntityLink_entityId_idx" ON "EntityLink"("entityId");
 
 -- CreateIndex
 CREATE INDEX "ArticleTopic_topicId_idx" ON "ArticleTopic"("topicId");
+
+-- CreateIndex
 CREATE INDEX "ArticleTopic_articleId_idx" ON "ArticleTopic"("articleId");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "ArticleTopic_topicId_articleId_key" ON "ArticleTopic"("topicId", "articleId");
 
 -- CreateIndex
 CREATE INDEX "ModelBenchmark_model_idx" ON "ModelBenchmark"("model");
+
+-- CreateIndex
 CREATE INDEX "ModelBenchmark_task_idx" ON "ModelBenchmark"("task");
+
+-- CreateIndex
 CREATE INDEX "ModelBenchmark_runAt_idx" ON "ModelBenchmark"("runAt");
 
 -- CreateIndex
 CREATE INDEX "AgentReflection_score_idx" ON "AgentReflection"("score");
-CREATE INDEX "AgentReflection_createdAt_idx" ON "AgentReflection"("createdAt");
 
--- AddForeignKey
-ALTER TABLE "MultiFactorScore" ADD CONSTRAINT "MultiFactorScore_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "Company"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+-- CreateIndex
+CREATE INDEX "AgentReflection_createdAt_idx" ON "AgentReflection"("createdAt");
 
 -- AddForeignKey
 ALTER TABLE "ArticleEmbedding" ADD CONSTRAINT "ArticleEmbedding_articleId_fkey" FOREIGN KEY ("articleId") REFERENCES "Article"("id") ON DELETE RESTRICT ON UPDATE CASCADE;

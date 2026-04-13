@@ -1,4 +1,15 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common'
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  InternalServerErrorException,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common'
 import { RulesService } from './rules.service'
 import type { CreateRuleDto, UpdateRuleDto, RuleType } from './rules.service'
 
@@ -91,7 +102,9 @@ export class RulesController {
     try {
       return await this.rulesService.updateRule(id, body)
     } catch (err) {
-      return { error: err instanceof Error ? err.message : 'Failed to update rule' }
+      throw new InternalServerErrorException(
+        err instanceof Error ? err.message : 'Failed to update rule',
+      )
     }
   }
 
@@ -104,7 +117,9 @@ export class RulesController {
       await this.rulesService.deleteRule(id)
       return { success: true, message: `Rule ${id} deleted` }
     } catch (err) {
-      return { error: err instanceof Error ? err.message : 'Failed to delete rule' }
+      throw new InternalServerErrorException(
+        err instanceof Error ? err.message : 'Failed to delete rule',
+      )
     }
   }
 
@@ -116,7 +131,9 @@ export class RulesController {
     try {
       return await this.rulesService.toggleRule(id)
     } catch (err) {
-      return { error: err instanceof Error ? err.message : 'Failed to toggle rule' }
+      throw new InternalServerErrorException(
+        err instanceof Error ? err.message : 'Failed to toggle rule',
+      )
     }
   }
 

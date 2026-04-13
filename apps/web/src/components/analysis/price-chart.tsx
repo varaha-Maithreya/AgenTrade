@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react'
 import type { PricePoint } from '@/lib/api'
+import type { IChartApi } from 'lightweight-charts'
 
 interface Props {
   history: PricePoint[]
@@ -14,7 +15,7 @@ export function PriceChart({ history, ticker }: Props) {
   useEffect(() => {
     if (!containerRef.current || !history?.length) return
 
-    let chart: any = null
+    let chart: IChartApi | null = null
 
     async function initChart() {
       const { createChart } = await import('lightweight-charts')

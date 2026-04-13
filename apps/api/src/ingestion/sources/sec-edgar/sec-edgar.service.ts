@@ -55,7 +55,7 @@ export class SecEdgarService {
   private readonly baseUrl = 'https://data.sec.gov'
   private readonly tickerUrl = 'https://www.sec.gov/files/company_tickers.json'
   private readonly filingSearchUrl = 'https://efts.sec.gov/LATEST/search-index'
-  private readonly userAgent = 'GeoThread geothread@example.com'
+  private readonly userAgent = 'AgenTrade agentrade@example.com'
   private readonly maxRetries = 3
   private readonly baseDelay = 100
 

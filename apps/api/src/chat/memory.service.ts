@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
+import { REDIS_KEYS, REDIS_PREFIX } from '../common/redis-keys'
 import Redis from 'ioredis'
 
 export interface ToolCall {
@@ -156,32 +157,27 @@ export class MemoryService {
     }
 
     try {
-      const pattern = `chat:${userId}:*:messages`
+      const indexKey = this.getIndexKey(userId)
+      const indexedData = await this.redis.hgetall(indexKey)
       const sessions: SessionInfo[] = []
-      let cursor = 0
 
-      do {
-        const result = await this.redis.scan(cursor, 'MATCH', pattern, 'COUNT', 100)
-        cursor = parseInt(result[0], 10)
-        const keys = result[1]
-
-        for (const key of keys) {
-          const parts = key.split(':')
-          const sessionId = parts[2]
-          const messageCount = await this.redis.llen(key)
-          const ttl = await this.redis.ttl(key)
-          const lastActivity = Date.now() - (this.ttl - ttl) * 1000
+      for (const [sessionId, rawMeta] of Object.entries(indexedData)) {
+        try {
+          const meta = JSON.parse(rawMeta)
           const summary = await this.redis.get(this.getSummaryKey(userId, sessionId))
-
+          
           sessions.push({
             sessionId,
-            messageCount,
-            lastActivity,
+            messageCount: meta.messageCount || 0,
+            lastActivity: meta.lastActivity || Date.now(),
             summary: summary || undefined,
           })
+        } catch (err) {
+          // Skip corrupted entries
         }
-      } while (cursor !== 0)
+      }
 
+      // Sort by last activity (newest first)
       sessions.sort((a, b) => b.lastActivity - a.lastActivity)
       return sessions
     } catch (err: any) {
@@ -338,9 +334,10 @@ export class MemoryService {
 
     try {
       const indexKey = this.getIndexKey(userId)
+      const lastActivity = Date.now()
       await this.redis.hset(indexKey, sessionId, JSON.stringify({
         messageCount,
-        lastActivity: Date.now(),
+        lastActivity,
       }))
       await this.redis.expire(indexKey, this.ttl)
     } catch (err: any) {
@@ -348,15 +345,41 @@ export class MemoryService {
     }
   }
 
+  /**
+   * Set the current activity/thinking step for a session.
+   */
+  async setActivity(userId: string, sessionId: string, activity: string): Promise<void> {
+    if (!this.redis) return
+    try {
+      const key = `${REDIS_PREFIX}chat:${userId}:${sessionId}:activity`
+      await this.redis.setex(key, 300, activity) // 5 minute TTL for activity
+    } catch (err: any) {
+      this.logger.error(`Failed to set activity for ${sessionId}: ${err.message}`)
+    }
+  }
+
+  /**
+   * Get the current activity for a session.
+   */
+  async getActivity(userId: string, sessionId: string): Promise<string | null> {
+    if (!this.redis) return null
+    try {
+      const key = `${REDIS_PREFIX}chat:${userId}:${sessionId}:activity`
+      return await this.redis.get(key)
+    } catch (err: any) {
+      return null
+    }
+  }
+
   private getSessionKey(userId: string, sessionId: string): string {
-    return `chat:${userId}:${sessionId}:messages`
+    return REDIS_KEYS.chatSession(userId, sessionId) + ':messages'
   }
 
   private getSummaryKey(userId: string, sessionId: string): string {
-    return `chat:${userId}:${sessionId}:summary`
+    return REDIS_KEYS.chatSummary(userId, sessionId)
   }
 
   private getIndexKey(userId: string): string {
-    return `chat:${userId}:sessions`
+    return REDIS_KEYS.chatIndex(userId)
   }
 }

@@ -1,4 +1,4 @@
-# FinBERT Fine-Tuning — GeoThread
+# FinBERT Fine-Tuning — AgenTrade
 
 Fine-tune **ProsusAI/finbert** on a combined Financial PhraseBank + FiQA sentiment dataset for improved finance-domain sentiment classification.
 

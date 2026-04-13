@@ -8,10 +8,10 @@ on:
 
 env:
   NODE_VERSION: '20'
-  POSTGRES_USER: geothread
-  POSTGRES_PASSWORD: geothread_test
-  POSTGRES_DB: geothread_test
-  DATABASE_URL: postgresql://geothread:geothread_test@localhost:5432/geothread_test
+  POSTGRES_USER: agentrade
+  POSTGRES_PASSWORD: agentrade_test
+  POSTGRES_DB: agentrade_test
+  DATABASE_URL: postgresql://agentrade:agentrade_test@localhost:5432/agentrade_test
   REDIS_URL: redis://localhost:6379
 
 jobs:

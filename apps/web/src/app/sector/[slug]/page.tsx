@@ -24,7 +24,16 @@ export default async function SectorPage({ params }: Props) {
     )
   }
 
-  const tickers = data.companies.map(c => c.ticker).join(',')
+  if (!data) {
+    return (
+      <div className="p-8 text-center">
+        <p className="text-text-secondary">Sector not found: "{slug}"</p>
+        <Link href="/" className="text-xs text-accent mt-2 inline-block">← Back to Dashboard</Link>
+      </div>
+    )
+  }
+
+  const tickers = data.companies.map((c: any) => c.ticker).join(',')
   let recentNews: Article[] = []
   try {
     const newsRes = await fetch(
@@ -35,7 +44,9 @@ export default async function SectorPage({ params }: Props) {
       const newsData = await newsRes.json()
       recentNews = Array.isArray(newsData) ? newsData : (newsData.articles ?? [])
     }
-  } catch {}
+  } catch (err) {
+    console.error('Failed to fetch recent news:', err)
+  }
 
   return (
     <div className="p-4 space-y-4">
@@ -61,7 +72,7 @@ export default async function SectorPage({ params }: Props) {
         </div>
 
         <div className="divide-y divide-border-subtle">
-          {data.companies.map(c => (
+          {data.companies.map((c: any) => (
             <Link
               key={c.ticker}
               href={`/analysis/${c.ticker}`}
@@ -70,10 +81,10 @@ export default async function SectorPage({ params }: Props) {
               <div className="col-span-2 font-bold text-accent">{c.ticker}</div>
               <div className="col-span-3 text-text-secondary truncate">{c.name}</div>
               <div className="col-span-1 text-right tabular-nums">
-                {c.quote ? formatPrice(c.quote.price) : '—'}
+                {c.price != null ? formatPrice(c.price) : '—'}
               </div>
-              <div className={`col-span-2 text-right tabular-nums ${changeColor(c.quote?.changePercent || 0)}`}>
-                {c.quote ? formatPercent(c.quote.changePercent) : '—'}
+              <div className={`col-span-2 text-right tabular-nums ${changeColor(c.changePct || 0)}`}>
+                {c.changePct != null ? formatPercent(c.changePct) : '—'}
               </div>
               <div className={`col-span-2 text-right font-bold tabular-nums ${scoreColor(c.score)}`}>
                 {c.score > 0 ? formatScore(c.score) : '—'}

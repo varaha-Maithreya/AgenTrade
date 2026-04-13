@@ -285,7 +285,7 @@
   "refresh": "10s",
   "schemaVersion": 38,
   "style": "dark",
-  "tags": ["geothread", "api"],
+  "tags": ["agentrade", "api"],
   "templating": {
     "list": []
   },
@@ -295,8 +295,8 @@
   },
   "timepicker": {},
   "timezone": "browser",
-  "title": "GeoThread API",
-  "uid": "geothread-api",
+  "title": "AgenTrade API",
+  "uid": "agentrade-api",
   "version": 1,
   "weekStart": ""
 }

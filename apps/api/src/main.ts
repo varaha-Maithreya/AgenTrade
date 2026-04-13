@@ -1,21 +1,27 @@
 import { NestFactory } from '@nestjs/core'
 import { AppModule } from './app.module'
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
+import { Logger } from '@nestjs/common'
 
 async function bootstrap() {
+  const logger = new Logger('Bootstrap')
   const app = await NestFactory.create(AppModule, {
     logger: ['log', 'error', 'warn'],
   })
 
+  // Allow CORS from configurable origins (comma-separated CORS_ORIGIN env var)
+  // Defaults include localhost for local dev and http://web:3000 for Docker networking
+  const rawOrigins = process.env.CORS_ORIGIN || 'http://localhost:3000,http://web:3000'
+  const allowedOrigins = rawOrigins.split(',').map(o => o.trim()).filter(Boolean)
   app.enableCors({
-    origin: ['http://localhost:3000'],
+    origin: allowedOrigins,
     methods: ['GET', 'POST', 'PATCH', 'DELETE'],
   })
 
   if (process.env.SWAGGER_ENABLED !== 'false') {
     const config = new DocumentBuilder()
-      .setTitle('GeoThread API')
-      .setDescription('GeoThread quantitative analysis and portfolio management API')
+      .setTitle('AgenTrade API')
+      .setDescription('AgenTrade quantitative analysis and portfolio management API')
       .setVersion('1.0')
       .addTag('health', 'Health check endpoints')
       .addTag('quant', 'Quantitative analysis endpoints')
@@ -28,7 +34,7 @@ async function bootstrap() {
 
   const port = process.env.API_PORT || 3001
   await app.listen(port)
-  console.log(`GeoThread API running on http://localhost:${port}`)
+  logger.log(`AgenTrade API running on http://localhost:${port}`)
 }
 
 bootstrap()

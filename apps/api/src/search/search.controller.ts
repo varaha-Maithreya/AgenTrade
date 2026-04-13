@@ -19,10 +19,10 @@ export class SearchController {
     return this.searchService.webSearch(query, limit ? parseInt(limit) : 10)
   }
 
-  /** GET /api/search/combined?q=oil+prices — search local + web */
+  /** GET /api/search/combined?q=oil+prices — search local + web + synthesis */
   @Get('combined')
-  async combinedSearch(@Query('q') query: string) {
+  async combinedSearch(@Query('q') query: string, @Query('ticker') ticker?: string) {
     if (!query) return { error: 'Query parameter q is required' }
-    return this.searchService.combinedSearch(query)
+    return this.searchService.query(query, ticker)
   }
 }

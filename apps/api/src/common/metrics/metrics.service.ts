@@ -83,7 +83,7 @@ export class MetricsService implements OnModuleInit {
   private registerDefaultMetrics() {
     prom.collectDefaultMetrics({
       register: this.registry,
-      prefix: 'geothread_',
+      prefix: 'agentrade_',
     })
   }
 

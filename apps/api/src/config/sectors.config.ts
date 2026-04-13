@@ -1,6 +1,6 @@
 // sectors.config.ts
 //
-// This file is the master list of every company GeoThread monitors.
+// This file is the master list of every company AgenTrade monitors.
 // It is the single source of truth — every other part of the system
 // imports from here to know which sectors and companies exist.
 //

@@ -16,7 +16,6 @@ import { InsiderService } from 'src/insider/insider.service'
   imports: [ConfigModule, EntryExitModule, BullModule.registerQueue({ name: 'analysis' })],
   controllers: [AnalysisController, AnalysisTriggerController],
   providers: [
-    PrismaService,
     PriceService,
     TechnicalService,
     FundamentalService,

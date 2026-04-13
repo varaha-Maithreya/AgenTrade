@@ -21,67 +21,62 @@ export function GlobalSearch() {
         e.preventDefault()
         setOpen(true)
       }
-      if (e.key === '/') {
-        // Only if not already focusing an input
-        if (document.activeElement?.tagName !== 'INPUT' && document.activeElement?.tagName !== 'TEXTAREA') {
-          e.preventDefault()
-          setOpen(true)
-        }
-      }
-      if (e.key === 'Escape') {
-        setOpen(false)
-      }
+      if (e.key === 'Escape') setOpen(false)
     }
+    const handleOpen = () => setOpen(true)
     window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
+    window.addEventListener('openGlobalSearch', handleOpen)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      window.removeEventListener('openGlobalSearch', handleOpen)
+    }
   }, [])
 
   useEffect(() => {
     if (open) {
       setTimeout(() => inputRef.current?.focus(), 10)
-    } else {
       setQuery('')
       setResults([])
     }
   }, [open])
 
   useEffect(() => {
-    if (!query.trim()) {
-      setResults([])
-      return
-    }
-
     const timer = setTimeout(async () => {
+      if (query.length < 2) {
+        setResults([])
+        return
+      }
       setLoading(true)
       try {
         const data = await searchArticles(query)
-        setResults(Array.isArray(data) ? data : [])
-        setSelectedIndex(0)
+        setResults(data.slice(0, 5))
       } catch (err) {
         console.error('Search failed', err)
       } finally {
         setLoading(false)
       }
     }, 300)
-
     return () => clearTimeout(timer)
   }, [query])
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    const totalItems = results.length + 2 // Ticker search + results + full search
     if (e.key === 'ArrowDown') {
       e.preventDefault()
-      setSelectedIndex(prev => (prev + 1) % (results.length + 1))
+      setSelectedIndex(prev => (prev + 1) % totalItems)
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
-      setSelectedIndex(prev => (prev - 1 + results.length + 1) % (results.length + 1))
+      setSelectedIndex(prev => (prev - 1 + totalItems) % totalItems)
     } else if (e.key === 'Enter') {
       e.preventDefault()
       if (selectedIndex === 0 && query.trim()) {
-        // If it looks like a ticker, go to analysis
-        if (/^[A-Z]{1,5}$/.test(query.toUpperCase().trim())) {
+        if (/^[A-Za-z]{1,5}$/.test(query.trim())) {
           router.push(`/analysis/${query.toUpperCase().trim()}`)
           setOpen(false)
         }
+      } else if (selectedIndex === results.length + 1) {
+        router.push(`/search?q=${encodeURIComponent(query)}`)
+        setOpen(false)
       } else if (results[selectedIndex - 1]) {
         window.open(results[selectedIndex - 1].url, '_blank')
         setOpen(false)
@@ -92,120 +87,95 @@ export function GlobalSearch() {
   if (!open) return null
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-start justify-center pt-[15vh] px-4 bg-black/40 backdrop-blur-[2px]" onClick={() => setOpen(false)}>
+    <div className="fixed inset-0 z-[10000] bg-black/60 backdrop-blur-sm flex items-start justify-center pt-[15vh] p-4" onClick={() => setOpen(false)}>
       <div 
-        className="w-full max-w-2xl bg-bg-secondary border border-border rounded-lg shadow-2xl overflow-hidden animate-fade-in-up"
+        className="w-full max-w-2xl bg-bg-secondary border border-border shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in duration-200"
         onClick={e => e.stopPropagation()}
       >
-        {/* Search Input */}
-        <div className="flex items-center px-4 h-12 border-b border-border">
-          <SearchIcon className="w-4 h-4 text-text-muted mr-3" />
+        <div className="flex items-center gap-3 px-4 py-3 border-b border-border bg-bg-tertiary">
+          <SearchIcon className="w-5 h-5 text-text-muted" />
           <input
             ref={inputRef}
             value={query}
             onChange={e => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Search news, tickers (e.g. NVDA), or macro events..."
-            className="flex-1 bg-transparent border-0 outline-none text-sm text-text-primary placeholder:text-text-muted h-full"
+            placeholder="Search tickers, news, or quantitative models..."
+            className="flex-1 bg-transparent border-none outline-none text-sm text-text-primary placeholder:text-text-disabled font-medium"
           />
           <div className="flex items-center gap-2">
-            {loading ? (
-              <Loader2 className="w-3.5 h-3.5 text-accent animate-spin" />
-            ) : (
-              <kbd className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-border bg-bg-tertiary text-[10px] text-text-muted font-mono">
-                ESC
-              </kbd>
-            )}
-            <button onClick={() => setOpen(false)} className="p-1 hover:bg-bg-elevated rounded text-text-muted hover:text-text-primary">
-              <X className="w-4 h-4" />
+            <kbd className="px-1.5 py-0.5 rounded border border-border bg-bg-base text-[10px] text-text-muted font-mono">ESC</kbd>
+            <button onClick={() => setOpen(false)} className="text-text-muted hover:text-text-primary transition-colors">
+              <X size={18} />
             </button>
           </div>
         </div>
 
-        {/* Results Area */}
-        <div className="max-h-[60vh] overflow-y-auto">
-          {!query.trim() ? (
-            <div className="p-8 text-center">
-              <Command className="w-8 h-8 text-text-muted opacity-20 mx-auto mb-3" />
-              <p className="text-xs text-text-muted">Type a ticker or keyword to search the intelligence database</p>
-              <div className="flex justify-center gap-4 mt-4">
-                <span className="text-[10px] text-text-muted">Try: <button onClick={() => setQuery('NVDA')} className="text-accent hover:underline">NVDA</button></span>
-                <span className="text-[10px] text-text-muted"><button onClick={() => setQuery('Fed rate cut')} className="text-accent hover:underline">Fed rate cut</button></span>
-                <span className="text-[10px] text-text-muted"><button onClick={() => setQuery('AI chips')} className="text-accent hover:underline">AI chips</button></span>
-              </div>
+        <div className="flex-1 overflow-y-auto max-h-[60vh] custom-scrollbar">
+          {loading ? (
+            <div className="flex flex-col items-center justify-center py-12 gap-3">
+              <Loader2 className="w-6 h-6 text-accent animate-spin" />
+              <p className="text-[10px] font-black text-text-muted uppercase tracking-[0.2em]">Searching Terminal DB...</p>
             </div>
           ) : (
-            <div className="p-2 space-y-1">
-              {/* Ticker Quick Action */}
-              {/^[A-Za-z]{1,5}$/.test(query.trim()) && (
+            <div className="py-2">
+              {query.trim() && /^[A-Za-z]{1,5}$/.test(query.trim()) && (
                 <button
                   onClick={() => { router.push(`/analysis/${query.toUpperCase().trim()}`); setOpen(false) }}
                   className={cn(
-                    "w-full flex items-center justify-between px-3 py-2.5 rounded text-left transition-colors",
-                    selectedIndex === 0 ? "bg-accent/10 border border-accent/20" : "hover:bg-bg-elevated border border-transparent"
+                    "w-full flex items-center gap-3 px-4 py-3 text-left transition-colors border-l-2",
+                    selectedIndex === 0 ? "bg-bg-elevated border-accent text-text-primary" : "hover:bg-bg-hover border-transparent text-text-secondary"
                   )}
+                  onMouseEnter={() => setSelectedIndex(0)}
                 >
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded bg-accent/20 border border-accent/30 flex items-center justify-center text-xs font-bold text-accent">
-                      {query.toUpperCase().trim()}
-                    </div>
-                    <div>
-                      <p className="text-sm font-semibold text-text-primary">Analyze {query.toUpperCase().trim()}</p>
-                      <p className="text-[10px] text-text-muted uppercase tracking-wider font-medium">Quick Quote & Full Intelligence Report</p>
-                    </div>
+                  <div className="w-8 h-8 bg-accent/10 border border-accent/20 flex items-center justify-center font-black text-accent text-xs">
+                    {query.toUpperCase()}
                   </div>
-                  <kbd className="text-[10px] text-text-muted font-mono">ENTER</kbd>
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-tight">Open Ticker Analysis</p>
+                    <p className="text-[10px] text-text-muted">Real-time technical & fundamental data</p>
+                  </div>
                 </button>
               )}
 
-              {/* News Results */}
               {results.length > 0 && (
-                <div className="pt-2 px-2">
-                  <p className="text-[9px] font-bold text-text-muted uppercase tracking-widest mb-2 px-1">News Intelligence</p>
+                <div className="mt-2 px-2 border-t border-border/50 pt-2">
+                  <p className="text-[9px] font-black text-text-muted uppercase tracking-widest px-2 mb-1">Intelligence Matches</p>
                   {results.map((article, i) => (
                     <button
                       key={article.id}
                       onClick={() => { window.open(article.url, '_blank'); setOpen(false) }}
                       className={cn(
-                        "w-full flex flex-col gap-0.5 px-3 py-2 rounded text-left transition-colors",
-                        selectedIndex === (i + 1) ? "bg-bg-elevated border border-border" : "hover:bg-bg-hover border border-transparent"
+                        "w-full flex flex-col gap-0.5 px-3 py-2 rounded text-left transition-all",
+                        selectedIndex === (i + 1) ? "bg-bg-elevated shadow-lg" : "hover:bg-bg-hover"
                       )}
                       onMouseEnter={() => setSelectedIndex(i + 1)}
                     >
                       <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-semibold text-accent">{article.sourceName}</span>
-                        <span className="text-[10px] text-text-muted">{new Date(article.publishedAt).toLocaleDateString()}</span>
+                        <span className="text-[10px] font-bold text-accent uppercase tracking-tighter">{article.sourceName}</span>
+                        <span className="text-[9px] text-text-disabled font-mono">{new Date(article.publishedAt).toLocaleDateString()}</span>
                       </div>
-                      <p className="text-xs font-medium text-text-primary line-clamp-1">{article.title}</p>
-                      {article.summary && <p className="text-[10px] text-text-muted line-clamp-1">{article.summary}</p>}
+                      <p className="text-xs font-bold text-text-primary line-clamp-1">{article.title}</p>
                     </button>
                   ))}
-                </div>
-              )}
-
-              {query.trim() && !loading && results.length === 0 && !/^[A-Za-z]{1,5}$/.test(query.trim()) && (
-                <div className="p-8 text-center text-xs text-text-muted">
-                  No articles found for "{query}".
+                  
+                  <button
+                    onClick={() => { router.push(`/search?q=${encodeURIComponent(query)}`); setOpen(false) }}
+                    className={cn(
+                      "w-full flex items-center gap-3 px-3 py-3 mt-2 rounded border border-dashed transition-all",
+                      selectedIndex === (results.length + 1) ? "bg-accent/5 border-accent/40 shadow-inner" : "border-border hover:border-text-muted"
+                    )}
+                    onMouseEnter={() => setSelectedIndex(results.length + 1)}
+                  >
+                    <SearchIcon className="w-4 h-4 text-accent" />
+                    <div>
+                      <p className="text-xs font-black text-text-primary uppercase tracking-tight">Search Full Intelligence DB</p>
+                      <p className="text-[9px] text-text-muted font-mono">HYBRID EXECUTION: "{query}"</p>
+                    </div>
+                  </button>
                 </div>
               )}
             </div>
           )}
-        </div>
-
-        {/* Footer */}
-        <div className="flex items-center gap-4 px-4 py-2 bg-bg-tertiary border-t border-border text-[10px] text-text-muted font-medium">
-          <div className="flex items-center gap-1.5">
-            <kbd className="px-1 py-0.5 rounded border border-border bg-bg-base font-mono">↑↓</kbd>
-            <span>Navigate</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <kbd className="px-1 py-0.5 rounded border border-border bg-bg-base font-mono">ENTER</kbd>
-            <span>Select</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <kbd className="px-1 py-0.5 rounded border border-border bg-bg-base font-mono">ESC</kbd>
-            <span>Close</span>
-          </div>
         </div>
       </div>
     </div>

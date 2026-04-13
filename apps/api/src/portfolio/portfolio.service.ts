@@ -157,8 +157,12 @@ export class PortfolioService {
 
     try {
       await axios.get(`${nlpUrl}/history/${ticker}`, { params: { days: 2 }, timeout: 8000 })
-    } catch {
-      this.logger.warn(`yfinance lookup for ${ticker} failed — creating placeholder`)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unknown error'
+      this.logger.error(
+        `NLP service unavailable for ${ticker} — falling back to placeholder (name: ${name})`,
+        message,
+      )
     }
 
     // Use first available sector as fallback

@@ -19,7 +19,7 @@ class TestHealthEndpoint:
     def test_health_service_name(self, client):
         response = client.get("/health")
         data = response.json()
-        assert data["service"] == "geothread-nlp"
+        assert data["service"] == "agentrade-nlp"
 
     def test_health_models_loaded(self, client):
         response = client.get("/health")

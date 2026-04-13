@@ -32,7 +32,7 @@ describe('ThemeProvider', () => {
   })
 
   it('uses stored theme from localStorage', () => {
-    localStorage.setItem('geothread-theme', 'light')
+    localStorage.setItem('agentrade-theme', 'light')
     const { result } = renderWithProvider()
     act(() => {
       vi.advanceTimersByTime(0)
@@ -50,7 +50,7 @@ describe('ThemeProvider', () => {
   })
 
   it('toggles theme from light to dark', () => {
-    localStorage.setItem('geothread-theme', 'light')
+    localStorage.setItem('agentrade-theme', 'light')
     const { result } = renderWithProvider()
     act(() => {
       result.current.toggleTheme()
@@ -88,7 +88,7 @@ describe('ThemeProvider', () => {
     act(() => {
       result.current.setTheme('light')
     })
-    expect(localStorage.getItem('geothread-theme')).toBe('light')
+    expect(localStorage.getItem('agentrade-theme')).toBe('light')
   })
 
   it('throws when useTheme is used outside provider', () => {

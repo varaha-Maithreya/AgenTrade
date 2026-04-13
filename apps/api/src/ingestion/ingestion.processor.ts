@@ -1,4 +1,4 @@
-import { Processor, WorkerHost } from '@nestjs/bullmq'
+import { Processor, WorkerHost, OnWorkerEvent } from '@nestjs/bullmq'
 import { Logger } from '@nestjs/common'
 import { Job } from 'bullmq'
 import { ConfigService } from '@nestjs/config'
@@ -25,6 +25,11 @@ export class IngestionProcessor extends WorkerHost {
     super()
   }
 
+  @OnWorkerEvent('failed')
+  onFailed(job: Job, error: Error) {
+    this.logger.error(`Job ${job.id} failed: ${error.message}`, error.stack)
+  }
+
   async process(job: Job<AnalyzeJob>): Promise<void> {
     const { articleId, title, summary } = job.data
 
@@ -40,13 +45,32 @@ export class IngestionProcessor extends WorkerHost {
         )
         nlp = nlpResponse.data
       } catch (err: any) {
-        this.logger.warn(`NLP service unavailable for article ${articleId}: ${err.message}. Using neutral fallback.`)
+        this.logger.warn(`NLP service unavailable for article ${articleId}: ${err.message}. Using basic fallback.`)
+        
+        // Basic ticker detection fallback
+        const companies = await this.prisma.company.findMany({ select: { ticker: true, name: true } })
+        const detectedEntities = []
+        const fullText = `${title} ${summary}`.toUpperCase()
+        
+        for (const company of companies) {
+          if (fullText.includes(company.ticker) || fullText.includes(company.name.toUpperCase())) {
+            detectedEntities.push({
+              ticker: company.ticker,
+              name: company.name,
+              relevance_score: fullText.includes(company.ticker) ? 0.9 : 0.7,
+              sentiment_score: 0.0, // Neutral
+              in_title: title.toUpperCase().includes(company.ticker)
+            })
+          }
+        }
+
         nlp = {
           success: true,
+          is_basic_mode: true,
           sentiment_score: 0.0,
           sentiment_label: 'neutral',
           sentiment_confidence: 0.5,
-          entities: [],
+          entities: detectedEntities,
           event_type: 'unknown',
           event_confidence: 0.0,
           matched_keywords: [],
@@ -59,6 +83,14 @@ export class IngestionProcessor extends WorkerHost {
       }
 
       // Step 2: Update article with NLP results
+      // Derive eventSeverity from event_type and sentiment so the weighted
+      // global sentiment formula in overview.service.ts can work correctly.
+      const derivedSeverity = this.deriveEventSeverity(
+        nlp.event_type,
+        nlp.sentiment_score,
+        nlp.sentiment_confidence,
+      )
+
       const article = await this.prisma.article.update({
         where: { id: articleId },
         data: {
@@ -66,6 +98,7 @@ export class IngestionProcessor extends WorkerHost {
           sentimentLabel: nlp.sentiment_label,
           sentimentConf:  nlp.sentiment_confidence,
           eventType:      nlp.event_type,
+          eventSeverity:  derivedSeverity,
           noveltyScore:   0.8,
           isProcessed:    true,
         },
@@ -160,12 +193,17 @@ export class IngestionProcessor extends WorkerHost {
 
     // Compute the signal score using our deterministic formula
     const scoreResult = computeSignalScore({
-      sentimentScore: nlp.sentiment_score,
+      sentimentScore: entity.sentiment_score ?? nlp.sentiment_score,
       relevance:      entity.relevance_score,
       sourceTrust:    getSourceTrust(article.sourceName),
       novelty:        article.noveltyScore || 0.8,
       velocity:       article.velocityScore || 0.5,
     })
+
+    if (nlp.is_basic_mode) {
+      scoreResult.explanation = `[BASIC MODE] ${scoreResult.explanation}`
+    }
+
 
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000)
 
@@ -217,12 +255,17 @@ export class IngestionProcessor extends WorkerHost {
     watchlistCompany: any,
   ): Promise<void> {
     const scoreResult = computeSignalScore({
-      sentimentScore: nlp.sentiment_score,
+      sentimentScore: entity.sentiment_score ?? nlp.sentiment_score,
       relevance:      entity.relevance_score,
       sourceTrust:    getSourceTrust(article.sourceName),
       novelty:        article.noveltyScore || 0.8,
       velocity:       article.velocityScore || 0.5,
     })
+
+    if (nlp.is_basic_mode) {
+      scoreResult.explanation = `[BASIC MODE] ${scoreResult.explanation}`
+    }
+
 
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000)
 
@@ -244,5 +287,53 @@ export class IngestionProcessor extends WorkerHost {
     this.logger.log(
       `Watchlist signal: ${scoreResult.label} for ${entity.ticker} (score: ${scoreResult.score})`,
     )
+  }
+
+  /**
+   * Derive event severity from the NLP event_type and sentiment.
+   * This drives the weighted aggregation in overview.service.ts —
+   * critical/high events get significantly more weight when computing
+   * global market sentiment, so a single bad macro event (e.g. Iran talks,
+   * Fed rate shock) actually moves the needle instead of being drowned out.
+   */
+  private deriveEventSeverity(
+    eventType: string,
+    sentimentScore: number,
+    confidence: number,
+  ): string {
+    const type = (eventType || '').toLowerCase()
+
+    // Critical: geopolitical crisis, war, sanctions — always market-moving
+    const criticalTypes = [
+      'geopolitical', 'geopolitical_risk', 'war', 'military', 'sanctions',
+      'federal_reserve', 'central_bank', 'rate_decision', 'inflation_shock',
+      'market_crash', 'systemic_risk', 'contagion',
+    ]
+    if (criticalTypes.some(t => type.includes(t))) return 'critical'
+
+    // High: major macro events, regulation, significant earnings surprises
+    const highTypes = [
+      'macro', 'macro_economic', 'recession', 'bankruptcy', 'default',
+      'regulatory', 'sec_investigation', 'fraud', 'ceo_change',
+      'earnings_shock', 'guidance_cut', 'merger', 'acquisition', 'ipo',
+      'layoffs_major',
+    ]
+    if (highTypes.some(t => type.includes(t))) return 'high'
+
+    // High if strong negative with high confidence (e.g. missed earnings)
+    if (sentimentScore <= -0.5 && confidence >= 0.7) return 'high'
+
+    // Medium: standard earnings, analyst upgrades, routine news
+    const mediumTypes = [
+      'earnings', 'earnings_beat', 'earnings_miss', 'guidance',
+      'analyst_rating', 'product_launch', 'partnership', 'contract',
+      'layoffs', 'dividend',
+    ]
+    if (mediumTypes.some(t => type.includes(t))) return 'medium'
+
+    // Slight sentiment with some confidence
+    if (Math.abs(sentimentScore) >= 0.3 && confidence >= 0.6) return 'medium'
+
+    return 'low'
   }
 }

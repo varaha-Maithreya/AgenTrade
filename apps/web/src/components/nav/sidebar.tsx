@@ -1,8 +1,8 @@
-'use client'
+﻿'use client'
 
-import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { cn } from '@/lib/utils'
+import { dispatchOpenWindow } from '@/lib/contexts/WorkspaceContext'
 import {
   LayoutDashboard,
   Zap,
@@ -15,23 +15,33 @@ import {
   Activity,
   MessageSquare,
   Calculator,
+  Search,
 } from 'lucide-react'
 
-const NAV_ITEMS = [
-  { href: '/',           label: 'Dashboard',   icon: LayoutDashboard },
-  { href: '/signals',    label: 'Signals',      icon: Zap },
-  { href: '/news',       label: 'News Feed',    icon: Newspaper },
-  { href: '/screener',   label: 'Screener',     icon: TrendingUp },
-  { href: '/portfolio',  label: 'Portfolio',    icon: Briefcase },
-  { href: '/quant',      label: 'Quant',        icon: Calculator },
-  { href: '/watchlist',  label: 'Watchlist',    icon: Eye },
-  { href: '/macro',      label: 'Macro Intel',  icon: Globe },
-  { href: '/analysis',   label: 'Analysis',     icon: BarChart3 },
-  { href: '/chat',       label: 'AI Copilot',   icon: MessageSquare },
+interface LauncherItem {
+  type: string
+  title: string
+  label: string
+  icon: React.ComponentType<{ className?: string }>
+  isDashboard?: boolean
+}
+
+const LAUNCHER_ITEMS: LauncherItem[] = [
+  { type: 'dashboard', title: 'Dashboard',          label: 'Dashboard',          icon: LayoutDashboard, isDashboard: true },
+  { type: 'SIGNALS',   title: 'Signal Feed',         label: 'Signals',            icon: Zap },
+  { type: 'NEWS',      title: 'News Feed',           label: 'News Feed',          icon: Newspaper },
+  { type: 'SCREENER',  title: 'Screener',            label: 'Screener',           icon: TrendingUp },
+  { type: 'PORTFOLIO', title: 'Portfolio',           label: 'Portfolio',          icon: Briefcase },
+  { type: 'QUANT',     title: 'Quant Lab',           label: 'Quant',              icon: Calculator },
+  { type: 'WATCHLIST', title: 'Watchlist',           label: 'Watchlist',          icon: Eye },
+  { type: 'MACRO',     title: 'Macro Intelligence',  label: 'Macro Intel',        icon: Globe },
+  { type: 'ANALYSIS',  title: 'Analysis',            label: 'Analysis',           icon: BarChart3 },
+  { type: 'CHAT',      title: 'AI Copilot',          label: 'AI Copilot',         icon: MessageSquare },
 ]
 
 export function Sidebar() {
   const pathname = usePathname()
+  const isOnDashboard = pathname === '/'
 
   return (
     <aside className="w-12 flex-shrink-0 border-r border-border bg-bg-base flex flex-col h-screen sticky top-0">
@@ -42,17 +52,35 @@ export function Sidebar() {
         </div>
       </div>
 
-      {/* Navigation rail */}
+      {/* Search trigger */}
+      <div className="flex-shrink-0 border-b border-border">
+        <button
+          onClick={() => window.dispatchEvent(new CustomEvent('openGlobalSearch'))}
+          title="Search (Ctrl+K)"
+          className="w-10 h-9 flex items-center justify-center text-text-muted hover:text-accent hover:bg-bg-elevated transition-colors mx-auto my-1 rounded-sm"
+        >
+          <Search className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* App Launcher Rail */}
       <nav className="flex-1 flex flex-col items-center py-2 gap-0.5 overflow-y-auto">
-        {NAV_ITEMS.map(item => {
-          const isActive = pathname === item.href ||
-            (item.href !== '/' && pathname.startsWith(item.href))
+        {LAUNCHER_ITEMS.map(item => {
+          const isActive = item.isDashboard && isOnDashboard
 
           return (
-            <Link
-              key={item.href}
-              href={item.href}
+            <button
+              key={item.type}
               title={item.label}
+              onClick={() => {
+                if (item.isDashboard) {
+                  if (typeof window !== 'undefined') {
+                    window.location.href = '/'
+                  }
+                } else {
+                  dispatchOpenWindow(item.type, item.title)
+                }
+              }}
               className={cn(
                 'relative group w-10 h-9 flex items-center justify-center rounded-sm transition-colors',
                 isActive
@@ -69,7 +97,7 @@ export function Sidebar() {
               <span className="absolute left-full ml-2 px-2 py-1 bg-bg-base border border-border rounded-sm text-[11px] font-medium text-text-primary whitespace-nowrap pointer-events-none opacity-0 group-hover:opacity-100 z-50 transition-opacity">
                 {item.label}
               </span>
-            </Link>
+            </button>
           )
         })}
       </nav>

@@ -65,8 +65,8 @@ export function TickerDrawer({ ticker, onClose }: Props) {
         const raw = await newsRes.value.json()
         setNews(Array.isArray(raw) ? raw : raw.articles ?? [])
       }
-    } catch {
-      setError('Failed to load data')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load data')
     } finally {
       setLoading(false)
     }
@@ -236,8 +236,8 @@ function OverviewTab({ data }: { data: AnalysisData }) {
           <p className="panel-label mb-2">Fundamentals</p>
           <StatRow label="P/E Ratio"     value={fund.peRatio?.toFixed(1) ?? 'N/A'} />
           <StatRow label="Forward P/E"   value={fund.forwardPE?.toFixed(1) ?? 'N/A'} />
-          <StatRow label="EPS Growth"    value={fund.epsGrowth != null ? (fund.epsGrowth * 100).toFixed(1) + '%' : 'N/A'} color={fund.epsGrowth >= 0 ? 'text-[var(--bullish)]' : 'text-[var(--bearish)]'} />
-          <StatRow label="Rev Growth"    value={fund.revenueGrowth != null ? (fund.revenueGrowth * 100).toFixed(1) + '%' : 'N/A'} color={fund.revenueGrowth >= 0 ? 'text-[var(--bullish)]' : 'text-[var(--bearish)]'} />
+          <StatRow label="EPS Growth"    value={fund.epsGrowth != null ? (fund.epsGrowth * 100).toFixed(1) + '%' : 'N/A'} color={(fund.epsGrowth ?? 0) >= 0 ? 'text-[var(--bullish)]' : 'text-[var(--bearish)]'} />
+          <StatRow label="Rev Growth"    value={fund.revenueGrowth != null ? (fund.revenueGrowth * 100).toFixed(1) + '%' : 'N/A'} color={(fund.revenueGrowth ?? 0) >= 0 ? 'text-[var(--bullish)]' : 'text-[var(--bearish)]'} />
           <StatRow label="Profit Margin" value={fund.profitMargin != null ? (fund.profitMargin * 100).toFixed(1) + '%' : 'N/A'} />
           <StatRow label="ROE"           value={fund.roe != null ? (fund.roe * 100).toFixed(1) + '%' : 'N/A'} />
         </div>

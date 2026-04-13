@@ -10,8 +10,11 @@ RUN npm ci --legacy-peer-deps
 COPY . .
 
 # Build Next.js
+# NEXT_PUBLIC_* vars must be baked in at build time for client-side access
 ARG API_URL=http://api:3001
+ARG NEXT_PUBLIC_TRADER_KEY=your_secure_trader_key_here
 ENV API_URL=$API_URL
+ENV NEXT_PUBLIC_TRADER_KEY=$NEXT_PUBLIC_TRADER_KEY
 RUN npm run build
 
 # ── Production image ──────────────────────────────────────────

@@ -1,7 +1,7 @@
 import { Controller, Get, Post, Logger, Query, Param } from '@nestjs/common'
 import { OptionsFlowService } from './options-flow.service'
 
-@Controller('options-flow')
+@Controller('api/ingestion/options-flow')
 export class OptionsFlowController {
   private readonly logger = new Logger(OptionsFlowController.name)
 
@@ -9,10 +9,10 @@ export class OptionsFlowController {
 
   @Post('fetch')
   async fetchOptionsChain(@Query('ticker') ticker?: string) {
-    const symbol = ticker || 'NQ'
+    const symbol = ticker || 'SPY'
     this.logger.log(`Manual trigger: fetching options chain for ${symbol}`)
-    const result = await this.optionsFlowService.fetchAndSave(symbol)
-    return { message: `Fetched ${result.fetched} contracts, saved ${result.saved} records for ${symbol}`, ...result }
+    const saved = await this.optionsFlowService.fetchAndSave(symbol)
+    return { message: `Saved ${saved} high-volume option records for ${symbol}`, saved }
   }
 
   @Get('chain/:ticker')
@@ -21,18 +21,15 @@ export class OptionsFlowController {
     return { ticker: ticker.toUpperCase(), count: chain.length, chain }
   }
 
-  @Get('put-call-ratio')
-  async getPutCallRatio(@Query('ticker') ticker?: string) {
-    const ratios = await this.optionsFlowService.getPutCallRatio(ticker)
-    return { count: ratios.length, ratios }
+  @Get('put-call-ratio/:ticker')
+  async getPutCallRatio(@Param('ticker') ticker: string) {
+    const ratio = await this.optionsFlowService.getPutCallRatio(ticker)
+    return ratio
   }
 
   @Get('max-pain/:ticker')
   async getMaxPain(@Param('ticker') ticker: string) {
     const maxPain = await this.optionsFlowService.calculateMaxPain(ticker)
-    if (!maxPain) {
-      return { ticker: ticker.toUpperCase(), message: 'No options data available' }
-    }
     return maxPain
   }
 

@@ -19,7 +19,7 @@ function getSystemTheme(): Theme {
 
 function getStoredTheme(): Theme | null {
   if (typeof window === 'undefined') return null
-  const stored = localStorage.getItem('geothread-theme')
+  const stored = localStorage.getItem('agentrade-theme')
   if (stored === 'light' || stored === 'dark') return stored
   return null
 }
@@ -40,7 +40,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     document.documentElement.classList.remove('light', 'dark')
     document.documentElement.classList.add(theme)
     document.documentElement.style.colorScheme = theme
-    localStorage.setItem('geothread-theme', theme)
+    localStorage.setItem('agentrade-theme', theme)
   }, [theme, initialized])
 
   const setTheme = useCallback((t: Theme) => setThemeState(t), [])

@@ -53,7 +53,9 @@ function AddStockModal({ onClose, onAdded }: { onClose: () => void; onAdded: () 
     try {
       const r = await fetch('/api/watchlist/entry-exit/' + t.toUpperCase())
       if (r.ok) setEe(await r.json())
-    } catch {}
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load entry/exit data')
+    }
     setEeLoading(false)
   }, [])
 
@@ -243,13 +245,16 @@ function WatchlistRow({ company, onRemove }: { company: WatchlistCompany; onRemo
   const [ee, setEe]         = useState<EntryExit | null>(null)
   const [expanded, setExp]  = useState(false)
   const [eeLoaded, setLoaded] = useState(false)
+  const [error, setError]   = useState('')
 
   const loadEE = async () => {
     if (eeLoaded) { setExp(x => !x); return }
     try {
       const r = await fetch('/api/watchlist/entry-exit/' + company.ticker)
       if (r.ok) { setEe(await r.json()); setLoaded(true) }
-    } catch {}
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load entry/exit data')
+    }
     setExp(true)
   }
 
@@ -293,7 +298,8 @@ function WatchlistRow({ company, onRemove }: { company: WatchlistCompany; onRemo
       {/* Expanded EE panel */}
       {expanded && (
         <div className="px-4 pb-3 border-b border-[var(--border)]">
-          {!eeLoaded && <p className="text-[11px] text-[var(--text-muted)] py-2">Loading entry/exit data...</p>}
+          {error && <p className="text-[11px] text-[var(--bearish)] py-2">{error}</p>}
+          {!error && !eeLoaded && <p className="text-[11px] text-[var(--text-muted)] py-2">Loading entry/exit data...</p>}
           {ee && (
             <div className="space-y-2 pt-1">
               <div className="flex items-center gap-3 flex-wrap">
@@ -353,12 +359,15 @@ export default function WatchlistPage() {
   const [themes, setThemes]     = useState<WatchlistTheme[]>([])
   const [loading, setLoading]   = useState(true)
   const [showAdd, setShowAdd]   = useState(false)
+  const [error, setError]       = useState('')
 
   const loadThemes = useCallback(async () => {
     try {
       const r = await fetch('/api/watchlist')
       if (r.ok) setThemes(await r.json())
-    } catch {}
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load themes')
+    }
     setLoading(false)
   }, [])
 
@@ -369,7 +378,9 @@ export default function WatchlistPage() {
     try {
       await fetch('/api/watchlist/companies/' + ticker, { method: 'DELETE' })
       loadThemes()
-    } catch {}
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to remove stock')
+    }
   }
 
   const handleAdded = () => {
@@ -394,6 +405,9 @@ export default function WatchlistPage() {
           <Plus className="w-3.5 h-3.5" /> Add Stock
         </button>
       </div>
+
+      {/* Error */}
+      {error && <p className="text-[11px] text-[var(--bearish)]">{error}</p>}
 
       {/* Loading */}
       {loading && (

@@ -1,38 +1,146 @@
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common'
 import { PrismaService } from '../prisma/prisma.service'
+import { EmbeddingService } from './embedding.service'
+import { GeminiService } from '../llm/gemini.service'
 import axios from 'axios'
 
-/**
- * Vector Search — semantic search over GeoThread's article database.
- *
- * Uses the Python NLP service's FinBERT embeddings to find semantically
- * similar articles, not just keyword matches. Also includes a web search
- * tool that searches DuckDuckGo for real-time financial information.
- */
-@Injectable()
-export class SearchService {
-  private readonly logger = new Logger(SearchService.name)
+export interface SearchResult {
+  id: string
+  title: string
+  summary: string
+  url: string
+  sourceName: string
+  sentiment: number | null
+  eventType: string | null
+  relevanceScore: number
+  publishedAt: string
+  tickers: string[]
+}
 
-  constructor(private prisma: PrismaService) {}
+export interface CombinedSearchResult {
+  query: string
+  localArticles: SearchResult[]
+  webResults: any[]
+  answer?: string
+}
+
+@Injectable()
+export class SearchService implements OnModuleInit {
+  private readonly logger = new Logger(SearchService.name)
+  private isAvailable = true
+
+  constructor(
+    private prisma: PrismaService,
+    private embeddingService: EmbeddingService,
+    private gemini: GeminiService,
+  ) {}
+
+  async onModuleInit() {
+    this.isAvailable = await this.embeddingService.checkAvailability()
+  }
 
   /**
-   * Semantic search across articles using keyword + TF-IDF scoring.
-   * Returns articles ranked by relevance to the query.
+   * Hybrid Search — BM25 + Semantic re-ranking.
    */
-  async searchArticles(query: string, limit = 20): Promise<SearchResult[]> {
-    const keywords = this.extractKeywords(query)
-    if (!keywords.length) return []
+  async searchArticles(query: string, limit = 20, ticker?: string): Promise<SearchResult[]> {
+    try {
+      const [keywordResults, semanticResults] = await Promise.all([
+        this.keywordSearch(query, limit * 2, ticker),
+        this.semanticSearch(query, limit * 2, ticker)
+      ])
 
-    // Multi-field search with scoring
+      const mergedMap = new Map<string, SearchResult & { hybridScore: number }>()
+
+      // RRF (Reciprocal Rank Fusion)
+      keywordResults.forEach((res, i) => {
+        const score = 1 / (i + 60)
+        mergedMap.set(res.id, { ...res, hybridScore: score })
+      })
+
+      semanticResults.forEach((res, i) => {
+        const score = 1 / (i + 60)
+        const existing = mergedMap.get(res.id)
+        if (existing) {
+          existing.hybridScore += score
+        } else {
+          mergedMap.set(res.id, { ...res, hybridScore: score })
+        }
+      })
+
+      return Array.from(mergedMap.values())
+        .sort((a, b) => b.hybridScore - a.hybridScore)
+        .slice(0, limit)
+    } catch (err: any) {
+      this.logger.error(`Search failed: ${err.message}`)
+      return this.keywordSearch(query, limit, ticker)
+    }
+  }
+
+  private async semanticSearch(query: string, limit: number, ticker?: string): Promise<SearchResult[]> {
+    if (!this.isAvailable) return []
+    const vector = await this.embeddingService.generateEmbedding(query)
+    if (!vector.length) return []
+
+    const vectorStr = `[${vector.join(',')}]`
+    
+    let rawResults: any[]
+    if (ticker) {
+      rawResults = await this.prisma.$queryRawUnsafe(`
+        SELECT 
+          a.id, a.title, a.summary, a.url, a."sourceName", 
+          a."sentimentScore", a."eventType", a."publishedAt",
+          1 - (e.embedding <=> $1::vector) as similarity
+        FROM "ArticleEmbedding" e
+        JOIN "Article" a ON a.id = e."articleId"
+        JOIN "_ArticleToCompany" ac ON ac."A" = a.id
+        JOIN "Company" c ON c.id = ac."B"
+        WHERE c.ticker = $2
+        ORDER BY similarity DESC
+        LIMIT $3
+      `, vectorStr, ticker.toUpperCase(), limit)
+    } else {
+      rawResults = await this.prisma.$queryRawUnsafe(`
+        SELECT 
+          a.id, a.title, a.summary, a.url, a."sourceName", 
+          a."sentimentScore", a."eventType", a."publishedAt",
+          1 - (e.embedding <=> $1::vector) as similarity
+        FROM "ArticleEmbedding" e
+        JOIN "Article" a ON a.id = e."articleId"
+        ORDER BY similarity DESC
+        LIMIT $2
+      `, vectorStr, limit)
+    }
+
+    return rawResults.map(r => ({
+      id: r.id,
+      title: r.title,
+      summary: r.summary || '',
+      url: r.url,
+      sourceName: r.sourceName,
+      sentiment: Number(r.sentimentScore),
+      eventType: r.eventType,
+      relevanceScore: Number(r.similarity),
+      publishedAt: r.publishedAt.toISOString(),
+      tickers: [],
+    }))
+  }
+
+  private async keywordSearch(query: string, limit: number, ticker?: string): Promise<SearchResult[]> {
+    const keywords = this.extractKeywords(query)
+    const where: any = {
+      OR: keywords.flatMap(kw => [
+        { title: { contains: kw, mode: 'insensitive' as const } },
+        { summary: { contains: kw, mode: 'insensitive' as const } },
+      ]),
+    }
+    if (ticker) {
+      where.companies = { some: { ticker: ticker.toUpperCase() } }
+    }
+
     const articles = await this.prisma.article.findMany({
-      where: {
-        OR: keywords.flatMap(kw => [
-          { title: { contains: kw, mode: 'insensitive' as const } },
-          { summary: { contains: kw, mode: 'insensitive' as const } },
-        ]),
-      },
-      orderBy: { fetchedAt: 'desc' },
-      take: limit * 3, // Fetch more, then re-rank
+      where,
+      orderBy: { publishedAt: 'desc' },
+      take: limit,
       select: {
         id: true,
         title: true,
@@ -40,63 +148,71 @@ export class SearchService {
         url: true,
         sourceName: true,
         sentimentScore: true,
-        sentimentLabel: true,
         eventType: true,
-        eventSeverity: true,
-        velocityScore: true,
         publishedAt: true,
       },
     })
 
-    // Score and re-rank by keyword relevance
-    const scored = articles.map(article => {
-      let score = 0
-      const text = `${article.title} ${article.summary}`.toLowerCase()
-
-      for (const kw of keywords) {
-        const kwLower = kw.toLowerCase()
-        // Title matches worth 3x
-        if (article.title.toLowerCase().includes(kwLower)) score += 3
-        // Summary matches worth 1x
-        if (article.summary?.toLowerCase().includes(kwLower)) score += 1
-        // Exact phrase match bonus
-        if (text.includes(query.toLowerCase())) score += 5
-      }
-
-      // Recency boost (articles from last 6h get 2x)
-      const ageHours = (Date.now() - new Date(article.publishedAt).getTime()) / 3600000
-      if (ageHours < 6) score *= 2
-      else if (ageHours < 24) score *= 1.5
-
-      // Velocity boost (widely covered stories)
-      score += (Number(article.velocityScore) || 0) * 2
-
-      return { ...article, relevanceScore: score }
-    })
-
-    // Sort by relevance score and return top results
-    return scored
-      .sort((a, b) => b.relevanceScore - a.relevanceScore)
-      .slice(0, limit)
-      .map(a => ({
-        id: a.id,
-        title: a.title,
-        summary: a.summary || '',
-        url: a.url,
-        sourceName: a.sourceName,
-        sentimentScore: Number(a.sentimentScore),
-        eventType: a.eventType || '',
-        relevanceScore: a.relevanceScore,
-        publishedAt: a.publishedAt.toISOString(),
-        tickers: [],
-      }))
+    return articles.map(a => ({
+      id: a.id,
+      title: a.title,
+      summary: a.summary || '',
+      url: a.url,
+      sourceName: a.sourceName,
+      sentiment: Number(a.sentimentScore),
+      eventType: a.eventType,
+      relevanceScore: 0,
+      publishedAt: a.publishedAt.toISOString(),
+      tickers: [],
+    }))
   }
 
   /**
-   * Web search using DuckDuckGo — no API key needed.
-   * Focused on financial news sources.
+   * RAG Query — Context-aware synthesis.
    */
-  async webSearch(query: string, limit = 10): Promise<WebSearchResult[]> {
+  async query(query: string, ticker?: string): Promise<CombinedSearchResult> {
+    this.logger.log(`Executing RAG query: ${query}`)
+    
+    const [local, web] = await Promise.all([
+      this.searchArticles(query, 5, ticker),
+      this.webSearch(query + (ticker ? ` ${ticker} stock` : ' stock market'), 5)
+    ])
+
+    const context = [
+      ...local.map(a => `[INTERNAL] ${a.title}: ${a.summary}`),
+      ...web.map(w => `[WEB] ${w.title}: ${w.snippet}`)
+    ].join('\n\n')
+
+    const prompt = `You are a professional equity researcher. Answer the user query based ONLY on the provided context. 
+If the context is insufficient, state that clearly. Use institutional tone.
+
+QUERY: ${query}
+
+CONTEXT:
+${context}
+
+Provide a concise synthesis (2-3 paragraphs) with key takeaways and risks.`
+
+    let answer = ''
+    try {
+      answer = await this.gemini.generate(prompt)
+    } catch (err) {
+      this.logger.error(`RAG Synthesis failed: ${err.message}`)
+      answer = 'Failed to synthesize answer from intelligence data.'
+    }
+
+    return {
+      query,
+      localArticles: local,
+      webResults: web,
+      answer
+    }
+  }
+
+  /**
+   * Web Search — via DuckDuckGo.
+   */
+  async webSearch(query: string, limit = 10): Promise<any[]> {
     try {
       const response = await axios.get('https://html.duckduckgo.com/html/', {
         params: { q: query },
@@ -107,22 +223,22 @@ export class SearchService {
       })
 
       const html = response.data as string
-      const results: WebSearchResult[] = []
-
-      // Parse DuckDuckGo HTML results
-      // Each result has a link and snippet
+      const results: any[] = []
       const linkPattern = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi
       const snippetPattern = /<a[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gi
 
-      const links: { url: string; title: string }[] = []
+      const links: any[] = []
       const snippets: string[] = []
 
       let m
       while ((m = linkPattern.exec(html)) !== null) {
-        links.push({ url: decodeURIComponent(m[1].replace(/^\/\/duckduckgo.com\/l\/\?uddg=/, '').split('&')[0]), title: stripTags(m[2]) })
+        links.push({ 
+          url: decodeURIComponent(m[1].replace(/^\/\/duckduckgo.com\/l\/\?uddg=/, '').split('&')[0]), 
+          title: m[2].replace(/<[^>]+>/g, '').trim() 
+        })
       }
       while ((m = snippetPattern.exec(html)) !== null) {
-        snippets.push(stripTags(m[1]))
+        snippets.push(m[1].replace(/<[^>]+>/g, '').trim())
       }
 
       for (let i = 0; i < Math.min(links.length, limit); i++) {
@@ -133,76 +249,13 @@ export class SearchService {
           source: new URL(links[i].url).hostname.replace('www.', ''),
         })
       }
-
       return results
-    } catch (err: any) {
-      this.logger.warn(`Web search failed: ${err.message}`)
+    } catch (err) {
       return []
     }
   }
 
-  /**
-   * Combined search: local articles + web, merged and scored.
-   */
-  async combinedSearch(query: string): Promise<CombinedSearchResult> {
-    const [localResults, webResults] = await Promise.all([
-      this.searchArticles(query, 10),
-      this.webSearch(query + ' stock market finance', 10),
-    ])
-
-    return {
-      query,
-      localArticles: localResults,
-      webResults,
-      totalResults: localResults.length + webResults.length,
-      timestamp: new Date().toISOString(),
-    }
-  }
-
   private extractKeywords(query: string): string[] {
-    const stopwords = new Set(['the', 'a', 'an', 'is', 'are', 'was', 'were', 'be', 'been',
-      'being', 'have', 'has', 'had', 'do', 'does', 'did', 'will', 'would', 'could', 'should',
-      'may', 'might', 'can', 'shall', 'to', 'of', 'in', 'for', 'on', 'with', 'at', 'by',
-      'from', 'up', 'about', 'into', 'through', 'during', 'before', 'after', 'above', 'below',
-      'between', 'same', 'all', 'each', 'every', 'both', 'few', 'more', 'most', 'other',
-      'some', 'such', 'no', 'nor', 'not', 'only', 'own', 'so', 'than', 'too', 'very',
-      'and', 'but', 'or', 'if', 'what', 'which', 'who', 'when', 'where', 'why', 'how'])
-
-    return query
-      .split(/\s+/)
-      .map(w => w.replace(/[^a-zA-Z0-9$]/g, ''))
-      .filter(w => w.length > 1 && !stopwords.has(w.toLowerCase()))
+    return query.split(/\s+/).filter(q => q.length > 2).map(q => q.replace(/[^a-zA-Z0-9]/g, ''))
   }
-}
-
-function stripTags(html: string): string {
-  return html.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim()
-}
-
-export interface SearchResult {
-  id: string
-  title: string
-  summary: string
-  url: string
-  sourceName: string
-  sentimentScore: number
-  eventType: string
-  relevanceScore: number
-  publishedAt: string
-  tickers: string[]
-}
-
-export interface WebSearchResult {
-  title: string
-  url: string
-  snippet: string
-  source: string
-}
-
-export interface CombinedSearchResult {
-  query: string
-  localArticles: SearchResult[]
-  webResults: WebSearchResult[]
-  totalResults: number
-  timestamp: string
 }

@@ -7,6 +7,6 @@ import { PrismaService } from '../prisma/prisma.service'
 @Module({
   imports: [ConfigModule],
   controllers: [PortfolioController],
-  providers: [PortfolioService, PrismaService],
+  providers: [PortfolioService],
 })
 export class PortfolioModule {}

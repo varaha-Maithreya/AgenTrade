@@ -7,52 +7,48 @@ interface Props {
   entries: MultiFactorEntry[]
 }
 
+import { clsx } from 'clsx'
+
 export function TopMovers({ entries }: Props) {
   return (
-    <div className="bg-bg-card border border-border rounded-lg">
-      <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-        <div className="flex items-center gap-2">
-          <TrendingUp className="w-3.5 h-3.5 text-accent" />
-          <h2 className="text-sm font-medium text-text-secondary">Top Multi-Factor</h2>
-        </div>
-        <Link href="/screener" className="text-xs text-accent hover:text-accent-hover">
-          Full screener →
-        </Link>
-      </div>
-
-      {/* Table header */}
-      <div className="grid grid-cols-12 gap-2 px-4 py-2 text-[10px] font-medium text-text-muted border-b border-border-subtle">
+    <div className="flex flex-col h-full bg-bg-base overflow-hidden">
+      {/* Table header - High Density */}
+      <div className="grid grid-cols-12 gap-2 px-3 py-1.5 text-[9px] font-black text-text-muted bg-bg-secondary/40 border-b border-border-subtle uppercase tracking-widest">
         <div className="col-span-1">#</div>
-        <div className="col-span-3">TICKER</div>
-        <div className="col-span-4">NAME</div>
+        <div className="col-span-2">TICKER</div>
+        <div className="col-span-5">IDENTIFIER</div>
         <div className="col-span-2 text-right">SCORE</div>
         <div className="col-span-2 text-right">SIGNAL</div>
       </div>
 
       {/* Table rows */}
-      <div className="divide-y divide-border-subtle max-h-80 overflow-y-auto">
+      <div className="divide-y divide-border-subtle overflow-y-auto custom-scrollbar flex-1">
         {entries.map((entry, i) => (
           <Link
             key={entry.ticker}
             href={`/analysis/${entry.ticker}`}
-            className="grid grid-cols-12 gap-2 px-4 py-2 text-xs hover:bg-bg-hover transition-colors items-center"
+            className="grid grid-cols-12 gap-2 px-3 py-2 text-[10px] hover:bg-bg-elevated transition-colors items-center group border-l-2 border-transparent hover:border-accent"
           >
-            <div className="col-span-1 text-text-muted tabular-nums">{i + 1}</div>
-            <div className="col-span-3 font-bold text-accent">{entry.ticker}</div>
-            <div className="col-span-4 text-text-secondary truncate">{entry.companyName}</div>
-            <div className={`col-span-2 text-right font-bold tabular-nums ${scoreColor(entry.finalScore)}`}>
+            <div className="col-span-1 text-text-disabled font-mono">{i + 1}</div>
+            <div className="col-span-2 font-black text-accent tracking-tighter">{entry.ticker}</div>
+            <div className="col-span-5 text-text-secondary truncate uppercase font-bold text-[9px]">{entry.companyName}</div>
+            <div className={clsx("col-span-2 text-right font-black tabular-nums", scoreColor(entry.finalScore))}>
               {formatScore(entry.finalScore)}
             </div>
             <div className="col-span-2 text-right">
-              <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${scoreBgColor(entry.finalScore)}`}>
+              <span className={clsx(
+                "text-[8px] font-black px-1 py-0.5 uppercase tracking-tighter border",
+                scoreColor(entry.finalScore),
+                "border-current/30 bg-current/5"
+              )}>
                 {entry.label}
               </span>
             </div>
           </Link>
         ))}
         {entries.length === 0 && (
-          <div className="px-4 py-6 text-center text-xs text-text-muted">
-            Multi-factor scores compute daily at 8pm
+          <div className="p-8 text-center text-[9px] text-text-disabled uppercase tracking-widest italic">
+            Computing quantitative factor scores…
           </div>
         )}
       </div>

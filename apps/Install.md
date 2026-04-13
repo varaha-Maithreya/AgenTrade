@@ -1,5 +1,5 @@
-cat > ~/Documents/geothread/INSTALL.md << 'EOF'
-# GeoThread — Installation Guide
+cat > ~/Documents/agentrade/INSTALL.md << 'EOF'
+# AgenTrade — Installation Guide
 
 ## Prerequisites
 
@@ -25,8 +25,8 @@ Start Docker Desktop and wait for it to show "Running" before continuing.
 
 ### Step 1 — Clone the repo
 ```bash
-git clone https://github.com/YOUR_USERNAME/geothread.git
-cd geothread
+git clone https://github.com/YOUR_USERNAME/agentrade.git
+cd agentrade
 ```
 
 ### Step 2 — Set up environment variables
@@ -50,7 +50,7 @@ docker compose up -d
 # Verify both containers are running
 docker ps
 ```
-You should see `geothread_postgres` and `geothread_redis` with status "Up".
+You should see `agentrade_postgres` and `agentrade_redis` with status "Up".
 
 ### Step 4 — Set up Python NLP service
 ```bash
@@ -75,7 +75,7 @@ Wait for: `FinBERT loaded successfully`
 ### Step 5 — Set up NestJS backend
 Open a new terminal tab (Command + T):
 ```bash
-cd geothread/apps/api
+cd agentrade/apps/api
 
 # Install Node dependencies
 npm install --legacy-peer-deps
@@ -89,12 +89,12 @@ npm install --legacy-peer-deps
 # Start the backend (keep this terminal open)
 npm run start:dev
 ```
-Wait for: `GeoThread API running on http://localhost:3001`
+Wait for: `AgenTrade API running on http://localhost:3001`
 
 ### Step 6 — Set up Next.js frontend
 Open another new terminal tab:
 ```bash
-cd geothread/apps/web
+cd agentrade/apps/web
 
 # Install Node dependencies
 npm install --legacy-peer-deps
@@ -121,11 +121,11 @@ Go to http://localhost:3000
 
 ---
 
-## Running GeoThread after first install
+## Running AgenTrade after first install
 
 After the first install you only need:
 ```bash
-bash start-geothread.sh
+bash start-agentrade.sh
 ```
 
 This starts all four services automatically.
@@ -152,7 +152,7 @@ If it shows 3.9, delete venv and recreate: `python3.11 -m venv venv`
 
 **FMP returns empty history**
 FMP Starter plan does not include historical price data.
-GeoThread uses yfinance (free) for price history instead.
+AgenTrade uses yfinance (free) for price history instead.
 The FMP key is only used for live quotes.
 
 **429 errors from NewsAPI**

@@ -18,6 +18,21 @@ export class FundamentalService {
     this.key = this.config.get('FMP_KEY') || ''
   }
 
+  async ensureFundamentalsData(ticker: string) {
+    const existing = await this.prisma.fundamentalData.findUnique({ where: { ticker } })
+    const aWeekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
+    
+    if (!existing || existing.fetchedAt < aWeekAgo) {
+      const company = await this.prisma.company.findUnique({ 
+        where: { ticker },
+        include: { sector: true }
+      })
+      if (company) {
+        await this.fetchFundamentals(company.id, ticker, company.sector.slug)
+      }
+    }
+  }
+
   @Cron(CronExpression.EVERY_WEEK)
   async refreshFundamentals() {
     this.logger.log('Refreshing fundamentals via FMP...')

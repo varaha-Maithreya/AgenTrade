@@ -1,11 +1,11 @@
 #!/bin/bash
 # ─────────────────────────────────────────────────────────────
-# GeoThread — one-click startup script
-# Double-click this file in Finder, or run: bash start-geothread.sh
+# AgenTrade — one-click startup script
+# Double-click this file in Finder, or run: bash start-agentrade.sh
 # ─────────────────────────────────────────────────────────────
 
 # Where your project lives
-PROJECT="$HOME/Documents/geothread"
+PROJECT="$HOME/Documents/agentrade"
 
 # Colors for output
 GREEN='\033[0;32m'
@@ -16,7 +16,7 @@ NC='\033[0m' # No color
 
 echo ""
 echo -e "${BLUE}╔════════════════════════════════════╗${NC}"
-echo -e "${BLUE}║        GeoThread Startup           ║${NC}"
+echo -e "${BLUE}║        AgenTrade Startup           ║${NC}"
 echo -e "${BLUE}║   Market Intelligence Dashboard    ║${NC}"
 echo -e "${BLUE}╚════════════════════════════════════╝${NC}"
 echo ""
@@ -46,7 +46,7 @@ docker compose up -d > /dev/null 2>&1
 # Wait for PostgreSQL to be ready
 echo -n "  Waiting for PostgreSQL"
 for i in {1..20}; do
-  if docker exec geothread_postgres pg_isready -U geothread > /dev/null 2>&1; then
+  if docker exec agentrade_postgres pg_isready -U agentrade > /dev/null 2>&1; then
     break
   fi
   echo -n "."
@@ -125,7 +125,7 @@ echo -e "  ${GREEN}Dashboard ready at http://localhost:3000${NC}"
 # ── Done ──────────────────────────────────────────────────────
 echo ""
 echo -e "${GREEN}╔════════════════════════════════════╗${NC}"
-echo -e "${GREEN}║     GeoThread is fully running!    ║${NC}"
+echo -e "${GREEN}║     AgenTrade is fully running!    ║${NC}"
 echo -e "${GREEN}╚════════════════════════════════════╝${NC}"
 echo ""
 echo -e "  ${BLUE}Dashboard  →  http://localhost:3000${NC}"

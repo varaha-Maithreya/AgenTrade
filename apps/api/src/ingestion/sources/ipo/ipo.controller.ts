@@ -1,7 +1,7 @@
 import { Controller, Get, Post, Logger, Query } from '@nestjs/common'
 import { IPOService } from './ipo.service'
 
-@Controller('ipo')
+@Controller('api/ingestion/ipo')
 export class IPOController {
   private readonly logger = new Logger(IPOController.name)
 
@@ -11,8 +11,8 @@ export class IPOController {
   async fetchIPOs(@Query('days') days?: string) {
     this.logger.log('Manual trigger: fetching IPO calendar')
     const daysAhead = days ? parseInt(days, 10) : 90
-    const result = await this.ipoService.fetchAndSaveUpcoming(daysAhead)
-    return { message: `Fetched ${result.fetched} events, saved ${result.saved} records`, ...result }
+    const saved = await this.ipoService.fetchAndSaveUpcoming(daysAhead)
+    return { message: `Saved ${saved} IPO records`, saved }
   }
 
   @Get('upcoming')

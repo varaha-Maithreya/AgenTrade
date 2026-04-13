@@ -1,9 +1,12 @@
 'use client'
 
 import useSWR from 'swr'
-import { swrFetcher, RiskDashboard, calculatePositionSize } from '@/lib/api'
+import { swrFetcher, RiskDashboard, calculatePositionSize, type PositionSizeResult, PortfolioHolding, getCorrelation, type CorrelationMatrix } from '@/lib/api'
 import { useState } from 'react'
-import { ShieldAlert, TrendingDown, Target, AlertTriangle, BarChart3, Layers } from 'lucide-react'
+import { ShieldAlert, TrendingDown, Target, AlertTriangle, BarChart3, Layers, Loader2 } from 'lucide-react'
+import { CorrelationMatrix as CorrelationMatrixComponent } from '@/components/risk/correlation-matrix'
+import { SectorPieChart } from '@/components/risk/sector-pie'
+import { ConcentrationBars } from '@/components/risk/concentration-bars'
 
 function RiskGauge({ score, level }: { score: number; level: string }) {
   const color = score >= 70 ? 'text-bullish' : score >= 40 ? 'text-warning' : 'text-bearish'
@@ -44,7 +47,7 @@ function MetricCard({ label, value, unit, desc }: { label: string; value: number
 
 function PositionSizer() {
   const [form, setForm] = useState({ ticker: '', entryPrice: '', stopLoss: '', portfolioValue: '' })
-  const [result, setResult] = useState<any>(null)
+  const [result, setResult] = useState<PositionSizeResult | null>(null)
   const [loading, setLoading] = useState(false)
 
   async function handleCalc(e: React.FormEvent) {
@@ -91,7 +94,7 @@ function PositionSizer() {
           <div><span className="text-text-muted">Size:</span> <span className="text-text-primary font-medium">${result.positionSize?.toLocaleString()}</span></div>
           <div><span className="text-text-muted">% Port:</span> <span className="text-text-primary font-medium">{(result.portfolioPercent * 100).toFixed(1)}%</span></div>
           <div><span className="text-text-muted">Risk $:</span> <span className="text-bearish font-medium">${result.riskAmount?.toFixed(0)}</span></div>
-          {result.kellyFraction > 0 && (
+          {result.kellyFraction && result.kellyFraction > 0 && (
             <div className="col-span-4"><span className="text-text-muted">Kelly Fraction:</span> <span className="text-accent font-medium">{(result.kellyFraction * 100).toFixed(1)}%</span></div>
           )}
           {result.warnings?.map((w: string, i: number) => (
@@ -105,10 +108,19 @@ function PositionSizer() {
 
 export default function RiskPage() {
   const { data: risk } = useSWR<RiskDashboard>('/api/risk', swrFetcher, { refreshInterval: 60000 })
+  const { data: portfolio } = useSWR<PortfolioHolding[]>('/api/portfolio', swrFetcher)
+  
+  const portfolioTickers = portfolio?.map(h => h.ticker) || []
+  const { data: correlationData } = useSWR<CorrelationMatrix>(
+    portfolioTickers.length >= 2 ? () => getCorrelation(portfolioTickers) : null,
+    { refreshInterval: 60000 }
+  )
 
   if (!risk) {
     return <div className="p-6 text-text-muted">Loading risk dashboard...</div>
   }
+
+  const holdings = portfolio?.map(h => ({ ticker: h.ticker, weight: h.weight })) || []
 
   return (
     <div className="p-6 space-y-6 overflow-y-auto">
@@ -144,28 +156,15 @@ export default function RiskPage() {
             <Layers className="w-4 h-4 text-accent" />
             Concentration Risk
           </h3>
-          <div className="space-y-2 text-sm">
-            <div className="flex justify-between">
-              <span className="text-text-muted">Top Holding</span>
-              <span className="text-text-primary">{risk.concentration.top1Holding.ticker} ({risk.concentration.top1Holding.weight.toFixed(1)}%)</span>
-            </div>
+          <ConcentrationBars holdings={holdings} />
+          <div className="mt-4 space-y-2 text-xs border-t border-border pt-4">
             <div className="flex justify-between">
               <span className="text-text-muted">Top 3 Weight</span>
               <span className="text-text-primary">{risk.concentration.top3Weight}%</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-text-muted">Top 5 Weight</span>
-              <span className="text-text-primary">{risk.concentration.top5Weight}%</span>
-            </div>
-            <div className="flex justify-between">
               <span className="text-text-muted">HHI Index</span>
               <span className="text-text-primary">{risk.concentration.hhi}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-text-muted">Level</span>
-              <span className={risk.concentration.level === 'HIGH' ? 'text-bearish' : risk.concentration.level === 'MODERATE' ? 'text-warning' : 'text-bullish'}>
-                {risk.concentration.level}
-              </span>
             </div>
           </div>
         </div>
@@ -176,27 +175,20 @@ export default function RiskPage() {
             <BarChart3 className="w-4 h-4 text-accent" />
             Sector Exposure
           </h3>
-          <div className="space-y-2">
-            {risk.sectorExposure.map(s => (
-              <div key={s.sector} className="flex items-center gap-2">
-                <div className="flex-1 text-xs text-text-muted truncate">{s.sector}</div>
-                <div className="w-24 bg-bg-primary rounded-full h-2">
-                  <div className="h-2 rounded-full bg-accent" style={{ width: `${Math.min(s.weight, 100)}%` }} />
-                </div>
-                <div className="text-xs text-text-primary w-10 text-right">{s.weight}%</div>
-              </div>
-            ))}
-            {risk.sectorExposure.length === 0 && <p className="text-xs text-text-muted">No sector data</p>}
-          </div>
+          <SectorPieChart data={risk.sectorExposure} />
         </div>
 
         {/* Correlation Risk */}
         <div className="bg-bg-secondary rounded-lg border border-border p-4">
           <h3 className="text-sm font-semibold text-text-primary mb-3 flex items-center gap-2">
             <TrendingDown className="w-4 h-4 text-accent" />
-            Diversification
+            Correlation Matrix
           </h3>
-          <div className="space-y-2 text-sm">
+          <CorrelationMatrixComponent 
+            tickers={correlationData?.tickers || portfolioTickers} 
+            matrix={correlationData?.matrix || []} 
+          />
+          <div className="mt-4 space-y-2 text-xs border-t border-border pt-4">
             <div className="flex justify-between">
               <span className="text-text-muted">Avg Correlation</span>
               <span className="text-text-primary">{risk.correlationRisk.avgPairwiseCorrelation}</span>
@@ -206,10 +198,6 @@ export default function RiskPage() {
               <span className={risk.correlationRisk.diversificationLevel === 'POOR' ? 'text-bearish' : risk.correlationRisk.diversificationLevel === 'MODERATE' ? 'text-warning' : 'text-bullish'}>
                 {risk.correlationRisk.diversificationLevel}
               </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-text-muted">Pairs Analyzed</span>
-              <span className="text-text-primary">{risk.correlationRisk.pairsAnalyzed}</span>
             </div>
           </div>
         </div>

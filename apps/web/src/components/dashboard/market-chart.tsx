@@ -88,26 +88,25 @@ export function MarketChart() {
 
   const minPrice = prices.length ? Math.min(...prices) : 0
   const maxPrice = prices.length ? Math.max(...prices) : 1
-  const pad = (maxPrice - minPrice) * 0.15
+  const pad = (maxPrice - minPrice) * 0.1
   const yDomain: [number, number] = [
     Math.floor((minPrice - pad) * 100) / 100,
     Math.ceil((maxPrice + pad) * 100) / 100,
   ]
 
   return (
-    <div className="bg-bg-card border border-border rounded-lg p-4">
-      <div className="flex items-center justify-between mb-4">
+    <div className="flex flex-col h-full bg-bg-base">
+      <div className="flex items-center justify-between px-3 py-1.5 border-b border-border-subtle bg-bg-secondary/30">
         <div className="flex items-center gap-3">
-          <h2 className="text-sm font-medium text-text-secondary">Major Indices</h2>
-          <div className="flex gap-1">
+          <div className="flex gap-px bg-border-subtle p-px">
             {TABS.map(tab => (
               <button
                 key={tab}
                 onClick={() => setActiveTab(tab)}
-                className={`px-3 py-1 text-xs rounded font-medium transition-colors ${
+                className={`px-2 py-0.5 text-[9px] font-bold transition-colors ${
                   activeTab === tab
-                    ? 'bg-accent/20 text-accent border border-accent/40'
-                    : 'text-text-muted hover:text-text-primary hover:bg-bg-tertiary border border-transparent'
+                    ? 'bg-accent text-white'
+                    : 'bg-bg-primary text-text-muted hover:text-text-secondary'
                 }`}
               >
                 {tab}
@@ -115,68 +114,70 @@ export function MarketChart() {
             ))}
           </div>
         </div>
-        <div className="flex items-center gap-2 text-xs tabular-nums">
+        <div className="flex items-center gap-2 text-[10px] tabular-nums font-mono">
           {loading ? (
-            <span className="text-text-muted animate-pulse">Loading…</span>
+            <span className="text-text-muted animate-pulse">SYNCING…</span>
           ) : error ? (
-            <span className="text-red-400 text-xs">{error}</span>
+            <span className="text-bearish">{error}</span>
           ) : (
             <>
-              <span className="text-text-primary font-semibold text-sm">${currentPrice.toFixed(2)}</span>
-              <span className={isUp ? 'text-green-400' : 'text-red-400'}>
+              <span className="text-text-primary font-bold">${currentPrice.toFixed(2)}</span>
+              <span className={isUp ? 'text-bullish' : 'text-bearish'}>
                 {isUp ? '+' : ''}{change.toFixed(2)} ({isUp ? '+' : ''}{changePct.toFixed(2)}%)
               </span>
-              <span className="text-text-muted">1mo</span>
             </>
           )}
         </div>
       </div>
 
-      {loading ? (
-        <div className="h-[180px] flex items-center justify-center text-text-muted text-sm animate-pulse">
-          Fetching market data…
-        </div>
-      ) : error || !data.length ? (
-        <div className="h-[180px] flex items-center justify-center text-text-muted text-sm">
-          {error ?? 'No data available'}
-        </div>
-      ) : (
-        <ResponsiveContainer width="100%" height={180}>
-          <AreaChart data={data} margin={{ top: 4, right: 4, bottom: 0, left: 0 }}>
-            <defs>
-              <linearGradient id="priceGradient" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.25} />
-                <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
-              </linearGradient>
-            </defs>
-            <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" vertical={false} />
-            <XAxis
-              dataKey="date"
-              tick={{ fill: '#6b7280', fontSize: 10 }}
-              tickLine={false}
-              axisLine={false}
-              interval={6}
-            />
-            <YAxis
-              domain={yDomain}
-              tick={{ fill: '#6b7280', fontSize: 10 }}
-              tickLine={false}
-              axisLine={false}
-              tickFormatter={(v: number) => `$${v.toFixed(0)}`}
-              width={48}
-            />
-            <Tooltip content={<PriceTooltip />} />
-            <Area
-              type="monotone"
-              dataKey="price"
-              stroke="#3b82f6"
-              strokeWidth={2}
-              fill="url(#priceGradient)"
-              isAnimationActive={false}
-            />
-          </AreaChart>
-        </ResponsiveContainer>
-      )}
+      <div className="flex-1 min-h-0 pt-2">
+        {loading ? (
+          <div className="h-full flex items-center justify-center text-text-muted text-[10px] uppercase tracking-widest animate-pulse">
+            Loading market stream…
+          </div>
+        ) : error || !data.length ? (
+          <div className="h-full flex items-center justify-center text-text-muted text-[10px] uppercase">
+            {error ?? 'Data unavailable'}
+          </div>
+        ) : (
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart data={data} margin={{ top: 10, right: 10, bottom: 0, left: -20 }}>
+              <defs>
+                <linearGradient id="priceGradient" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor={isUp ? '#00e699' : '#ff4d4d'} stopOpacity={0.15} />
+                  <stop offset="95%" stopColor={isUp ? '#00e699' : '#ff4d4d'} stopOpacity={0} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="2 2" stroke="rgba(255,255,255,0.03)" vertical={false} />
+              <XAxis
+                dataKey="date"
+                tick={{ fill: '#5a5a75', fontSize: 8, fontFamily: 'JetBrains Mono' }}
+                tickLine={false}
+                axisLine={false}
+                interval="preserveStartEnd"
+                minTickGap={30}
+              />
+              <YAxis
+                domain={yDomain}
+                tick={{ fill: '#5a5a75', fontSize: 8, fontFamily: 'JetBrains Mono' }}
+                tickLine={false}
+                axisLine={false}
+                tickFormatter={(v: number) => v.toFixed(0)}
+                width={40}
+              />
+              <Tooltip content={<PriceTooltip />} cursor={{ stroke: 'var(--color-border)', strokeWidth: 1 }} />
+              <Area
+                type="monotone"
+                dataKey="price"
+                stroke={isUp ? '#00e699' : '#ff4d4d'}
+                strokeWidth={1.5}
+                fill="url(#priceGradient)"
+                isAnimationActive={false}
+              />
+            </AreaChart>
+          </ResponsiveContainer>
+        )}
+      </div>
     </div>
   )
 }

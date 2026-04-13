@@ -1,4 +1,4 @@
-import { Controller, Post } from '@nestjs/common'
+import { Controller, Post, Logger } from '@nestjs/common'
 import { InjectQueue } from '@nestjs/bullmq'
 import { Queue } from 'bullmq'
 import { PrismaService } from '../prisma/prisma.service'
@@ -9,6 +9,8 @@ import { MultiFactorService } from '../multifactor/multifactor.service'
 
 @Controller('api/trigger')
 export class AnalysisTriggerController {
+  private readonly logger = new Logger(AnalysisTriggerController.name)
+
   constructor(
     private prisma: PrismaService,
     @InjectQueue('analysis') private analysisQueue: Queue,
@@ -18,25 +20,14 @@ export class AnalysisTriggerController {
     private multiFactorService: MultiFactorService,
   ) {}
 
-  // Manually trigger a full price + analysis run
-  // POST http://localhost:3001/api/trigger/full-analysis
   @Post('full-analysis')
   async triggerFullAnalysis() {
-    console.log('Manual trigger: starting full analysis pipeline...')
-
-    // Step 1: Fetch live quotes for all companies
+    this.logger.log('Manual trigger: starting full analysis pipeline...')
+    
     await this.priceService.refreshLiveQuotes()
-
-    // Step 2: Fetch 30-day price history (first 24 companies)
     await this.priceService.refreshPriceHistory()
-
-    // Step 3: Run technical analysis
     await this.technicalService.runDailyAnalysis()
-
-    // Step 4: Fetch fundamentals
     await this.fundamentalService.refreshFundamentals()
-
-    // Step 5: Compute multi-factor scores
     await this.multiFactorService.computeAllScores()
 
     return {
@@ -46,14 +37,12 @@ export class AnalysisTriggerController {
     }
   }
 
-  // Trigger just quotes (fast — 30 seconds)
   @Post('quotes')
   async triggerQuotes() {
     await this.priceService.refreshLiveQuotes()
     return { success: true, message: 'Live quotes refreshed' }
   }
 
-  // Trigger just history + technical (takes 2-3 minutes)
   @Post('technical')
   async triggerTechnical() {
     await this.priceService.refreshPriceHistory()
@@ -61,8 +50,6 @@ export class AnalysisTriggerController {
     return { success: true, message: 'Price history and technical analysis complete' }
   }
 
-  // Requeue all unprocessed articles for NLP analysis
-  // POST http://localhost:3001/api/trigger/requeue-nlp
   @Post('requeue-nlp')
   async requeueUnprocessed() {
     const articles = await this.prisma.article.findMany({

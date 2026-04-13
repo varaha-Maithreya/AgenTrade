@@ -1,9 +1,9 @@
 'use client'
 
 import type { SectorHeat } from '@/lib/api'
-import Link from 'next/link'
 import { scoreColor, formatScore } from '@/lib/utils'
-import { LineChart, Line } from 'recharts'
+import { dispatchOpenWindow } from '@/lib/contexts/WorkspaceContext'
+import { LineChart, Line, ResponsiveContainer } from 'recharts'
 
 interface Props {
   sectors: SectorHeat[]
@@ -33,86 +33,84 @@ function generateSparkline(slug: string, avgScore: number, direction: string): {
 }
 
 export function SectorHeatmap({ sectors }: Props) {
-  if (!sectors.length) return null
+  if (!Array.isArray(sectors) || !sectors.length) return null
 
   const maxArticles = Math.max(...sectors.map(s => s.articleCount ?? s.signalCount ?? 0), 1)
 
   return (
-    <div className="bg-bg-card border border-border rounded-lg p-4">
-      <h2 className="text-sm font-medium text-text-secondary mb-3">Sector Recommendations</h2>
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+    <div className="flex flex-col h-full bg-bg-base overflow-hidden">
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-px bg-border-subtle flex-1 min-h-0 overflow-y-auto custom-scrollbar">
         {sectors.map(sector => {
           const score = sector.avgScore ?? sector.score ?? 50
-          const intensity = Math.max(0.3, (sector.articleCount ?? sector.signalCount ?? 0) / maxArticles)
-          const isPositive = score >= 50
-          const sparkData = generateSparkline(sector.slug, score, sector.direction)
-          const strokeColor = isPositive ? '#22c55e' : '#ef4444'
-          const topTicker = (sector as any).topTicker
-          const topScore = (sector as any).topScore
+          const isPositive = (sector.realtimeChange != null ? sector.realtimeChange : score - 50) >= 0
+          // When realtimeChange is known, bias the sparkline to match actual direction
+          const effectiveDirection = sector.realtimeChange != null
+            ? (sector.realtimeChange > 0.5 ? 'bullish' : sector.realtimeChange < -0.5 ? 'bearish' : 'neutral')
+            : sector.direction
+          const sparkData = generateSparkline(sector.slug, score, effectiveDirection)
+          const strokeColor = isPositive ? '#00e699' : '#ff4d4d'
+          const topTicker = sector.topTicker
 
           return (
-            <Link
+            <button
               key={sector.slug}
-              href={`/sector/${sector.slug}`}
-              className="group relative rounded-md p-3 border border-border-subtle hover:border-accent/30 transition-all flex flex-col justify-between min-h-[110px]"
-              style={{
-                background: isPositive
-                  ? `rgba(34, 197, 94, ${intensity * 0.12})`
-                  : `rgba(239, 68, 68, ${intensity * 0.12})`,
-              }}
+              onClick={() => dispatchOpenWindow('ANALYSIS', sector.sectorName ?? sector.name ?? '', { ticker: sector.topTicker || 'SPY' })}
+              className="group relative p-2 bg-bg-card hover:bg-bg-elevated transition-colors flex flex-col justify-between min-h-[90px] text-left w-full"
             >
-              <div>
+              <div 
+                className="absolute inset-0 pointer-events-none opacity-[0.08]" 
+                style={{ 
+                  background: isPositive ? '#00e699' : '#ff4d4d' 
+                }} 
+              />
+              
+              <div className="relative z-10">
                 <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs font-bold text-text-primary truncate leading-tight">
+                  <span className="text-[10px] font-bold text-text-primary truncate leading-tight uppercase tracking-tight">
                     {sector.sectorName ?? sector.name}
                   </span>
-                  <span className={`text-[11px] tabular-nums font-bold shrink-0 ml-1 ${scoreColor(score)}`}>
-                    {formatScore(score)}
-                  </span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {sector.realtimeChange !== null && sector.realtimeChange !== undefined && (
+                      <span className={`text-[9px] font-bold ${sector.realtimeChange >= 0 ? 'text-bullish' : 'text-bearish'}`}>
+                        {sector.realtimeChange >= 0 ? '+' : ''}{sector.realtimeChange.toFixed(2)}%
+                      </span>
+                    )}
+                    <span className={`text-[10px] tabular-nums font-bold shrink-0 ml-1 ${scoreColor(score)}`}>
+                      {formatScore(score)}
+                    </span>
+                  </div>
                 </div>
                 
-                {/* Recommendation badge */}
                 {topTicker && (
-                  <div className="mt-1 mb-2">
-                    <span className="text-[9px] text-text-muted uppercase tracking-tighter">Top Pick:</span>
-                    <div className="flex items-center gap-1.5 mt-0.5">
-                      <span className="text-[10px] font-bold text-accent px-1.5 py-0.5 bg-accent/10 border border-accent/20 rounded">
-                        {topTicker}
-                      </span>
-                      {topScore && (
-                        <span className={`text-[9px] font-medium ${scoreColor(topScore)}`}>
-                          {formatScore(topScore)}
-                        </span>
-                      )}
-                    </div>
+                  <div className="flex items-center gap-1.5 mt-0.5">
+                    <span className="text-[8px] font-bold text-accent px-1 py-0.5 bg-accent/10 border border-accent/20">
+                      {topTicker}
+                    </span>
                   </div>
                 )}
               </div>
 
-              <div>
-                <div className="my-1">
-                  <LineChart
-                    width={60}
-                    height={20}
-                    data={sparkData}
-                    margin={{ top: 2, right: 0, bottom: 2, left: 0 }}
-                  >
-                    <Line
-                      type="monotone"
-                      dataKey="v"
-                      stroke={strokeColor}
-                      strokeWidth={1.5}
-                      dot={false}
-                      isAnimationActive={false}
-                    />
-                  </LineChart>
+              <div className="relative z-10">
+                <div className="h-[20px] w-full mt-1">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={sparkData}>
+                      <Line
+                        type="monotone"
+                        dataKey="v"
+                        stroke={strokeColor}
+                        strokeWidth={1.5}
+                        dot={false}
+                        isAnimationActive={false}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
                 </div>
-                <div className="flex items-center justify-between text-[9px] text-text-muted mt-1">
-                  <span className="capitalize">{sector.direction}</span>
-                  <span>{sector.articleCount ?? sector.signalCount ?? 0} signals</span>
+                <div className="flex items-center justify-between text-[8px] text-text-muted mt-1 uppercase font-mono">
+                  <span>{sector.direction}</span>
+                  <span className="opacity-60">{sector.articleCount ?? sector.signalCount ?? 0} SIG</span>
                 </div>
               </div>
-            </Link>
+            </button>
           )
         })}
       </div>

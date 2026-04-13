@@ -37,7 +37,7 @@ pandas==3.0.1
 peewee==4.0.3
 platformdirs==4.9.4
 preshed==3.0.13
-protobuf==7.34.1
+protobuf
 pycparser==3.0
 pydantic==2.12.5
 pydantic_core==2.41.5
@@ -75,3 +75,5 @@ weasel==1.0.0
 websockets==16.0
 wrapt==2.1.2
 yfinance==1.2.0
+timesfm==1.2.0
+jax[cpu]

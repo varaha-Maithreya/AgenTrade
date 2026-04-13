@@ -9,9 +9,16 @@ import { warmCache } from '@/lib/cache'
 import { MarketStrip } from '@/components/nav/market-strip'
 import { ChatPanel } from '@/components/chat/ChatPanel'
 import { GlobalSearch } from '@/components/nav/GlobalSearch'
+import { WorkspaceProvider } from '@/lib/contexts/WorkspaceContext'
+import { PortfolioProvider } from '@/components/portfolio/PortfolioContext'
+import { TickerDrawerProvider } from '@/components/ticker/TickerDrawerContext'
+import { Geist } from "next/font/google";
+import { cn } from "@/lib/utils";
+
+const geist = Geist({subsets:['latin'],variable:'--font-sans'});
 
 export const metadata: Metadata = {
-  title: 'GeoThread — Market Intelligence',
+  title: 'AgenTrade — Market Intelligence',
   description: 'Institutional-grade AI-powered market intelligence platform',
 }
 
@@ -19,7 +26,7 @@ warmCache()
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="dark">
+    <html lang="en" className={cn("dark", "font-sans", geist.variable)}>
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link
@@ -29,34 +36,31 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body className="min-h-screen bg-bg-primary text-text-primary antialiased">
         <ThemeProvider>
-          <ToastProvider>
-            <ErrorBoundary>
-              <div className="flex h-screen overflow-hidden">
-                {/* Global search overlay (triggered by / or Cmd+K) */}
-                <GlobalSearch />
-
-                {/* Icon rail sidebar */}
-                <Sidebar />
-
-                {/* Main area: market strip + content */}
-                <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-                  {/* 32px persistent market index strip */}
-                  <MarketStrip />
-
-                  {/* Page content */}
-                  <div className="flex-1 flex overflow-hidden">
-                    <main className="flex-1 overflow-y-auto">
-                      {children}
-                    </main>
-                    {/* AI chat panel — embedded, not overlay */}
-                    <ChatPanel />
-                  </div>
-                </div>
-              </div>
-              <KeyboardShortcuts />
-            </ErrorBoundary>
-            <ToastContainer />
-          </ToastProvider>
+          <WorkspaceProvider>
+            <PortfolioProvider>
+              <TickerDrawerProvider>
+                <ToastProvider>
+                  <ErrorBoundary>
+                    <div className="flex h-screen overflow-hidden">
+                      <GlobalSearch />
+                      <Sidebar />
+                      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+                        <MarketStrip />
+                        <div className="flex-1 flex overflow-hidden">
+                          <main className="flex-1 overflow-hidden relative">
+                            {children}
+                          </main>
+                          <ChatPanel />
+                        </div>
+                      </div>
+                    </div>
+                    <KeyboardShortcuts />
+                  </ErrorBoundary>
+                  <ToastContainer />
+                </ToastProvider>
+              </TickerDrawerProvider>
+            </PortfolioProvider>
+          </WorkspaceProvider>
         </ThemeProvider>
       </body>
     </html>

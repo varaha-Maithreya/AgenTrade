@@ -8,6 +8,22 @@ export class MultiFactorService {
 
   constructor(private prisma: PrismaService) {}
 
+  async ensureMultiFactorScore(ticker: string) {
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+    
+    const existing = await this.prisma.multiFactorScore.findFirst({
+      where: { ticker, date: today }
+    })
+
+    if (!existing) {
+      const company = await this.prisma.company.findUnique({ where: { ticker } })
+      if (company) {
+        await this.computeScore(company.id, ticker)
+      }
+    }
+  }
+
   @Cron(CronExpression.EVERY_DAY_AT_8PM)
   async computeAllScores() {
     this.logger.log('Computing multi-factor scores...')

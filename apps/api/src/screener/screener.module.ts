@@ -5,7 +5,7 @@ import { PrismaService } from '../prisma/prisma.service'
 
 @Module({
   controllers: [ScreenerController],
-  providers:   [ScreenerService, PrismaService],
+  providers:   [ScreenerService],
   exports:     [ScreenerService],
 })
 export class ScreenerModule {}

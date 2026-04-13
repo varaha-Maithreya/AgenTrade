@@ -1,4 +1,4 @@
-# GeoThread — Implementation Plan & Kanban Board
+# AgenTrade — Implementation Plan & Kanban Board
 
 > **Goal**: Offline-first, institutional-grade market intelligence platform.  
 > **Stack**: NestJS 11 + Next.js 15 + Python FastAPI + Gemini 2.0 Flash + PostgreSQL + Redis + Docker  
@@ -47,7 +47,7 @@
 | D15 | News service + controller      | `news/`                   | backend        |
 | D16 | Overview API                   | `overview/`               | backend        |
 | D17 | Price service (Yahoo Finance)  | `prices/`                 | data-engineer  |
-| D18 | Causal chain analysis (Ollama) | `causal/`                 | backend        |
+| D18 | Causal chain analysis (Gemini) | `causal/`                 | backend        |
 | D19 | Python NLP service (FinBERT)   | `apps/nlp/`               | data-engineer  |
 | D20 | Quant risk analytics           | `quant/`                  | quant          |
 | D21 | SSE real-time streaming        | `stream/`                 | backend        |
@@ -136,7 +136,7 @@
 | D78 | Conversation memory (Redis)    | `chat/memory.service.ts`  | backend        |
 | D97 | Named entity linking           | `nlp/entity-linking.service.ts` | backend  |
 | D98 | Topic clustering (LDA-like)    | `nlp/topic-clustering.service.ts` | backend |
-| D99 | Ollama model benchmark suite   | `chat/benchmark.service.ts` | backend      |
+| D99 | Model benchmark suite   | `chat/benchmark.service.ts` | backend      |
 | D100| Agent planning + reflection    | `orchestrator/planner.service.ts` | backend |
 | D102| Fine-tune FinBERT on finance   | `nlp/finetune/`           | data-engineer  |
 
@@ -209,7 +209,7 @@ Search → Prisma + DuckDuckGo + RAG (semantic embeddings)
        → Hybrid search (70% semantic + 30% TF-IDF)
        → Similar articles, recency boosting
 
-Causal → Ollama LLM (macro event analysis)
+Causal → Gemini LLM (macro event analysis)
 Quant  → Prisma price data (statistical analysis)
        → Backtest Engine (signal_follow, ma_cross, rsi_reversion)
        → Options Pricing (Black-Scholes, IV solver, chain builder)
@@ -311,7 +311,7 @@ npm run test:coverage
 
 ## Environment Variables
 
-All are optional for offline-first mode. See `.env.example` for full list.
+Required for operation. See `.env.example` for full list.
 
 | Variable         | Default            | Required | Purpose                    |
 |------------------|--------------------|----------|----------------------------|
@@ -339,7 +339,7 @@ All are optional for offline-first mode. See `.env.example` for full list.
 5. **Continuous learning**: Daily Bayesian updates evaluate signal accuracy, recommend weight adjustments.
 6. **SSE over WebSockets**: Simpler server-push for real-time updates. Reconnects automatically.
 7. **Rate limiting at guard level**: Per-IP rate limiting via NestJS guard, not middleware — integrates with DI system.
-8. **Graceful degradation**: All external services (Ollama, NLP, FRED, SEC) have fallback behavior when unavailable.
+8. **Graceful degradation**: All external services (Gemini, NLP, FRED, SEC) have fallback behavior when unavailable.
 9. **Structured JSON logging**: Machine-parseable logs with request IDs and duration tracking for observability.
 10. **Prometheus metrics**: Native `/metrics` endpoint for infrastructure monitoring with Grafana dashboards.
 11. **Agent planning**: Complex queries are decomposed into dependency-ordered sub-tasks with self-reflection and retry.

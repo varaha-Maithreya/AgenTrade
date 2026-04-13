@@ -1,9 +1,10 @@
-import { Module } from '@nestjs/common'
+import { Module, Logger, MiddlewareConsumer } from '@nestjs/common'
 import { APP_GUARD, APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core'
 import { ConfigModule, ConfigService } from '@nestjs/config'
 import { ScheduleModule } from '@nestjs/schedule'
 import { BullModule } from '@nestjs/bullmq'
 import { PrismaService } from './prisma/prisma.service'
+import { PrismaModule } from './prisma/prisma.module'
 import { IngestionModule } from './ingestion/ingestion.module'
 import { IngestionService } from './ingestion/ingestion.service'
 import { seedSectors } from './config/sectors.seed'
@@ -30,6 +31,7 @@ import { LearningModule } from './learning/learning.module'
 import { RiskModule } from './risk/risk.module'
 import { HealthModule } from './health/health.module'
 import { RateLimitGuard } from './middleware/rate-limit'
+import { TraderAuthGuard } from './middleware/trader-auth.guard'
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter'
 import { SecEdgarModule } from './ingestion/sources/sec-edgar/sec-edgar.module'
 import { FredModule } from './ingestion/sources/fred/fred.module'
@@ -44,10 +46,10 @@ import { NlpModule } from './nlp/nlp.module'
 import { LoggingModule } from './common/logging/log.module'
 import { SlowQueryInterceptor } from './common/logging/slow-query.interceptor'
 import { MetricsModule } from './common/metrics/metrics.module'
-import { MetricsService } from './common/metrics/metrics.service'
-
 import { LlmModule } from './llm/llm.module'
 import { ScreenerModule } from './screener/screener.module'
+import { CorrelationInterceptor } from './common/correlation.interceptor'
+import { CorrelationMiddleware } from './common/logging/correlation.middleware'
 
 @Module({
   imports: [
@@ -55,20 +57,21 @@ import { ScreenerModule } from './screener/screener.module'
     ScheduleModule.forRoot(),
 
     BullModule.forRootAsync({
-  imports: [ConfigModule],
-  useFactory: (config: ConfigService) => {
-    const redisUrl = config.get<string>('REDIS_URL') || 'redis://localhost:6379'
-    const url = new URL(redisUrl)
-    return {
-      connection: {
-        host: url.hostname,
-        port: parseInt(url.port || '6379', 10),
+      imports: [ConfigModule],
+      useFactory: (config: ConfigService) => {
+        const redisUrl = config.get<string>('REDIS_URL') || 'redis://localhost:6379'
+        const url = new URL(redisUrl)
+        return {
+          connection: {
+            host: url.hostname,
+            port: parseInt(url.port || '6379', 10),
+          },
+        }
       },
-    }
-  },
-  inject: [ConfigService],
-}),
+      inject: [ConfigService],
+    }),
 
+    PrismaModule,
     IngestionModule,
     OverviewModule,
     SignalsModule,
@@ -108,24 +111,34 @@ import { ScreenerModule } from './screener/screener.module'
     ScreenerModule,
   ],
   providers: [
-    PrismaService,
+    { provide: APP_GUARD, useClass: TraderAuthGuard },
     { provide: APP_GUARD, useClass: RateLimitGuard },
     { provide: APP_FILTER, useClass: GlobalExceptionFilter },
     { provide: APP_INTERCEPTOR, useClass: SlowQueryInterceptor },
+    { provide: APP_INTERCEPTOR, useClass: CorrelationInterceptor },
   ],
 })
 export class AppModule {
+  private readonly logger = new Logger(AppModule.name)
+
   constructor(
     private prisma: PrismaService,
     private ingestionService: IngestionService,
   ) {}
 
-  async onModuleInit() {
-    // Seed sectors and companies on first startup
-    await seedSectors(this.prisma)
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(CorrelationMiddleware).forRoutes('*')
+  }
 
-    // Run first ingestion immediately
-    console.log('Running initial ingestion cycle...')
-    await this.ingestionService.runIngestionCycle()
+  async onModuleInit() {
+    await seedSectors(this.prisma)
+    // Run initial ingestion in background — do NOT await, it blocks API liveness
+    // The scheduler will re-run every 30 min; this just primes the cache on first boot
+    this.logger.log('Scheduling background initial ingestion cycle...')
+    setImmediate(() => {
+      this.ingestionService.runIngestionCycle().catch(err =>
+        this.logger.error('Initial ingestion failed:', err?.message ?? err),
+      )
+    })
   }
 }

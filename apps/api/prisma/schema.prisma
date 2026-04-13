@@ -305,9 +305,6 @@ model IngestionLog {
 
 // ─────────────────────────────────────────────────────────────
 // WATCHLIST THEME
-// A custom group of stocks you are researching.
-// Think of it like your own personal sector.
-// Examples: "AI Infrastructure", "Shovel Sellers", "Water Scarcity"
 // ─────────────────────────────────────────────────────────────
 model WatchlistTheme {
   id          String    @id @default(uuid())
@@ -324,9 +321,6 @@ model WatchlistTheme {
 
 // ─────────────────────────────────────────────────────────────
 // WATCHLIST COMPANY
-// A company you are personally tracking.
-// Can belong to a theme OR be standalone (themeId is optional).
-// isInDefaultUniverse = already in our 110 companies (cross-reference)
 // ─────────────────────────────────────────────────────────────
 model WatchlistCompany {
   id                  String          @id @default(uuid())
@@ -355,10 +349,6 @@ model WatchlistCompany {
 
 // ─────────────────────────────────────────────────────────────
 // WATCHLIST SIGNAL
-// Signals generated specifically for watchlist companies.
-// Separate from the main Signal table so you can filter
-// "show me only my research signals" vs "show me all signals".
-// References the same Article table as regular signals.
 // ─────────────────────────────────────────────────────────────
 model WatchlistSignal {
   id            String   @id @default(uuid())
@@ -386,8 +376,6 @@ model WatchlistSignal {
 
 // ─────────────────────────────────────────────────────────────
 // TECHNICAL ANALYSIS
-// Stores all computed technical indicators for a company on a given date.
-// Calculated from PriceHistory data — pure math, no API calls needed.
 // ─────────────────────────────────────────────────────────────
 model TechnicalAnalysis {
   id          String   @id @default(uuid())
@@ -412,15 +400,13 @@ model TechnicalAnalysis {
   bbUpper     Float?   // Bollinger Band upper — price above this = very extended
   bbMiddle    Float?   // Bollinger Band middle (= sma20)
   bbLower     Float?   // Bollinger Band lower — price below this = very oversold
+  volatility20d Float? // Annualized rolling 20-day volatility
 
   // Volume
   volumeRatio Float?   // today's volume / 20-day average volume
-  // > 2.0 = high volume day, > 3.0 = extremely high volume
 
   // Candlestick pattern detected today
   candlePattern     String?
-  // values: "doji" | "hammer" | "shooting_star" | "engulfing_bull" |
-  //         "engulfing_bear" | "three_white_soldiers" | "three_black_crows" | "none"
   candleSentiment   String?  // "bullish" | "bearish" | "neutral"
 
   // Combined technical score 0-100
@@ -436,8 +422,6 @@ model TechnicalAnalysis {
 
 // ─────────────────────────────────────────────────────────────
 // FUNDAMENTAL DATA
-// P/E ratio, earnings, revenue, and valuation metrics.
-// Fetched from Finnhub once per week — fundamentals change slowly.
 // ─────────────────────────────────────────────────────────────
 model FundamentalData {
   id              String   @id @default(uuid())
@@ -446,7 +430,7 @@ model FundamentalData {
   ticker          String   @unique
 
   // Valuation
-  peRatio         Float?   // Price / Earnings — how expensive is the stock
+  peRatio         Float?   // Price / Earnings
   forwardPE       Float?   // PE based on next year's expected earnings
   pbRatio         Float?   // Price / Book value
   psRatio         Float?   // Price / Sales
@@ -454,9 +438,17 @@ model FundamentalData {
   // Profitability
   eps             Float?   // Earnings per share
   epsGrowthYoy    Float?   // EPS growth year over year %
+  epsGrowth       Float?   // Quarterly EPS growth
   revenueGrowthYoy Float?  // Revenue growth year over year %
+  revenueGrowth    Float?  // Quarterly revenue growth
   profitMargin    Float?   // Net profit margin %
   returnOnEquity  Float?   // ROE — how efficiently using shareholder money
+  debtToEquity    Float?   // Leverage ratio
+
+  // Financial Position
+  totalLiabilities Float?
+  totalAssets      Float?
+  operatingCashFlow Float?
 
   // Size
   marketCap       Float?   // Total company value in USD
@@ -465,13 +457,9 @@ model FundamentalData {
   // Valuation vs sector
   sectorPeAvg     Float?   // Average P/E of all companies in same sector
   peVsSector      Float?   // (peRatio / sectorPeAvg) - 1
-  // Positive = more expensive than sector peers
-  // Negative = cheaper than sector peers
 
   // Valuation score 0-100
   valuationScore  Float?
-  // High score = attractively valued (cheap vs peers + strong growth)
-  // Low score = expensive vs peers or weak fundamentals
 
   fetchedAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
@@ -481,9 +469,6 @@ model FundamentalData {
 
 // ─────────────────────────────────────────────────────────────
 // MULTI FACTOR SCORE
-// The final combined score from ALL analysis layers.
-// This is the highest-quality signal in the whole system.
-// Only generated when we have enough data across all factors.
 // ─────────────────────────────────────────────────────────────
 model MultiFactorScore {
   id              String   @id @default(uuid())
@@ -493,23 +478,22 @@ model MultiFactorScore {
   date            DateTime
 
   // Individual component scores (all 0-100)
-  newsScore       Float    // from Signal table — news sentiment pipeline
-  technicalScore  Float    // from TechnicalAnalysis — RSI + MACD + MA + patterns
-  volumeScore     Float    // volume confirmation score
-  candleScore     Float    // candlestick pattern score
-  valuationScore  Float    // P/E vs peers + fundamentals score
+  newsScore       Float    // from Signal table
+  technicalScore  Float    // from TechnicalAnalysis
+  volumeScore     Float    
+  candleScore     Float    
+  valuationScore  Float    
 
   // Final weighted combination
   finalScore      Float    // 0-100
   finalLabel      String   // STRONG_BUY | BUY | WATCH | SELL | STRONG_SELL
-  confidence      Float    // how many factors agree (0-1)
+  confidence      Float    
 
   // Plain English explanation of why this score
   explanation     String
 
   // Which factors are conflicting (if any)
   conflictingFactors  String?
-  // e.g. "News bullish but RSI overbought and P/E stretched"
 
   computedAt      DateTime @default(now())
   expiresAt       DateTime
@@ -527,24 +511,22 @@ model InsiderTransaction {
 
   // Who made the trade
   insiderName   String
-  insiderTitle  String   // CEO, CFO, Director, etc
-  relationship  String   // officer, director, 10% owner
+  insiderTitle  String   
+  relationship  String   
 
   // What they did
-  transactionType String  // buy, sell, grant, exercise
+  transactionType String  
   shares          Float
   pricePerShare   Float?
-  totalValue      Float?  // shares × price
+  totalValue      Float?  
 
   // When
   transactionDate DateTime
   filingDate      DateTime
 
   // Context
-  sharesOwnedAfter Float?  // total shares they own after this trade
+  sharesOwnedAfter Float?  
   isOpenMarket     Boolean @default(true)
-  // open market buys are most meaningful
-  // grants and exercises are less meaningful
 
   source    String   @default("sec_edgar")
   fetchedAt DateTime @default(now())
@@ -556,22 +538,20 @@ model InsiderTransaction {
 
 // ─────────────────────────────────────────────────────────────
 // BACKTEST RUN
-// Stores results of strategy backtests for historical analysis.
-// Each run captures the full trade log and performance metrics.
 // ─────────────────────────────────────────────────────────────
 model BacktestRun {
   id            String   @id @default(uuid())
-  strategy      String   // "signal_follow" | "ma_cross" | "rsi_reversion"
+  strategy      String   
   ticker        String
   startDate     DateTime
   endDate       DateTime
   initialCapital Float
   finalCapital  Float
-  totalReturn   Float    // percentage
-  cagr          Float    // annualized return %
+  totalReturn   Float    
+  cagr          Float    
   sharpeRatio   Float?
-  maxDrawdown   Float    // percentage
-  winRate       Float    // percentage
+  maxDrawdown   Float    
+  winRate       Float    
   profitFactor  Float?
   totalTrades   Int
   winningTrades Int
@@ -587,14 +567,14 @@ model BacktestRun {
 
 model EconomicIndicator {
   id        String   @id @default(uuid())
-  series    String   // e.g. "GDP", "CPI", "UNRATE", "FEDFUNDS", "DGS10", "VIXCLS"
-  name      String   // Human-readable name
+  series    String   
+  name      String   
   value     Float
-  date      DateTime // The date the value applies to
-  units     String   // "percent", "index", "billions", etc.
-  frequency String   // "daily", "weekly", "monthly", "quarterly", "annual"
-  change    Float?   // Change from previous
-  changePct Float?   // Percentage change from previous
+  date      DateTime 
+  units     String   
+  frequency String   
+  change    Float?   
+  changePct Float?   
   fetchedAt DateTime @default(now())
 
   @@unique([series, date])
@@ -607,13 +587,13 @@ model EarningsEvent {
   ticker         String
   companyName    String?
   reportDate     DateTime
-  fiscalQuarter  String?   // e.g. "Q1 2024"
+  fiscalQuarter  String?   
   fiscalYear     Int?
   epsEstimate    Float?
   epsActual      Float?
   revenueEstimate Float?
   revenueActual  Float?
-  surprisePct    Float?    // (epsActual - epsEstimate) / epsEstimate * 100
+  surprisePct    Float?    
   reported       Boolean   @default(false)
   fetchedAt      DateTime  @default(now())
 
@@ -629,10 +609,10 @@ model DividendEvent {
   exDate      DateTime
   recordDate  DateTime?
   declaredDate DateTime?
-  amount      Float    // dividend per share
+  amount      Float    
   currency    String   @default("USD")
-  frequency   String?  // "quarterly", "semi-annual", "annual", "monthly", "special"
-  annualYield Float?   // estimated annual yield percentage
+  frequency   String?  
+  annualYield Float?   
   fetchedAt   DateTime @default(now())
 
   @@unique([ticker, paymentDate, amount])
@@ -648,9 +628,9 @@ model IPOEvent {
   expectedDate  DateTime
   priceRangeLow Float?
   priceRangeHigh Float?
-  shares        Float?   // number of shares offered
-  exchange      String?  // "NYSE", "NASDAQ", etc.
-  status        String   @default("upcoming") // "upcoming", "priced", "withdrawn", "completed"
+  shares        Float?   
+  exchange      String?  
+  status        String   @default("upcoming") 
   industry      String?
   description   String?
   fetchedAt     DateTime @default(now())
@@ -660,22 +640,15 @@ model IPOEvent {
   @@index([status])
 }
 
-// ─────────────────────────────────────────────────────────────
-// ALERT RULE
-// User-defined custom alert conditions evaluated on each
-// ingestion cycle and price update. Supports thresholds on
-// signal score, price, RSI, volume spikes, multi-factor scores,
-// and correlation breaks between two tickers.
-// ─────────────────────────────────────────────────────────────
 model AlertRule {
   id          String   @id @default(uuid())
-  name        String   // User-friendly name for the rule
-  ticker      String?  // null = all tickers
-  ruleType    String   // "signal_score_above" | "price_above" | "price_below" | "rsi_below" | "rsi_above" | "volume_spike" | "multi_factor_above" | "correlation_break"
-  threshold   Float    // The threshold value
-  ticker2     String?  // For correlation_break rules
+  name        String   
+  ticker      String?  
+  ruleType    String   
+  threshold   Float    
+  ticker2     String?  
   isActive    Boolean  @default(true)
-  cooldownMin Int      @default(60) // Minimum minutes between alerts from this rule
+  cooldownMin Int      @default(60) 
   lastTriggered DateTime?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -684,60 +657,39 @@ model AlertRule {
   @@index([isActive])
 }
 
-// ─────────────────────────────────────────────────────────────
-// SIGNAL LEARNING
-// Bayesian tracking of signal accuracy per ticker, label,
-// source, and sector. Stores prior/posterior beliefs and
-// recommended weight adjustments based on observed outcomes.
-// ─────────────────────────────────────────────────────────────
 model SignalLearning {
   id               String   @id @default(uuid())
-  // What we're tracking accuracy for
-  category         String   // "ticker" | "label" | "source" | "sector"
-  categoryValue    String   // e.g. "NVDA", "STRONG_BUY", "Reuters", "technology"
-  
-  // Bayesian tracking
-  priorAccuracy    Float    // Starting belief (0-1)
-  posteriorAccuracy Float   // Updated belief after observations
-  totalObservations Int     // How many signals we've evaluated
-  correctPredictions Int    // How many were correct
+  category         String   
+  categoryValue    String   
+  priorAccuracy    Float    
+  posteriorAccuracy Float   
+  totalObservations Int     
+  correctPredictions Int    
   lastUpdated      DateTime @default(now())
-  
-  // Recommended weight adjustment
-  currentWeight    Float    // Current weight in scoring formula
-  suggestedWeight  Float    // What the weight should be based on accuracy
+  currentWeight    Float    
+  suggestedWeight  Float    
   
   @@unique([category, categoryValue])
   @@index([category])
 }
 
-// ─────────────────────────────────────────────────────────────
-// ARTICLE EMBEDDING
-// Stores vector embeddings for semantic search over articles.
-// Uses nomic-embed-text model (384 dimensions) via Ollama.
-// ─────────────────────────────────────────────────────────────
 model ArticleEmbedding {
   id          String   @id @default(uuid())
   article     Article  @relation(fields: [articleId], references: [id])
   articleId   String   @unique
-  embedding   String   // JSON array of floats (384 dimensions for nomic-embed-text)
+  embedding   String   
   model       String   @default("nomic-embed-text")
   indexedAt   DateTime @default(now())
 
   @@index([articleId])
 }
 
-// ─────────────────────────────────────────────────────────────
-// SEARCH QUERY
-// Logs all search queries for analytics and debugging.
-// Tracks keyword, semantic, and hybrid searches.
-// ─────────────────────────────────────────────────────────────
 model SearchQuery {
   id           String   @id @default(uuid())
   query        String
   resultsCount Int
-  results      String   // JSON array of result IDs
-  searchType   String   // "keyword" | "semantic" | "hybrid"
+  results      String   
+  searchType   String   
   ticker       String?
   createdAt    DateTime @default(now())
 
@@ -745,20 +697,14 @@ model SearchQuery {
   @@index([createdAt])
 }
 
-// ─────────────────────────────────────────────────────────────
-// ARTICLE SUMMARY
-// AI-generated summaries for news articles using Ollama.
-// Provides 2-3 sentence summaries with key points, sentiment,
-// and market impact assessment.
-// ─────────────────────────────────────────────────────────────
 model ArticleSummary {
   id          String   @id @default(uuid())
   article     Article  @relation(fields: [articleId], references: [id])
   articleId   String   @unique
-  summary     String   // 2-3 sentence summary
-  keyPoints   String   // JSON array of key points
-  sentiment   String?  // "positive" | "negative" | "neutral"
-  impact      String?  // "high" | "medium" | "low"
+  summary     String   
+  keyPoints   String   
+  sentiment   String?  
+  impact      String?  
   model       String   @default("mistral")
   generatedAt DateTime @default(now())
   
@@ -771,7 +717,7 @@ model OptionsSnapshot {
   ticker        String
   strike        Float
   expiry        DateTime
-  type          String   // "call" | "put"
+  type          String   
   bid           Float?
   ask           Float?
   last          Float?
@@ -795,7 +741,7 @@ model DarkPoolActivity {
   date            DateTime
   darkPoolVolume  Float?
   totalVolume     Float?
-  darkPoolPct     Float?   // dark pool volume as % of total
+  darkPoolPct     Float?   
   shortInterest   Float?
   shortRatio      Float?
   daysTocover     Float?
@@ -808,8 +754,8 @@ model DarkPoolActivity {
 
 model CryptoPrice {
   id             String   @id @default(uuid())
-  coinId         String   // coingecko id: "bitcoin", "ethereum"
-  symbol         String   // "BTC", "ETH"
+  coinId         String   
+  symbol         String   
   name           String
   price          Float
   marketCap      Float?
@@ -825,21 +771,16 @@ model CryptoPrice {
   @@index([fetchedAt])
 }
 
-// ─────────────────────────────────────────────────────────────
-// ENTITY LINK
-// Links named entities in articles to companies, people, sectors,
-// events, and products. Enables knowledge graph queries.
-// ─────────────────────────────────────────────────────────────
 model EntityLink {
   id          String   @id @default(uuid())
   article     Article  @relation(fields: [articleId], references: [id], onDelete: Cascade)
   articleId   String
-  entityType  String   // "company" | "person" | "sector" | "event" | "product"
+  entityType  String   
   entityName  String
-  entityId    String?  // Company.ticker for companies
-  confidence  Float    // 0-1 confidence score
-  position    Int      // character position in text
-  length      Int      // length of entity mention
+  entityId    String?  
+  confidence  Float    
+  position    Int      
+  length      Int      
   createdAt   DateTime @default(now())
 
   @@index([articleId])
@@ -847,16 +788,11 @@ model EntityLink {
   @@index([entityId])
 }
 
-// ─────────────────────────────────────────────────────────────
-// ARTICLE TOPIC
-// Auto-generated topic assignments from LDA-like clustering.
-// Groups articles into coherent topics based on TF-IDF + K-means.
-// ─────────────────────────────────────────────────────────────
 model ArticleTopic {
   id          String   @id @default(uuid())
   topicId     String
-  name        String   // auto-generated topic name
-  keywords    String   // JSON array of top keywords
+  name        String   
+  keywords    String   
   article     Article  @relation(fields: [articleId], references: [id], onDelete: Cascade)
   articleId   String
   assignedAt  DateTime @default(now())
@@ -866,20 +802,15 @@ model ArticleTopic {
   @@index([articleId])
 }
 
-// ─────────────────────────────────────────────────────────────
-// MODEL BENCHMARK
-// Stores performance benchmarks for Ollama models on finance tasks.
-// Tracks accuracy, latency, throughput, and memory usage.
-// ─────────────────────────────────────────────────────────────
 model ModelBenchmark {
   id          String   @id @default(uuid())
   model       String
-  task        String   // "sentiment" | "summarization" | "qa" | "general"
+  task        String   
   accuracy    Float?
   latencyMs   Float
   tokensPerSec Float?
   memoryMB    Float?
-  score       Float    // overall score 0-100
+  score       Float    
   runAt       DateTime @default(now())
 
   @@index([model])
@@ -887,20 +818,15 @@ model ModelBenchmark {
   @@index([runAt])
 }
 
-// ─────────────────────────────────────────────────────────────
-// AGENT REFLECTION
-// Stores planning and self-reflection data for the multi-agent
-// orchestrator. Enables plan caching and quality improvement.
-// ─────────────────────────────────────────────────────────────
 model AgentReflection {
   id          String   @id @default(uuid())
   query       String
-  plan        String   // JSON plan
-  result      String   // JSON result summary
-  score       Float    // 0-100 quality score
-  strengths   String   // JSON array
-  weaknesses  String   // JSON array
-  improvements String  // JSON array
+  plan        String   
+  result      String   
+  score       Float    
+  strengths   String   
+  weaknesses  String   
+  improvements String  
   retried     Boolean  @default(false)
   createdAt   DateTime @default(now())
 

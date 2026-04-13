@@ -62,7 +62,7 @@ export default async function NewsPage() {
                       {article.eventType}
                     </span>
                   )}
-                  {article.velocityScore > 0.3 && (
+                  {article.velocityScore && article.velocityScore > 0.3 && (
                     <span className="text-caution">🔥 {(article.velocityScore * 10).toFixed(0)} sources</span>
                   )}
                   {article.tickers && article.tickers.length > 0 && (

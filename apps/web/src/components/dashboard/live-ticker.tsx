@@ -1,8 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import Link from 'next/link'
-import { scoreColor, scoreBgColor, formatScore } from '@/lib/utils'
+import { scoreColor, formatScore } from '@/lib/utils'
+import { dispatchOpenWindow } from '@/lib/contexts/WorkspaceContext'
 
 interface LiveSignal {
   id: string
@@ -59,17 +59,17 @@ export function LiveTicker() {
       </div>
       <div className="divide-y divide-border-subtle max-h-48 overflow-y-auto">
         {signals.slice(0, 10).map(signal => (
-          <Link
+          <button
             key={signal.id}
-            href={`/analysis/${signal.ticker}`}
-            className="flex items-center gap-2 px-4 py-1.5 hover:bg-bg-hover transition-colors"
+            onClick={() => dispatchOpenWindow('ANALYSIS', `Analysis: ${signal.ticker}`, { ticker: signal.ticker })}
+            className="flex items-center gap-2 px-4 py-1.5 hover:bg-bg-hover transition-colors w-full text-left"
           >
             <span className={`text-xs font-bold tabular-nums ${scoreColor(signal.score)}`}>
               {formatScore(signal.score)}
             </span>
             <span className="text-xs font-bold text-accent">{signal.ticker}</span>
             <span className="text-[10px] text-text-muted truncate flex-1">{signal.headline}</span>
-          </Link>
+          </button>
         ))}
       </div>
     </div>

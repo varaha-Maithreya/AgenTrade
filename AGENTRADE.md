@@ -1,4 +1,4 @@
-# GeoThread — Complete Reference Guide
+# AgenTrade — Complete Reference Guide
 
 > Personal market intelligence dashboard. AI-powered news sentiment, technical analysis, multi-factor scoring, and causal chain reasoning.
 
@@ -25,7 +25,7 @@
 ### One-click startup
 
 ```bash
-bash ~/Documents/geothread/start-geothread.sh
+bash ~/Documents/agentrade/start-agentrade.sh
 ```
 
 This automatically starts Docker, PostgreSQL, Redis, Python NLP service, NestJS backend, and Next.js frontend — then opens your browser.
@@ -36,13 +36,13 @@ Open 4 Terminal tabs:
 
 **Tab 1 — Docker containers:**
 ```bash
-cd ~/Documents/geothread
+cd ~/Documents/agentrade
 docker compose up -d
 ```
 
 **Tab 2 — Python NLP service (FinBERT):**
 ```bash
-cd ~/Documents/geothread/apps/nlp
+cd ~/Documents/agentrade/apps/nlp
 source venv/bin/activate
 uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 ```
@@ -50,14 +50,14 @@ Wait for: `FinBERT loaded successfully`
 
 **Tab 3 — NestJS backend:**
 ```bash
-cd ~/Documents/geothread/apps/api
+cd ~/Documents/agentrade/apps/api
 npm run start:dev
 ```
-Wait for: `GeoThread API running on http://localhost:3001`
+Wait for: `AgenTrade API running on http://localhost:3001`
 
 **Tab 4 — Next.js frontend:**
 ```bash
-cd ~/Documents/geothread/apps/web
+cd ~/Documents/agentrade/apps/web
 npm run dev
 ```
 Wait for: `Local: http://localhost:3000`
@@ -130,7 +130,7 @@ Open `apps/api/src/config/seed-extra-companies.ts` and add your ticker to the ri
 Then run:
 
 ```bash
-cd ~/Documents/geothread/apps/api
+cd ~/Documents/agentrade/apps/api
 ./node_modules/.bin/ts-node src/config/seed-extra-companies.ts
 ```
 
@@ -184,7 +184,7 @@ Then run the seed script — it creates the new sector and all its companies.
 Open Prisma Studio:
 
 ```bash
-cd ~/Documents/geothread/apps/api
+cd ~/Documents/agentrade/apps/api
 ./node_modules/.bin/prisma studio
 ```
 
@@ -545,20 +545,20 @@ The new modules are not registered in `app.module.ts`. Check that all modules ar
 
 ### Docker containers not starting
 ```bash
-cd ~/Documents/geothread
+cd ~/Documents/agentrade
 docker compose down
 docker compose up -d
 ```
 
 ### Database out of sync with schema
 ```bash
-cd ~/Documents/geothread/apps/api
+cd ~/Documents/agentrade/apps/api
 ./node_modules/.bin/prisma migrate dev
 ```
 
 ### Prisma Studio won't open
 ```bash
-cd ~/Documents/geothread/apps/api
+cd ~/Documents/agentrade/apps/api
 ./node_modules/.bin/prisma studio
 ```
 
@@ -567,19 +567,19 @@ cd ~/Documents/geothread/apps/api
 ## Environment variables
 
 All environment variables live in two files that must both exist:
-- `~/Documents/geothread/.env`
-- `~/Documents/geothread/apps/api/.env` (copy of the root .env)
+- `~/Documents/agentrade/.env`
+- `~/Documents/agentrade/apps/api/.env` (copy of the root .env)
 
 If `apps/api/.env` is missing:
 ```bash
-cp ~/Documents/geothread/.env ~/Documents/geothread/apps/api/.env
+cp ~/Documents/agentrade/.env ~/Documents/agentrade/apps/api/.env
 ```
 
 ### Required variables
 
 ```env
 # Database
-DATABASE_URL=postgresql://geothread:geothread_secret@localhost:5432/geothread
+DATABASE_URL=postgresql://agentrade:agentrade_secret@localhost:5432/agentrade
 
 # Redis
 REDIS_URL=redis://localhost:6379
@@ -615,8 +615,8 @@ API_PORT=3001
 ## File structure reference
 
 ```
-geothread/
-├── start-geothread.sh              ← one-click startup script
+agentrade/
+├── start-agentrade.sh              ← one-click startup script
 ├── docker-compose.yml              ← PostgreSQL + Redis containers
 ├── .env                            ← all API keys and config
 └── apps/
@@ -668,4 +668,4 @@ geothread/
 
 ---
 
-*GeoThread is a personal research tool. Nothing in this system constitutes financial advice. All signals, scores, and analyses are informational only. Always do your own research before making any investment decisions.*
+*AgenTrade is a personal research tool. Nothing in this system constitutes financial advice. All signals, scores, and analyses are informational only. Always do your own research before making any investment decisions.*

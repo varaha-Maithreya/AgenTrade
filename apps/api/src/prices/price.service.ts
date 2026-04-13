@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config'
 import { Cron } from '@nestjs/schedule'
 import axios from 'axios'
 import { PrismaService } from '../prisma/prisma.service'
+import { scrapeGoogleQuote } from '../ingestion/sources/google-finance.adapter'
 
 // New stable API base — all endpoints after Aug 31 2025
 const FMP = 'https://financialmodelingprep.com/stable'
@@ -19,30 +20,78 @@ export class PriceService {
     this.key = this.config.get('FMP_KEY') || ''
   }
 
-  @Cron('*/15 9-16 * * 1-5')
-async refreshLiveQuotes() {
-  this.logger.log('Refreshing live quotes via FMP...')
-  const companies = await this.prisma.company.findMany({
-    where:  { isActive: true },
-    select: { id: true, ticker: true },
-  })
+  async ensureTickerExists(ticker: string): Promise<string> {
+    const t = ticker.toUpperCase()
+    let company = await this.prisma.company.findUnique({ where: { ticker: t } })
+    if (!company) {
+      let sector = await this.prisma.sector.findUnique({ where: { slug: 'miscellaneous' } })
+      if (!sector) {
+        sector = await this.prisma.sector.create({
+          data: { name: 'Miscellaneous', slug: 'miscellaneous', description: 'Unclassified tickers' }
+        })
+      }
+      company = await this.prisma.company.create({
+        data: {
+          ticker: t,
+          name: t,
+          sectorId: sector.id,
+          isActive: true,
+        }
+      })
+    }
+    return company.id
+  }
 
-  let succeeded = 0
+  async ensurePriceData(ticker: string) {
+    const companyId = await this.ensureTickerExists(ticker)
+    
+    const latest = await this.getLatestQuote(ticker)
+    const fifteenMinsAgo = new Date(Date.now() - 15 * 60 * 1000)
+    
+    if (!latest || latest.fetchedAt < fifteenMinsAgo) {
+      await this.fetchSingleQuote(companyId, ticker)
+    }
 
-  for (const company of companies) {
+    const historyCount = await this.prisma.priceHistory.count({ where: { ticker, interval: '1d' } })
+    if (historyCount < 30) {
+      await this.fetchDailyHistory(companyId, ticker)
+    }
+  }
+
+  async fetchSingleQuote(companyId: string, ticker: string) {
     try {
       const { data } = await axios.get(`https://financialmodelingprep.com/stable/quote`, {
-        params:  { symbol: company.ticker, apikey: this.key },
+        params:  { symbol: ticker, apikey: this.key },
         timeout: 8000,
       })
 
       const quote = Array.isArray(data) ? data[0] : data
-      if (!quote || !quote.price) continue
+      
+      if (!quote || !quote.price) {
+        const gQuote = await scrapeGoogleQuote(ticker)
+        if (gQuote) {
+          await this.prisma.stockQuote.create({
+            data: {
+              companyId, ticker,
+              price:        gQuote.price,
+              open:         gQuote.price,
+              high:         gQuote.price,
+              low:          gQuote.price,
+              prevClose:    gQuote.price - gQuote.change,
+              change:       gQuote.change,
+              changePct:    gQuote.changePercent,
+              source:       'google_finance',
+              isMarketOpen: true,
+            },
+          })
+          return
+        }
+        return
+      }
 
       await this.prisma.stockQuote.create({
         data: {
-          companyId:    company.id,
-          ticker:       company.ticker,
+          companyId, ticker,
           price:        quote.price,
           open:         quote.open         || quote.price,
           high:         quote.dayHigh      || quote.price,
@@ -59,99 +108,142 @@ async refreshLiveQuotes() {
           isMarketOpen: true,
         },
       })
-      succeeded++
-
-      // 300ms delay = ~200 req/min — well within Starter plan 300 req/min limit
-      await new Promise(r => setTimeout(r, 300))
-
-    } catch (err) {
-      this.logger.warn(`Quote failed for ${company.ticker}: ${err.message}`)
-    }
-  }
-
-  this.logger.log(`Quotes refreshed — ${succeeded}/${companies.length} companies`)
-}
-
-  @Cron('0 18 * * 1-5')
-async refreshPriceHistory() {
-  this.logger.log('Refreshing daily price history via FMP...')
-
-  const companies = await this.prisma.company.findMany({
-    where:  { isActive: true },
-    select: { id: true, ticker: true },
-  })
-
-  // Sort: companies with NO history come first
-  const withHistory = await this.prisma.priceHistory.groupBy({
-    by:   ['ticker'],
-    _max: { date: true },
-  })
-  const historyMap = new Map(withHistory.map(h => [h.ticker, h._max.date]))
-
-  const sorted = [...companies].sort((a, b) => {
-    const aDate = historyMap.get(a.ticker)
-    const bDate = historyMap.get(b.ticker)
-    if (!aDate && !bDate) return 0
-    if (!aDate) return -1  // no history = top priority
-    if (!bDate) return 1
-    return aDate < bDate ? -1 : 1  // oldest history = next priority
-  })
-
-  const failed:   string[] = []
-  let succeeded = 0
-
-  for (const company of sorted) {
-    try {
-      await this.fetchDailyHistory(company.id, company.ticker)
-      succeeded++
-      this.logger.debug(`History fetched: ${company.ticker}`)
-      await new Promise(r => setTimeout(r, 250))
     } catch (err: any) {
-      this.logger.warn(`History failed for ${company.ticker}: ${err.message}`)
-      failed.push(company.ticker)
+      this.logger.warn(`Single quote failed for ${ticker}: ${err.message}`)
     }
   }
 
-  // Retry failed ones once
-  if (failed.length > 0) {
-    this.logger.log(`Retrying ${failed.length} failed tickers...`)
-    await new Promise(r => setTimeout(r, 2000))
-
-    for (const ticker of failed) {
-      const company = companies.find(c => c.ticker === ticker)
-      if (!company) continue
-      try {
-        await this.fetchDailyHistory(company.id, company.ticker)
-        succeeded++
-        await new Promise(r => setTimeout(r, 500))
-      } catch (err: any) {
-        this.logger.warn(`Retry failed for ${ticker}: ${err.message}`)
-      }
-    }
-  }
-
-  this.logger.log(`Price history complete — ${succeeded}/${companies.length} companies`)
-}
-
-async fetchDailyHistory(companyId: string, ticker: string) {
-  try {
-    // Use Python/yfinance for history — free, no limits, covers all tickers
-    const nlpUrl = this.config.get('NLP_SERVICE_URL') || 'http://localhost:8000'
-    const { data } = await axios.get(`${nlpUrl}/history/${ticker}`, {
-      params:  { days: 400 },
-      timeout: 30000, // yfinance can be slow first time
+  @Cron('*/15 9-16 * * 1-5')
+  async refreshLiveQuotes() {
+    this.logger.log('Refreshing live quotes via FMP with fallback...')
+    const companies = await this.prisma.company.findMany({
+      where:  { isActive: true },
+      select: { id: true, ticker: true },
     })
 
-    const history: any[] = data?.history || []
+    let succeeded = 0
+    let fallbacks = 0
 
-    if (history.length === 0) {
-      this.logger.warn(`No history returned for ${ticker}`)
-      return
+    for (const company of companies) {
+      try {
+        let quote: any
+        let source = 'fmp'
+
+        try {
+          const { data } = await axios.get(`https://financialmodelingprep.com/stable/quote`, {
+            params:  { symbol: company.ticker, apikey: this.key },
+            timeout: 5000,
+          })
+          quote = Array.isArray(data) ? data[0] : data
+        } catch (fmpErr) {
+          // fallback handles it
+        }
+
+        if (!quote || !quote.price) {
+          const gQuote = await scrapeGoogleQuote(company.ticker)
+          if (gQuote) {
+            quote = {
+              price: gQuote.price,
+              change: gQuote.change,
+              changesPercentage: gQuote.changePercent,
+              open: gQuote.price,
+              dayHigh: gQuote.price,
+              dayLow: gQuote.price,
+              previousClose: gQuote.price - gQuote.change,
+            }
+            source = 'google_finance'
+            fallbacks++
+          }
+        }
+
+        if (!quote || !quote.price) continue
+
+        await this.prisma.stockQuote.create({
+          data: {
+            companyId:    company.id,
+            ticker:       company.ticker,
+            price:        quote.price,
+            open:         quote.open         || quote.price,
+            high:         quote.dayHigh      || quote.price,
+            low:          quote.dayLow       || quote.price,
+            prevClose:    quote.previousClose || quote.price,
+            change:       quote.change        || 0,
+            changePct:    quote.changesPercentage || 0,
+            volume:       quote.volume        || null,
+            avgVolume:    quote.avgVolume      || null,
+            marketCap:    quote.marketCap      || null,
+            week52High:   quote.yearHigh       || null,
+            week52Low:    quote.yearLow        || null,
+            source:       source,
+            isMarketOpen: true,
+          },
+        })
+        succeeded++
+        await new Promise(r => setTimeout(r, 200))
+      } catch (err: any) {
+        this.logger.warn(`Quote failure for ${company.ticker}: ${err.message}`)
+      }
     }
+    this.logger.log(`Quotes refreshed — ${succeeded}/${companies.length} (Fallbacks: ${fallbacks})`)
+  }
 
-    this.logger.debug(`${ticker}: storing ${history.length} candles from yfinance`)
+  @Cron('0 18 * * 1-5')
+  async refreshPriceHistory() {
+    this.logger.log('Refreshing daily price history...')
+    const companies = await this.prisma.company.findMany({
+      where:  { isActive: true },
+      select: { id: true, ticker: true },
+    })
 
-    for (const day of history) {
+    for (const company of companies) {
+      await this.fetchDailyHistory(company.id, company.ticker)
+      await new Promise(r => setTimeout(r, 300))
+    }
+  }
+
+  async fetchDailyHistory(companyId: string, ticker: string) {
+    try {
+      try {
+        const { data: fmpData } = await axios.get(`${FMP}/historical-price-full/${ticker}`, {
+          params: { apikey: this.key },
+          timeout: 10000,
+        })
+
+        if (fmpData?.historical?.length > 0) {
+          await this.storeHistory(companyId, ticker, fmpData.historical.map((d: any) => ({
+            date: d.date,
+            open: d.open,
+            high: d.high,
+            low: d.low,
+            close: d.close,
+            volume: d.volume,
+            changeAmt: d.change,
+            changePct: d.changePercent,
+            source: 'fmp'
+          })))
+          return
+        }
+      } catch (fmpErr: any) {
+        this.logger.warn(`FMP history failed for ${ticker}, trying yfinance fallback`)
+      }
+
+      const nlpUrl = this.config.get('NLP_SERVICE_URL') || 'http://localhost:8000'
+      const { data: yfData } = await axios.get(`${nlpUrl}/history/${ticker}`, {
+        params:  { days: 400 },
+        timeout: 30000,
+      })
+
+      const history: any[] = yfData?.history || []
+      if (history.length > 0) {
+        await this.storeHistory(companyId, ticker, history.map(d => ({ ...d, source: 'yfinance' })))
+      }
+    } catch (err: any) {
+      this.logger.error(`Complete history failure for ${ticker}: ${err.message}`)
+    }
+  }
+
+  private async storeHistory(companyId: string, ticker: string, candles: any[]) {
+    for (const day of candles) {
       await this.prisma.priceHistory.upsert({
         where: {
           ticker_date_interval: {
@@ -171,7 +263,7 @@ async fetchDailyHistory(companyId: string, ticker: string) {
           volume:    day.volume,
           changeAmt: day.changeAmt,
           changePct: day.changePct,
-          source:    'yfinance',
+          source:    day.source,
         },
         update: {
           open:      day.open,
@@ -181,73 +273,48 @@ async fetchDailyHistory(companyId: string, ticker: string) {
           volume:    day.volume,
           changeAmt: day.changeAmt,
           changePct: day.changePct,
+          source:    day.source,
         },
       })
     }
-
-    this.logger.log(`${ticker}: ${history.length} days stored`)
-
-  } catch (err: any) {
-    this.logger.warn(`History failed for ${ticker}: ${err.message}`)
+    this.logger.log(`${ticker}: ${candles.length} days stored from ${candles[0]?.source}`)
   }
-}
+
   async fetchIntraday(ticker: string) {
     const today = new Date().toISOString().split('T')[0]
-    // New stable endpoint for intraday data
-    const { data } = await axios.get(`${FMP}/historical-chart/15min`, {
-      params: {
-        symbol: ticker,
-        from:   today,
-        apikey: this.key,
-      },
-      timeout: 10000,
-    })
-
-    if (!data || data.length === 0) return
-    const companyId = await this.getCompanyId(ticker)
-
-    for (const candle of data.slice(0, 30)) {
-      await this.prisma.priceHistory.upsert({
-        where: {
-          ticker_date_interval: {
-            ticker,
-            date:     new Date(candle.date),
-            interval: '15min',
-          },
-        },
-        create: {
-          companyId, ticker,
-          interval:  '15min',
-          date:      new Date(candle.date),
-          open:      candle.open,
-          high:      candle.high,
-          low:       candle.low,
-          close:     candle.close,
-          volume:    candle.volume,
-          changeAmt: candle.close - candle.open,
-          changePct: ((candle.close - candle.open) / candle.open) * 100,
-          source:    'fmp',
-        },
-        update: {
-          open: candle.open, high: candle.high,
-          low:  candle.low,  close: candle.close,
-          volume: candle.volume,
-        },
+    try {
+      const { data } = await axios.get(`${FMP}/historical-chart/15min`, {
+        params: { symbol: ticker, from: today, apikey: this.key },
+        timeout: 10000,
       })
-    }
-  }
 
-  private async getCompanyId(ticker: string): Promise<string> {
-    const c = await this.prisma.company.findUnique({
-      where:  { ticker },
-      select: { id: true },
-    })
-    return c?.id || ''
-  }
+      if (!data || data.length === 0) return
+      const companyId = await this.getCompanyId(ticker)
 
-  private chunk<T>(arr: T[], size: number): T[][] {
-    return Array.from({ length: Math.ceil(arr.length / size) },
-      (_, i) => arr.slice(i * size, i * size + size))
+      for (const candle of data.slice(0, 30)) {
+        await this.prisma.priceHistory.upsert({
+          where: {
+            ticker_date_interval: { ticker, date: new Date(candle.date), interval: '15min' },
+          },
+          create: {
+            companyId, ticker,
+            interval:  '15min',
+            date:      new Date(candle.date),
+            open:      candle.open,
+            high:      candle.high,
+            low:       candle.low,
+            close:     candle.close,
+            volume:    candle.volume,
+            changeAmt: candle.close - candle.open,
+            changePct: ((candle.close - candle.open) / candle.open) * 100,
+            source:    'fmp',
+          },
+          update: {
+            open: candle.open, high: candle.high, low: candle.low, close: candle.close, volume: candle.volume,
+          },
+        })
+      }
+    } catch (e) {}
   }
 
   async getLatestQuote(ticker: string) {
@@ -263,5 +330,13 @@ async fetchDailyHistory(companyId: string, ticker: string) {
       orderBy: { date: 'desc' },
       take:    days,
     })
+  }
+
+  private async getCompanyId(ticker: string): Promise<string> {
+    const c = await this.prisma.company.findUnique({
+      where:  { ticker },
+      select: { id: true },
+    })
+    return c?.id || ''
   }
 }

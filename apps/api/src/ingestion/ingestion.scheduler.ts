@@ -8,10 +8,14 @@ export class IngestionScheduler {
 
   constructor(private ingestionService: IngestionService) {}
 
-  // Run every 15 minutes automatically
+  // Run every 30 minutes automatically
   @Cron('*/30 * * * *')
-async scheduledIngestion() {
-  this.logger.log('Scheduled ingestion starting...')
-  await this.ingestionService.runIngestionCycle()
-}
+  async scheduledIngestion() {
+    this.logger.log('Scheduled ingestion starting...')
+    try {
+      await this.ingestionService.runIngestionCycle()
+    } catch (err) {
+      this.logger.error('Scheduled ingestion failed:', err instanceof Error ? err.message : String(err))
+    }
+  }
 }

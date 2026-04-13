@@ -9,6 +9,22 @@ export class TechnicalService {
   constructor(private prisma: PrismaService) {}
 
   // Run technical analysis on all companies once per day after market close
+  async ensureTechnicalAnalysis(ticker: string) {
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+    
+    const existing = await this.prisma.technicalAnalysis.findFirst({
+      where: { ticker, date: today }
+    })
+
+    if (!existing) {
+      const company = await this.prisma.company.findUnique({ where: { ticker } })
+      if (company) {
+        await this.analyzeCompany(company.id, ticker)
+      }
+    }
+  }
+
   @Cron(CronExpression.EVERY_DAY_AT_7PM)
   async runDailyAnalysis() {
     this.logger.log('Running technical analysis on all companies...')

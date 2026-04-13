@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# GeoThread Quick Start
+# AgenTrade Quick Start
 # Usage:
 #   ./scripts/start.sh          — start core services + dev servers
 #   ./scripts/start.sh --full   — also start monitoring stack (Prometheus + Grafana)
@@ -55,8 +55,8 @@ if [ ! -f "$PROJECT_DIR/.env" ]; then
 fi
 
 # ── Start core infrastructure ──────────────────────────────
-log "Starting core infrastructure (postgres, redis, ollama)..."
-docker-compose -f "$PROJECT_DIR/docker-compose.yml" up -d postgres redis ollama
+log "Starting core infrastructure (postgres, redis)..."
+docker-compose -f "$PROJECT_DIR/docker-compose.yml" up -d postgres redis
 
 # ── Start monitoring (optional) ────────────────────────────
 if [ "$FULL" = true ]; then
@@ -68,7 +68,7 @@ fi
 log "Waiting for PostgreSQL to be ready..."
 MAX_RETRIES=30
 RETRY=0
-while ! docker exec geothread_postgres pg_isready -U geothread >/dev/null 2>&1; do
+while ! docker exec agentrade_postgres pg_isready -U agentrade >/dev/null 2>&1; do
   RETRY=$((RETRY + 1))
   if [ "$RETRY" -ge "$MAX_RETRIES" ]; then
     err "PostgreSQL did not become ready in time."
@@ -97,7 +97,7 @@ WEB_PID=$!
 
 # ── Summary ────────────────────────────────────────────────
 echo ""
-log "GeoThread is starting up!"
+log "AgenTrade is starting up!"
 echo ""
 echo "  API:  http://localhost:3001"
 echo "  Web:  http://localhost:3000"
