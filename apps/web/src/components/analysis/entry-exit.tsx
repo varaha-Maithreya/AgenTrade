@@ -17,6 +17,14 @@ export function EntryExit({ data, currentPrice }: Props) {
 
   const { entryPoints, exitTargets, stopLoss, trailingStop, riskReward, keyLevels, confidence, warnings } = data
 
+  if (!entryPoints || !exitTargets) {
+    return (
+      <div className="bg-bg-card border border-border rounded-lg p-4 h-full flex items-center justify-center">
+        <span className="text-xs text-text-muted">Entry/exit levels computing…</span>
+      </div>
+    )
+  }
+
   return (
     <div className="bg-bg-card border border-border rounded-lg p-4 h-full">
       <div className="flex items-center justify-between mb-3">
