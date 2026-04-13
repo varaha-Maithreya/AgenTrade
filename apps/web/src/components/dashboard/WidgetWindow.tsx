@@ -26,8 +26,8 @@ export function WidgetWindow({ widget, children }: Props) {
       }}
       onResizeStop={(e, direction, ref, delta, position) => {
         updateWidget(widget.id, {
-          width: ref.style.width,
-          height: ref.style.height,
+          width: parseInt(ref.style.width, 10) || widget.width,
+          height: parseInt(ref.style.height, 10) || widget.height,
           ...position,
         })
       }}

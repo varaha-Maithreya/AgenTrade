@@ -51,8 +51,6 @@ export function MarketChart() {
 
   useEffect(() => {
     let cancelled = false
-    setLoading(true)
-    setError(null)
 
     const loadOne = async (tab: Tab): Promise<[Tab, QuoteData]> => {
       try {
@@ -132,31 +130,43 @@ export function MarketChart() {
       ]
     }
 
-    Promise.allSettled(TABS.map((tab) => loadOne(tab)))
-      .then((results) => {
-        if (cancelled) return
-        const map: Partial<Record<Tab, QuoteData>> = {}
-        const failures: string[] = []
+    const loadAll = async (showLoading: boolean) => {
+      if (showLoading) setLoading(true)
+      setError(null)
 
-        for (const r of results) {
-          if (r.status === 'fulfilled') {
-            const [tab, payload] = r.value
-            map[tab] = payload
-          } else {
-            failures.push(r.reason?.message || 'data source failure')
-          }
+      const results = await Promise.allSettled(TABS.map((tab) => loadOne(tab)))
+      if (cancelled) return
+
+      const map: Partial<Record<Tab, QuoteData>> = {}
+      const failures: string[] = []
+
+      for (const r of results) {
+        if (r.status === 'fulfilled') {
+          const [tab, payload] = r.value
+          map[tab] = payload
+        } else {
+          failures.push(r.reason?.message || 'data source failure')
         }
+      }
 
+      if (Object.keys(map).length) {
         setQuotes(map)
-        if (!Object.keys(map).length) {
-          setError(failures[0] || 'Unable to fetch market chart data')
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
+      } else {
+        setError(failures[0] || 'Unable to fetch market chart data')
+      }
 
-    return () => { cancelled = true }
+      setLoading(false)
+    }
+
+    void loadAll(true)
+    const retryTimer = window.setInterval(() => {
+      void loadAll(false)
+    }, 20000)
+
+    return () => {
+      cancelled = true
+      window.clearInterval(retryTimer)
+    }
   }, [])
 
   const quote = quotes[activeTab]

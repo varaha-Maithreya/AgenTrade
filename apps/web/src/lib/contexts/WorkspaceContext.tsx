@@ -9,8 +9,8 @@ export interface WidgetState {
   params?: Record<string, string>
   x: number
   y: number
-  width: number | string
-  height: number | string
+  width: number
+  height: number
   zIndex: number
   isMinimized: boolean
   isMaximized: boolean
@@ -94,8 +94,16 @@ export function WorkspaceProvider({ children, storageKey = 'agentrade_workspace_
       try {
         const parsed = JSON.parse(saved)
         if (Array.isArray(parsed) && parsed.length > 0) {
-          setWidgets(parsed)
-          const highestZ = Math.max(...parsed.map((w: WidgetState) => w.zIndex), 10)
+          const normalized = parsed.map((w: WidgetState) => ({
+            ...w,
+            x: Number(w.x) || 0,
+            y: Number(w.y) || 0,
+            width: Number(w.width) || 700,
+            height: Number(w.height) || 460,
+            zIndex: Number(w.zIndex) || 1,
+          }))
+          setWidgets(normalized)
+          const highestZ = Math.max(...normalized.map((w: WidgetState) => w.zIndex), 10)
           setMaxZIndex(highestZ + 1)
         }
       } catch { /* ignore */ }

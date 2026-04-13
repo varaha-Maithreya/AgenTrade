@@ -56,6 +56,14 @@ function ErrorState({ message }: { message: string }) {
   )
 }
 
+async function fetchJsonOrThrow<T>(input: RequestInfo | URL, init?: RequestInit): Promise<T> {
+  const res = await fetch(input, init)
+  if (!res.ok) {
+    throw new Error(`Request failed (${res.status} ${res.statusText})`)
+  }
+  return (await res.json()) as T
+}
+
 // ── Real Module Implementations ─────────────────────────────
 
 function RiskModule() {
@@ -103,14 +111,19 @@ function RiskModule() {
 function GarchModule({ ticker }: { ticker: string | null }) {
   const [data, setData] = useState<GarchResult | null>(null)
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const [symbol, setTicker] = useState(ticker || 'SPY')
 
   const run = async () => {
     setLoading(true)
+    setError(null)
     try {
       const res = await getGarch(symbol)
       setData(res)
-    } catch (e) {} finally { setLoading(false) }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'GARCH request failed')
+      setData(null)
+    } finally { setLoading(false) }
   }
 
   return (
@@ -119,7 +132,7 @@ function GarchModule({ ticker }: { ticker: string | null }) {
         <input className="flex-1 bg-bg-primary border border-white/10 px-2 py-1 text-[10px] uppercase outline-none" value={symbol} onChange={e => setTicker(e.target.value)} placeholder="TICKER" />
         <button onClick={run} className="bg-accent px-3 py-1 text-[9px] font-black uppercase">Compute</button>
       </div>
-      {loading ? <LoadingState message="RECURSIVE VARIANCE..." /> : data && (
+      {loading ? <LoadingState message="RECURSIVE VARIANCE..." /> : error ? <ErrorState message={error} /> : data && (
         <div className="space-y-3 animate-in fade-in duration-300">
           <StatRow label="Current Vol" value={`${(data.annualizedVol || 0).toFixed(1)}%`} color="text-accent" />
           <StatRow label="Long Run Vol" value={`${(data.longRunVol || 0).toFixed(1)}%`} />
@@ -134,14 +147,19 @@ function GarchModule({ ticker }: { ticker: string | null }) {
 function KalmanModule({ ticker }: { ticker: string | null }) {
   const [data, setData] = useState<KalmanResult | null>(null)
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const [symbol, setTicker] = useState(ticker || 'SPY')
 
   const run = async () => {
     setLoading(true)
+    setError(null)
     try {
       const res = await getKalman(symbol)
       setData(res)
-    } catch (e) {} finally { setLoading(false) }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Kalman request failed')
+      setData(null)
+    } finally { setLoading(false) }
   }
 
   return (
@@ -150,7 +168,7 @@ function KalmanModule({ ticker }: { ticker: string | null }) {
         <input className="flex-1 bg-bg-primary border border-white/10 px-2 py-1 text-[10px] uppercase outline-none" value={symbol} onChange={e => setTicker(e.target.value)} />
         <button onClick={run} className="bg-accent px-3 py-1 text-[9px] font-black uppercase">Filter</button>
       </div>
-      {loading ? <LoadingState /> : data && (
+      {loading ? <LoadingState /> : error ? <ErrorState message={error} /> : data && (
         <div className="space-y-2">
           <StatRow label="Filtered Price" value={`$${(data.filteredPrice || 0).toFixed(2)}`} color="text-bullish" />
           <StatRow label="Trend" value={data.trend} color={data.trend === 'BULLISH' ? 'text-bullish' : 'text-bearish'} />
@@ -165,14 +183,19 @@ function KalmanModule({ ticker }: { ticker: string | null }) {
 function TimesFMModule({ ticker }: { ticker: string | null }) {
   const [data, setData] = useState<any>(null)
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const [symbol, setTicker] = useState(ticker || 'NVDA')
 
   const run = async () => {
     setLoading(true)
+    setError(null)
     try {
-      const res = await fetch(`/api/quant/timesfm/forecast?ticker=${symbol.toUpperCase()}&horizon=32`)
-      setData(await res.json())
-    } catch (e) {} finally { setLoading(false) }
+      const payload = await fetchJsonOrThrow<any>(`/api/quant/timesfm/forecast?ticker=${symbol.toUpperCase()}&horizon=32`)
+      setData(payload)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'TimesFM request failed')
+      setData(null)
+    } finally { setLoading(false) }
   }
 
   return (
@@ -181,7 +204,7 @@ function TimesFMModule({ ticker }: { ticker: string | null }) {
         <input className="flex-1 bg-bg-primary border border-white/10 px-2 py-1 text-[10px] uppercase outline-none" value={symbol} onChange={e => setTicker(e.target.value)} />
         <button onClick={run} className="bg-accent px-3 py-1 text-[9px] font-black uppercase">Infer</button>
       </div>
-      {loading ? <LoadingState message="MODEL INFERENCE..." /> : data && (
+      {loading ? <LoadingState message="MODEL INFERENCE..." /> : error ? <ErrorState message={error} /> : data && (
         <div className="space-y-3">
           <StatRow label="Confidence" value={`${((data.metrics?.institutional_confidence || 0) * 100).toFixed(0)}%`} color="text-bullish" />
           <div className="p-2 bg-bg-base border border-white/5 rounded text-[9px] text-text-muted h-32 overflow-y-auto">
@@ -201,18 +224,23 @@ function TimesFMModule({ ticker }: { ticker: string | null }) {
 function MonteCarloModule({ ticker }: { ticker: string | null }) {
   const [data, setData] = useState<any>(null)
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const [symbol, setTicker] = useState(ticker || 'AAPL')
 
   const run = async () => {
     setLoading(true)
+    setError(null)
     try {
-      const res = await fetch('/api/quant/montecarlo/stock', {
+      const payload = await fetchJsonOrThrow<any>('/api/quant/montecarlo/stock', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ticker: symbol.toUpperCase(), days: 30, numSimulations: 5000 }),
       })
-      setData(await res.json())
-    } catch (e) {} finally { setLoading(false) }
+      setData(payload)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Monte Carlo request failed')
+      setData(null)
+    } finally { setLoading(false) }
   }
 
   return (
@@ -221,7 +249,7 @@ function MonteCarloModule({ ticker }: { ticker: string | null }) {
         <input className="flex-1 bg-bg-primary border border-white/10 px-2 py-1 text-[10px] uppercase outline-none" value={symbol} onChange={e => setTicker(e.target.value)} />
         <button onClick={run} className="bg-accent px-3 py-1 text-[9px] font-black uppercase">Simulate</button>
       </div>
-      {loading ? <LoadingState message="GENERATING 5K PATHS..." /> : data && (
+      {loading ? <LoadingState message="GENERATING 5K PATHS..." /> : error ? <ErrorState message={error} /> : data && (
         <div className="space-y-2">
           <StatRow label="Median Price" value={`$${(data.endPricePercentiles?.p50 || 0).toFixed(2)}`} />
           <StatRow label="Prob Positive" value={`${((data.probabilityPositiveReturn || 0) * 100).toFixed(1)}%`} color="text-bullish" />
@@ -235,18 +263,23 @@ function MonteCarloModule({ ticker }: { ticker: string | null }) {
 function BacktestModule({ ticker }: { ticker: string | null }) {
   const [data, setData] = useState<any>(null)
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const [form, setForm] = useState({ ticker: ticker || 'AAPL', strategy: 'ma_cross' })
 
   const run = async () => {
     setLoading(true)
+    setError(null)
     try {
-      const res = await fetch('/api/quant/backtest', {
+      const payload = await fetchJsonOrThrow<any>('/api/quant/backtest', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...form, ticker: form.ticker.toUpperCase(), startDate: '2024-01-01', endDate: '2024-12-31', initialCapital: 100000 }),
       })
-      setData(await res.json())
-    } catch (e) {} finally { setLoading(false) }
+      setData(payload)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Backtest request failed')
+      setData(null)
+    } finally { setLoading(false) }
   }
 
   return (
@@ -260,7 +293,7 @@ function BacktestModule({ ticker }: { ticker: string | null }) {
         </select>
       </div>
       <button onClick={run} className="w-full bg-accent py-1 text-[9px] font-black uppercase mb-3">Execute Strategy</button>
-      {loading ? <LoadingState message="RUNNING SIMULATION..." /> : data && (
+      {loading ? <LoadingState message="RUNNING SIMULATION..." /> : error ? <ErrorState message={error} /> : data && (
         <div className="space-y-2">
           <StatRow label="Total Return" value={`${(data.totalReturn || 0).toFixed(2)}%`} color={data.totalReturn > 0 ? 'text-bullish' : 'text-bearish'} />
           <StatRow label="Win Rate" value={`${(data.winRate || 0).toFixed(1)}%`} />
