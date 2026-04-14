@@ -6,6 +6,7 @@ import type { IChartApi, UTCTimestamp } from 'lightweight-charts'
 import { cn } from '@/lib/utils'
 import { WidgetWindow } from '@/components/dashboard/WidgetWindow'
 import { useWorkspace } from '@/lib/contexts/WorkspaceContext'
+import { BacktestWindow } from '@/components/windows/BacktestWindow'
 import { 
   getPortfolioRisk, 
   getGarch, 
@@ -1385,6 +1386,7 @@ function KellyModule() {
 // ── Service Registry ────────────────────────────────────────
 
 const QUANT_MODULES = [
+  { id: 'backtest-lab', name: 'Backtest Lab', icon: History, description: 'Institutional strategy simulation', component: BacktestWindow },
   { id: 'market-canvas', name: 'Market Canvas', icon: Activity, description: 'Live replay chart with quant overlays', component: QuantMarketCanvasModule },
   { id: 'risk-metrics', name: 'Portfolio Risk', icon: ShieldAlert, description: 'Sharpe, Sortino, VaR & Drawdown', component: RiskModule },
   { id: 'garch', name: 'GARCH(1,1)', icon: Zap, description: 'Volatility clustering & forecasting', component: GarchModule },

@@ -15,18 +15,19 @@ export class Neo4jService implements OnModuleInit, OnModuleDestroy {
     const password = this.configService.get<string>('NEO4J_PASSWORD')
 
     if (!uri || !user || !password) {
-      this.logger.warn('Neo4j credentials not found. Neo4j operations will be disabled.')
+      this.logger.warn(`Neo4j credentials missing or incomplete. URI=${uri}, USER=${user}. Neo4j disabled.`)
       return
     }
 
     try {
+      this.logger.log(`Attempting to connect to Neo4j at ${uri}...`)
       this.driver = neo4j.driver(uri, neo4j.auth.basic(user, password))
       const serverInfo = await this.driver.getServerInfo()
-      this.logger.log(`Connected to Neo4j Graph DB: ${serverInfo.address}`)
+      this.logger.log(`Successfully connected to Neo4j Graph DB: ${serverInfo.address} [${serverInfo.agent}]`)
       
       await this.initSchema()
     } catch (err: any) {
-      this.logger.error(`Failed to connect to Neo4j: ${err.message}`)
+      this.logger.error(`Failed to connect to Neo4j at ${uri}: ${err.message}`)
       this.driver = null
     }
   }

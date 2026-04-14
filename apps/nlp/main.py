@@ -75,7 +75,7 @@ class AnalyzeResponse(BaseModel):
     sentiment_score: float      
     sentiment_confidence: float 
     entities: list[EntityResult]
-    location: LocationResult | None = None
+    locations: list[LocationResult] = []
     event_type: str             
     event_confidence: float
     matched_keywords: list[str]
@@ -123,8 +123,8 @@ def analyze_article(request: AnalyzeRequest):
         entities_raw = extract_entities(request.title, request.summary)
         entities = [EntityResult(**e) for e in entities_raw]
         
-        locations = extract_locations(request.title, request.summary)
-        loc_res = LocationResult(**locations[0]) if locations else None
+        locations_raw = extract_locations(request.title, request.summary)
+        locations = [LocationResult(**l) for l in locations_raw]
         
         classification = classify_event(request.title, request.summary)
 
@@ -134,7 +134,7 @@ def analyze_article(request: AnalyzeRequest):
             sentiment_score=sentiment["score"],
             sentiment_confidence=sentiment["confidence"],
             entities=entities,
-            location=loc_res,
+            locations=locations,
             event_type=classification["event_type"],
             event_confidence=classification["confidence"],
             matched_keywords=classification["matched_keywords"],
@@ -147,7 +147,7 @@ def analyze_article(request: AnalyzeRequest):
             sentiment_score=0.0,
             sentiment_confidence=0.0,
             entities=[],
-            location=None,
+            locations=[],
             event_type="unknown",
             event_confidence=0.0,
             matched_keywords=[],

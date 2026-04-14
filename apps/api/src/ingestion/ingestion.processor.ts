@@ -73,7 +73,7 @@ export class IngestionProcessor extends WorkerHost {
           sentiment_label: 'neutral',
           sentiment_confidence: 0.5,
           entities: detectedEntities,
-          location: null,
+          locations: [],
           event_type: 'unknown',
           event_confidence: 0.0,
           matched_keywords: [],
@@ -148,23 +148,25 @@ export class IngestionProcessor extends WorkerHost {
             }
           )
 
-          // 2. Create/Update Location Node if available
-          if (nlp.location && nlp.location.city) {
-            const locName = nlp.location.city
-            await this.neo4jService.write(
-              `MERGE (l:Location {name: $name})
-               SET l.country = $country, l.lat = $lat, l.lon = $lon
-               WITH l
-               MATCH (a:Article {id: $articleId})
-               MERGE (a)-[:LOCATED_IN]->(l)`,
-              {
-                name: locName,
-                country: nlp.location.country || '',
-                lat: nlp.location.lat || null,
-                lon: nlp.location.lon || null,
-                articleId: articleId
-              }
-            )
+          // 2. Create/Update Location Nodes if available
+          const locations = nlp.locations || (nlp.location ? [nlp.location] : [])
+          for (const loc of locations) {
+            if (loc && loc.city) {
+              await this.neo4jService.write(
+                `MERGE (l:Location {name: $name})
+                 SET l.country = $country, l.lat = $lat, l.lon = $lon
+                 WITH l
+                 MATCH (a:Article {id: $articleId})
+                 MERGE (a)-[:LOCATED_IN]->(l)`,
+                {
+                  name: loc.city,
+                  country: loc.country || '',
+                  lat: loc.lat || null,
+                  lon: loc.lon || null,
+                  articleId: articleId
+                }
+              )
+            }
           }
 
           // 3. Process Entities for Graph

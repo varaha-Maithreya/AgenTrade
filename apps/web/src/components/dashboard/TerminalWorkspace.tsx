@@ -22,6 +22,7 @@ import { QuantWindow } from '@/components/windows/QuantWindow'
 import { ChatWindow } from '@/components/windows/ChatWindow'
 import { SectorWindow } from '@/components/windows/SectorWindow'
 import { WebullWindow } from '@/components/windows/WebullWindow'
+import { BacktestWindow } from '@/components/windows/BacktestWindow'
 import type { OverviewData, Signal, MultiFactorEntry } from '@/lib/api'
 
 interface Props {
@@ -64,6 +65,7 @@ export function TerminalWorkspace({ data }: Props) {
     { type: 'ANALYSIS',       title: 'Analysis',            icon: '📉', group: 'Tools' },
     { type: 'SIGNALS',        title: 'Signals (Full)',       icon: '⚡', group: 'Tools' },
     { type: 'QUANT',          title: 'Quant Lab',           icon: '⚛️', group: 'Tools' },
+    { type: 'BACKTEST',       title: 'Backtest Lab',        icon: '🧪', group: 'Tools' },
     { type: 'SCREENER',       title: 'Screener',            icon: '🔍', group: 'Tools' },
     { type: 'PORTFOLIO',      title: 'Portfolio',           icon: '💼', group: 'Tools' },
     { type: 'WATCHLIST',      title: 'Watchlist',           icon: '👁️', group: 'Tools' },
@@ -111,6 +113,8 @@ export function TerminalWorkspace({ data }: Props) {
         return <SectorWindow slug={widget.params?.slug} />
       case 'QUANT':
         return <QuantWindow ticker={widget.params?.ticker} />
+      case 'BACKTEST':
+        return <BacktestWindow initialTicker={widget.params?.ticker} />
       case 'CHAT':
         return <ChatWindow ticker={widget.params?.ticker} />
       case 'WEBULL':

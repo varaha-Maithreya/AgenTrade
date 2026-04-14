@@ -152,7 +152,9 @@ export class GeminiService implements OnModuleInit {
       return await fn()
     } catch (err: any) {
       const status = err?.response?.status
-      if ((status === 429 || status === 503 || status === 500) && retries > 0) {
+      // Rate-limit responses should fail fast so chat can return deterministic fallback
+      // before upstream proxies time out.
+      if ((status === 503 || status === 500) && retries > 0) {
         const jitter = Math.random() * 1000
         const totalDelay = delay + jitter
         this.logger.warn(`LLM Error ${status}. Retrying in ${Math.round(totalDelay)}ms...`)

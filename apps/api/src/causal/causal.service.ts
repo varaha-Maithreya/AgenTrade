@@ -302,4 +302,41 @@ Rules: Use real ticker symbols. Every claim must be tied to the event. No vague 
       return { nodes: [], links: [] }
     }
   }
+
+  async getGeospatialNodes(hours = 24) {
+    if (!this.neo4j.isConfigured) return []
+
+    try {
+      const since = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString()
+      const result = await this.neo4j.read(
+        `MATCH (a:Article)-[:LOCATED_IN]->(l:Location)
+         WHERE a.publishedAt >= datetime($since)
+         RETURN a, l
+         ORDER BY a.publishedAt DESC
+         LIMIT 1000`,
+        { since }
+      )
+
+      return result.records.map(r => {
+        const a = r.get('a').properties
+        const l = r.get('l').properties
+        return {
+          id: r.get('a').elementId,
+          title: a.title,
+          sentiment: a.sentiment,
+          eventType: a.eventType,
+          severity: a.severity,
+          publishedAt: a.publishedAt,
+          location: {
+            name: l.name,
+            lat: l.lat,
+            lon: l.lon
+          }
+        }
+      })
+    } catch (err) {
+      this.logger.error(`Failed to fetch geospatial nodes: ${err.message}`)
+      return []
+    }
+  }
 }

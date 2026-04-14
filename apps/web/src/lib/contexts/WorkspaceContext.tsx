@@ -56,6 +56,7 @@ const WINDOW_SIZES: Record<string, { width: number; height: number }> = {
   SIGNALS:    { width: 700, height: 500 },
   MACRO:      { width: 760, height: 520 },
   SECTOR:     { width: 850, height: 550 },
+  BACKTEST:   { width: 900, height: 600 },
   CHAT:       { width: 600, height: 560 },
   WEBULL:     { width: 860, height: 580 },
   RISK:       { width: 800, height: 500 },

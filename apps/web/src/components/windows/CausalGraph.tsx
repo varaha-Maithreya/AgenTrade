@@ -12,7 +12,7 @@ interface Props {
 
 export default function CausalGraph({ eventTitle }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
-  const graphRef = useRef<any>()
+  const graphRef = useRef<any>(null)
   const [dimensions, setDimensions] = useState({ width: 400, height: 300 })
   const [graphData, setGraphData] = useState<{ nodes: any[], links: any[] }>({ nodes: [], links: [] })
 
@@ -63,15 +63,36 @@ export default function CausalGraph({ eventTitle }: Props) {
           graphData={graphData}
           nodeLabel={(node: any) => node.title || node.name || node.ticker || node.id}
           nodeColor={nodeColor}
-          nodeRelSize={6}
-          linkColor={() => 'rgba(255,255,255,0.2)'}
+          nodeRelSize={7}
+          linkColor={() => 'rgba(255,255,255,0.15)'}
           linkWidth={1.5}
-          linkDirectionalArrowLength={3.5}
+          linkDirectionalParticles={4}
+          linkDirectionalParticleSpeed={d => (d as any).value * 0.01 || 0.01}
+          linkDirectionalParticleWidth={2}
+          linkDirectionalArrowLength={4}
           linkDirectionalArrowRelPos={1}
           onEngineStop={() => {
             if (graphRef.current) {
-              graphRef.current.zoomToFit(400, 20)
+              graphRef.current.zoomToFit(400, 30)
             }
+          }}
+          nodeCanvasObject={(node: any, ctx, globalScale) => {
+            const label = node.ticker || node.name || node.title
+            const fontSize = 12/globalScale
+            ctx.font = `${fontSize}px Inter, sans-serif`
+            const textWidth = ctx.measureText(label).width
+            const bckgDimensions = [textWidth, fontSize].map(n => n + fontSize * 0.2) as [number, number]
+
+            ctx.fillStyle = nodeColor(node)
+            ctx.beginPath()
+            ctx.arc(node.x, node.y, 5, 0, 2 * Math.PI, false)
+            ctx.fill()
+
+            // Draw label
+            ctx.textAlign = 'center'
+            ctx.textBaseline = 'middle'
+            ctx.fillStyle = 'rgba(255,255,255,0.8)'
+            ctx.fillText(label, node.x, node.y + 10)
           }}
         />
       )}

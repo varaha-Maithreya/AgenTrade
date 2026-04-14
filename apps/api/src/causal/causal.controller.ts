@@ -39,4 +39,13 @@ export class CausalController {
     if (!title) return { nodes: [], links: [] }
     return this.causalService.getGraphDataForEvent(title)
   }
+
+  // GET /api/macro/nodes
+  // Fetch all recent geospatial nodes from Neo4j
+  @Get('nodes')
+  async getNodes(@Query('hours') hours?: string) {
+    return this.causalService.getGeospatialNodes(
+      hours ? parseInt(hours) : 24
+    )
+  }
 }

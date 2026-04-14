@@ -109,41 +109,24 @@ export class EntityLinkingService {
       where: { articleId },
     })
 
-    const links: {
-      articleId: string
-      entityType: string
-      entityName: string
-      entityId: string | null
-      confidence: number
-      position: number
-      length: number
-    }[] = []
+    const allLinks = [
+      ...this.extractCompanies(text),
+      ...this.extractSectors(text),
+      ...this.extractEvents(text),
+      ...this.extractProducts(text),
+      ...this.extractPeople(text),
+    ].map(link => ({ ...link, articleId }))
 
-    const companyLinks = this.extractCompanies(text)
-    links.push(...companyLinks)
-
-    const sectorLinks = this.extractSectors(text)
-    links.push(...sectorLinks)
-
-    const eventLinks = this.extractEvents(text)
-    links.push(...eventLinks)
-
-    const productLinks = this.extractProducts(text)
-    links.push(...productLinks)
-
-    const peopleLinks = this.extractPeople(text)
-    links.push(...peopleLinks)
-
-    if (links.length === 0) {
+    if (allLinks.length === 0) {
       return 0
     }
 
     await this.prisma.entityLink.createMany({
-      data: links,
+      data: allLinks,
     })
 
-    this.logger.log(`Linked ${links.length} entities for article ${articleId}`)
-    return links.length
+    this.logger.log(`Linked ${allLinks.length} entities for article ${articleId}`)
+    return allLinks.length
   }
 
   /**

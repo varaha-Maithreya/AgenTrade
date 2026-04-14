@@ -307,6 +307,13 @@ export interface MacroAnalysis {
   watchlistTickers: string[]
   keyRisks: string[]
   url: string
+  location?: {
+    name?: string | null
+    city?: string | null
+    country?: string | null
+    lat?: number | null
+    lon?: number | null
+  } | null
 }
 
 export interface RiskMetrics {
@@ -927,6 +934,29 @@ export function runQuantBacktest(params: {
   })
 }
 
+export interface SignalAccuracySummary {
+  totalSignals: number
+  accuracy7d: number
+  accuracy30d: number
+  avgReturn7d: number
+  avgReturn30d: number
+  byLabel: Record<string, {
+    count: number
+    accuracy7d: number
+    accuracy30d: number
+    avgReturn7d: number
+    avgReturn30d: number
+  }>
+}
+
+export function getSignalAccuracy(): Promise<SignalAccuracySummary> {
+  return fetchAPI<SignalAccuracySummary>('/quant/signals/accuracy')
+}
+
+export function evaluateSignals(): Promise<any> {
+  return fetchAPI<any>('/quant/signals/evaluate', { method: 'POST' })
+}
+
 export function getQuantBacktestResults(params: {
   ticker?: string
   strategy?: string
@@ -1021,6 +1051,10 @@ export function getMacroAnalyses(limit = 20): Promise<MacroAnalysis[]> {
 
 export function getMacroGraphData(title: string): Promise<{ nodes: any[], links: any[] }> {
   return fetchAPI<{ nodes: any[], links: any[] }>(`/macro/graph?title=${encodeURIComponent(title)}`)
+}
+
+export function getMacroNodes(hours = 24): Promise<MacroAnalysis[]> {
+  return fetchAPI<MacroAnalysis[]>(`/macro/nodes?hours=${hours}`)
 }
 
 export function triggerMacroAutoDetect(): Promise<{ success: boolean; message: string }> {

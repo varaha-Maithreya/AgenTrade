@@ -44,31 +44,41 @@ def get_lat_lon(location_name: str):
 def extract_locations(title: str, summary: str = "") -> list[dict]:
     """
     Find geopolitical entities (GPE) in the text and return their coordinates.
-    Returns the most prominent location found.
+    Returns unique locations found, prioritized by title and mention order.
     """
     full_text = f"{title} {summary}".strip()
     doc = NLP(full_text)
     
     locations = []
-    seen = set()
+    seen_names = set()
     
-    for ent in doc.ents:
-        if ent.label_ == "GPE":
-            # Ignore if it's a known company alias (e.g. sometimes companies have location names)
-            if ent.text.lower() in COMPANY_ALIASES:
-                continue
-                
-            loc_name = ent.text.strip()
-            if len(loc_name) > 2 and loc_name not in seen:
-                seen.add(loc_name)
-                geo_data = get_lat_lon(loc_name)
-                if geo_data:
-                    locations.append({
-                        "city": loc_name, # Approximation, raw address might be better but harder to parse consistently
-                        "country": None,  # Can extract from geo_data['name'] if needed
-                        "lat": geo_data["lat"],
-                        "lon": geo_data["lon"]
-                    })
+    # Prioritize GPEs found in the title
+    title_doc = NLP(title)
+    gpes = [ent.text.strip() for ent in title_doc.ents if ent.label_ == "GPE"]
+    # Then add GPEs from summary
+    gpes.extend([ent.text.strip() for ent in doc.ents if ent.label_ == "GPE"])
+    
+    # Filter and geocode top 5 unique locations
+    for loc_name in gpes:
+        if len(loc_name) <= 2 or loc_name.lower() in seen_names or loc_name.lower() in COMPANY_ALIASES:
+            continue
+            
+        seen_names.add(loc_name.lower())
+        geo_data = get_lat_lon(loc_name)
+        if geo_data:
+            # Try to extract country from the full address string
+            parts = geo_data["name"].split(",")
+            country = parts[-1].strip() if parts else None
+            
+            locations.append({
+                "city": loc_name,
+                "country": country,
+                "lat": geo_data["lat"],
+                "lon": geo_data["lon"]
+            })
+            
+        if len(locations) >= 5: # Limit to avoid excessive geocoding latency
+            break
     
     return locations
 
