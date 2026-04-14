@@ -170,12 +170,26 @@ export class GeminiService implements OnModuleInit {
     options?: LlmOptions,
   ): Promise<string> {
     try {
-      if (!this.apiKey) throw new Error('No Gemini Key')
-      return await this.chatGemini(messages, options)
-    } catch (err: any) {
       if (this.groqApiKey) {
-        this.logger.log('Gemini chat failed, falling back to Groq...')
-        return this.chatGroq(messages, options)
+        const groqResponse = await this.chatGroq(messages, options)
+        if (!this.isUnavailableMessage(groqResponse)) {
+          return groqResponse
+        }
+        this.logger.warn('Groq chat unavailable, falling back to Gemini...')
+      }
+
+      if (this.apiKey) {
+        return await this.chatGemini(messages, options)
+      }
+      return this.unavailableMessage()
+    } catch (err: any) {
+      this.logger.warn(`Primary chat flow failed: ${err.message}`)
+      if (this.apiKey) {
+        try {
+          return await this.chatGemini(messages, options)
+        } catch (fallbackErr: any) {
+          this.logger.error(`Gemini fallback failed: ${fallbackErr.message}`)
+        }
       }
       return this.unavailableMessage()
     }
@@ -367,12 +381,26 @@ export class GeminiService implements OnModuleInit {
     options?: LlmOptions,
   ): Promise<string> {
     try {
-      if (!this.apiKey) throw new Error('No Gemini Key')
-      return await this.generateGemini(prompt, options)
-    } catch (err: any) {
       if (this.groqApiKey) {
-        this.logger.log('Gemini generation failed, falling back to Groq...')
-        return this.chatGroq([{ role: 'user', content: prompt }], options)
+        const groqResponse = await this.chatGroq([{ role: 'user', content: prompt }], options)
+        if (!this.isUnavailableMessage(groqResponse)) {
+          return groqResponse
+        }
+        this.logger.warn('Groq generation unavailable, falling back to Gemini...')
+      }
+
+      if (this.apiKey) {
+        return await this.generateGemini(prompt, options)
+      }
+      return this.unavailableMessage()
+    } catch (err: any) {
+      this.logger.warn(`Primary generation flow failed: ${err.message}`)
+      if (this.apiKey) {
+        try {
+          return await this.generateGemini(prompt, options)
+        } catch (fallbackErr: any) {
+          this.logger.error(`Gemini generation fallback failed: ${fallbackErr.message}`)
+        }
       }
       return this.unavailableMessage()
     }
@@ -433,6 +461,30 @@ export class GeminiService implements OnModuleInit {
       gemini: { available: this.available },
       groq: this.getGroqUsage(),
     }
+  }
+
+  hasGroqConfigured(): boolean {
+    return Boolean(this.groqApiKey)
+  }
+
+  hasGeminiConfigured(): boolean {
+    return Boolean(this.apiKey)
+  }
+
+  preferredProvider(): 'groq' | 'gemini' | 'none' {
+    if (this.groqApiKey) return 'groq'
+    if (this.apiKey) return 'gemini'
+    return 'none'
+  }
+
+  private isUnavailableMessage(text: string): boolean {
+    const lower = (text || '').toLowerCase()
+    return (
+      lower.includes('llm engine is currently unavailable') ||
+      lower.includes('llm services are currently unavailable') ||
+      lower.includes('please ensure gemini_api_key') ||
+      lower.includes('please ensure groq_api_key')
+    )
   }
 
   private unavailableMessage(): string {

@@ -6,6 +6,7 @@ import axios from 'axios'
 import { PrismaService } from '../prisma/prisma.service'
 import { computeSignalScore, getSourceTrust } from '../signals/scoring/formula'
 import { EmbeddingService } from '../search/embedding.service'
+import { Neo4jService } from '../neo4j/neo4j.service'
 
 interface AnalyzeJob {
   articleId: string
@@ -21,6 +22,7 @@ export class IngestionProcessor extends WorkerHost {
     private prisma: PrismaService,
     private config: ConfigService,
     private embeddingService: EmbeddingService,
+    private neo4jService: Neo4jService,
   ) {
     super()
   }
@@ -71,6 +73,7 @@ export class IngestionProcessor extends WorkerHost {
           sentiment_label: 'neutral',
           sentiment_confidence: 0.5,
           entities: detectedEntities,
+          location: null,
           event_type: 'unknown',
           event_confidence: 0.0,
           matched_keywords: [],
@@ -125,6 +128,99 @@ export class IngestionProcessor extends WorkerHost {
         }
       } catch (embErr) {
         this.logger.error(`Failed to generate embedding for ${articleId}: ${embErr instanceof Error ? embErr.message : String(embErr)}`)
+      }
+
+      // Step 2.8: Sync to Neo4j Graph Database for Causal Analysis
+      if (this.neo4jService.isConfigured) {
+        try {
+          const publishedIso = article.publishedAt.toISOString()
+          // 1. Create/Update Article Node
+          await this.neo4jService.write(
+            `MERGE (a:Article {id: $id}) 
+             SET a.title = $title, a.sentiment = $sentiment, a.eventType = $eventType, a.severity = $severity, a.publishedAt = datetime($publishedAt)`,
+            {
+              id: articleId,
+              title: article.title,
+              sentiment: nlp.sentiment_score,
+              eventType: nlp.event_type,
+              severity: derivedSeverity,
+              publishedAt: publishedIso
+            }
+          )
+
+          // 2. Create/Update Location Node if available
+          if (nlp.location && nlp.location.city) {
+            const locName = nlp.location.city
+            await this.neo4jService.write(
+              `MERGE (l:Location {name: $name})
+               SET l.country = $country, l.lat = $lat, l.lon = $lon
+               WITH l
+               MATCH (a:Article {id: $articleId})
+               MERGE (a)-[:LOCATED_IN]->(l)`,
+              {
+                name: locName,
+                country: nlp.location.country || '',
+                lat: nlp.location.lat || null,
+                lon: nlp.location.lon || null,
+                articleId: articleId
+              }
+            )
+          }
+
+          // 3. Process Entities for Graph
+          for (const entity of nlp.entities || []) {
+            // Find company and sector in PG
+            const comp = await this.prisma.company.findUnique({
+              where: { ticker: entity.ticker },
+              include: { sector: true }
+            })
+            if (comp) {
+              await this.neo4jService.write(
+                `MERGE (c:Company {ticker: $ticker})
+                 SET c.name = $name
+                 WITH c
+                 MATCH (a:Article {id: $articleId})
+                 MERGE (a)-[m:MENTIONS]->(c)
+                 SET m.relevance = $relevance`,
+                {
+                  ticker: comp.ticker,
+                  name: comp.name,
+                  articleId: articleId,
+                  relevance: entity.relevance_score
+                }
+              )
+              if (comp.sector) {
+                await this.neo4jService.write(
+                  `MERGE (s:Sector {slug: $slug})
+                   SET s.name = $name
+                   WITH s
+                   MATCH (c:Company {ticker: $ticker})
+                   MERGE (c)-[:BELONGS_TO]->(s)`,
+                  {
+                    slug: comp.sector.slug,
+                    name: comp.sector.name,
+                    ticker: comp.ticker
+                  }
+                )
+                // Direct edge Article -> Sector (Impact)
+                await this.neo4jService.write(
+                  `MATCH (a:Article {id: $articleId})
+                   MATCH (s:Sector {slug: $slug})
+                   MERGE (a)-[i:IMPACTS]->(s)
+                   SET i.sentiment = $sentiment, i.relevance = $relevance`,
+                  {
+                    articleId: articleId,
+                    slug: comp.sector.slug,
+                    sentiment: nlp.sentiment_score,
+                    relevance: entity.relevance_score
+                  }
+                )
+              }
+            }
+          }
+        } catch (graphErr) {
+          this.logger.error(`Graph DB Sync failed for article ${articleId}: ${graphErr instanceof Error ? graphErr.message : String(graphErr)}`)
+        }
       }
 
       // Step 3: Process each entity found in the article

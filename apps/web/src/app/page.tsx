@@ -12,9 +12,9 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined>
 
 export default async function DashboardPage() {
   const [overview, signals, topFactors] = await Promise.all([
-    withTimeout(getOverview(), 2000),
-    withTimeout(getSignals({ limit: 25 }), 2000),
-    withTimeout(getTopMultiFactor(), 2000),
+    withTimeout(getOverview(), 10000),
+    withTimeout(getSignals({ limit: 25 }), 3500),
+    withTimeout(getTopMultiFactor(), 3500),
   ])
 
   return (

@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { PrismaService } from '../prisma/prisma.service'
 import { GeminiService } from '../llm/gemini.service'
+import { Neo4jService } from '../neo4j/neo4j.service'
 import { INDUSTRY_GRAPH } from '../config/industry-graph'
 
 @Injectable()
@@ -10,6 +11,7 @@ export class CausalService {
   constructor(
     private prisma: PrismaService,
     private gemini: GeminiService,
+    private neo4j: Neo4jService,
   ) {}
 
   async analyzeMacroEvent(event: {
@@ -25,6 +27,35 @@ export class CausalService {
     const holdings = await this.prisma.portfolioHolding.findMany({
       include: { company: { include: { sector: true } } },
     })
+
+    // Graph DB Traversal (Context-Augmented Generation)
+    let graphContext = 'No Graph Data Available'
+    let eventLocation = null
+    try {
+      if (this.neo4j.isConfigured) {
+        const result = await this.neo4j.read(
+          `MATCH (a:Article {title: $title})
+           OPTIONAL MATCH (a)-[:LOCATED_IN]->(l:Location)
+           OPTIONAL MATCH (a)-[m:MENTIONS]->(c:Company)-[:BELONGS_TO]->(s:Sector)
+           RETURN l.name as location, l.lat as lat, l.lon as lon, 
+                  collect(DISTINCT s.name) as sectors, 
+                  collect(DISTINCT c.ticker) as tickers`,
+          { title: event.title }
+        )
+        if (result.records.length > 0) {
+          const r = result.records[0]
+          const loc = r.get('location')
+          if (loc) {
+            eventLocation = { name: loc, lat: r.get('lat'), lon: r.get('lon') }
+          }
+          const sectors = r.get('sectors')
+          const tickers = r.get('tickers')
+          graphContext = `Graph Traversal Results:\nLocation: ${loc || 'Global'}\nDirectly Mentioned Entities: ${tickers.join(', ')}\nDirectly Impacted Sectors: ${sectors.join(', ')}`
+        }
+      }
+    } catch (err) {
+      this.logger.warn(`Graph traversal failed for ${event.title}`)
+    }
 
     // Get the causal graph for this event type
     const graph = INDUSTRY_GRAPH[event.eventType] || INDUSTRY_GRAPH['geopolitical_tension']
@@ -73,9 +104,12 @@ EVENT HEADLINE: ${event.title}
 DECLARED TYPE: ${event.eventType === 'unknown' ? 'needs classification' : event.eventType}
 SEVERITY: ${event.severity}
 
+GRAPH DATABASE CAUSAL CONTEXT:
+${graphContext}
+
 STEP 1 — CLASSIFY the event type if "unknown". Choose from: rate_decision, earnings_beat, earnings_miss, geopolitical_tension, regulatory_change, supply_shock, merger_acquisition, economic_data, commodity_shock, currency_crisis, bankruptcy, sector_rotation, or other.
 
-STEP 2 — MAP the industry causal chain. Based on the event, determine which sectors and stocks are affected.
+STEP 2 — MAP the industry causal chain. Based on the event and the Graph Context, determine which sectors and stocks are affected (First, Second, and Third order effects).
 
 INDUSTRY KNOWLEDGE BASE (pre-computed impact graph for this event type):
 ${Array.isArray(graph)
@@ -96,6 +130,7 @@ Respond ONLY with valid JSON in this exact format:
   "headline": "One sentence: what happened and what it means for markets",
   "severity": "low|medium|high|critical",
   "eventType": "the classified event type",
+  "location": { "name": "City/Country", "lat": 0.0, "lon": 0.0 },
   "causalChain": [
     { "step": 1, "cause": "specific thing that happened", "effect": "direct market consequence", "timeline": "immediate|days|weeks|months" },
     { "step": 2, "cause": "consequence from step 1", "effect": "second-order effect", "timeline": "days|weeks|months" },
@@ -114,7 +149,7 @@ Respond ONLY with valid JSON in this exact format:
   "timeHorizon": "short-term|medium-term|long-term"
 }
 
-Rules: Use real ticker symbols. Every claim must be tied to the event. No vague generalities. Confidence values must be 0.0-1.0 numbers.`
+Rules: Use real ticker symbols. Every claim must be tied to the event. No vague generalities. Confidence values must be 0.0-1.0 numbers. If location is provided in Graph Context, echo it back in the location object.`
 
     try {
       const text = await this.gemini.generate(prompt, { temperature: 0.2, maxTokens: 2500 })
@@ -127,6 +162,11 @@ Rules: Use real ticker symbols. Every claim must be tied to the event. No vague 
 
       // Use classified eventType if original was unknown
       const resolvedEventType = event.eventType === 'unknown' ? (analysis.eventType || 'general') : event.eventType
+      
+      // Override analysis location if we had exact coordinates from Graph DB
+      if (eventLocation) {
+        analysis.location = eventLocation
+      }
 
       // Save to database
       const saved = await this.prisma.causalChain.create({
@@ -143,6 +183,7 @@ Rules: Use real ticker symbols. Every claim must be tied to the event. No vague 
           timeHorizon:   analysis.timeHorizon,
           rawResponse:   text,
           analyzedAt:    new Date(),
+          locationData:  analysis.location ? JSON.stringify(analysis.location) : null,
         },
       })
 
@@ -172,6 +213,7 @@ Rules: Use real ticker symbols. Every claim must be tied to the event. No vague 
       watchlistTickers:  JSON.parse(r.watchlistTickers  || '[]'),
       keyRisks:      JSON.parse(r.keyRisks      || '[]'),
       timeHorizon:   r.timeHorizon,
+      location:      r.locationData ? JSON.parse(r.locationData) : null,
       analyzedAt:    r.analyzedAt,
     }))
   }
@@ -199,6 +241,65 @@ Rules: Use real ticker symbols. Every claim must be tied to the event. No vague 
       } catch (err) {
         this.logger.warn(`Auto-analysis failed for article ${article.id}`)
       }
+    }
+  }
+
+  async getGraphDataForEvent(title: string) {
+    if (!this.neo4j.isConfigured) return { nodes: [], links: [] }
+
+    try {
+      const result = await this.neo4j.read(
+        `MATCH (a:Article {title: $title})
+         OPTIONAL MATCH (a)-[m:MENTIONS]->(c:Company)
+         OPTIONAL MATCH (c)-[b:BELONGS_TO]->(s:Sector)
+         OPTIONAL MATCH (a)-[i:IMPACTS]->(s2:Sector)
+         OPTIONAL MATCH (a)-[l:LOCATED_IN]->(loc:Location)
+         RETURN a, m, c, b, s, i, s2, l, loc`,
+        { title }
+      )
+      
+      const nodes = new Map<string, any>()
+      const links: any[] = []
+
+      for (const record of result.records) {
+        const a = record.get('a')
+        if (a) nodes.set(a.elementId, { id: a.elementId, label: 'Article', ...a.properties })
+
+        const c = record.get('c')
+        if (c) nodes.set(c.elementId, { id: c.elementId, label: 'Company', ...c.properties })
+
+        const s = record.get('s')
+        if (s) nodes.set(s.elementId, { id: s.elementId, label: 'Sector', ...s.properties })
+
+        const s2 = record.get('s2')
+        if (s2) nodes.set(s2.elementId, { id: s2.elementId, label: 'Sector', ...s2.properties })
+        
+        const loc = record.get('loc')
+        if (loc) nodes.set(loc.elementId, { id: loc.elementId, label: 'Location', ...loc.properties })
+
+        const m = record.get('m')
+        if (a && c && m) links.push({ source: a.elementId, target: c.elementId, type: 'MENTIONS', ...m.properties })
+
+        const b = record.get('b')
+        if (c && s && b) links.push({ source: c.elementId, target: s.elementId, type: 'BELONGS_TO', ...b.properties })
+
+        const i = record.get('i')
+        if (a && s2 && i) links.push({ source: a.elementId, target: s2.elementId, type: 'IMPACTS', ...i.properties })
+        
+        const lRel = record.get('l')
+        if (a && loc && lRel) links.push({ source: a.elementId, target: loc.elementId, type: 'LOCATED_IN' })
+      }
+
+      // Deduplicate links based on source/target
+      const uniqueLinks = links.filter((v, i, a) => a.findIndex(t => (t.source === v.source && t.target === v.target)) === i)
+
+      return {
+        nodes: Array.from(nodes.values()),
+        links: uniqueLinks
+      }
+    } catch (err) {
+      this.logger.error(`Failed to fetch graph data for event: ${err.message}`)
+      return { nodes: [], links: [] }
     }
   }
 }

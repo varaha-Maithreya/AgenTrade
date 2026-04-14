@@ -6,6 +6,25 @@ networks:
 
 services:
 
+  neo4j:
+    image: neo4j:5
+    container_name: agentrade_neo4j
+    restart: unless-stopped
+    networks:
+      - agentrade
+    environment:
+      NEO4J_AUTH: neo4j/agentrade_neo4j_secret
+    ports:
+      - "7474:7474" # HTTP
+      - "7687:7687" # Bolt
+    volumes:
+      - neo4j_data:/data
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:7474/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   postgres:
     image: postgres:16
     container_name: agentrade_postgres
@@ -167,5 +186,6 @@ services:
 volumes:
   postgres_data:
   redis_data:
+  neo4j_data:
   prometheus_data:
   grafana_data:

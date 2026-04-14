@@ -9,9 +9,16 @@ import { clsx } from 'clsx'
 interface Props {
   widget: WidgetState
   children: React.ReactNode
+  dragHandleClassName?: string
+  cancelDragSelector?: string
 }
 
-export function WidgetWindow({ widget, children }: Props) {
+export function WidgetWindow({
+  widget,
+  children,
+  dragHandleClassName = 'window-drag-handle',
+  cancelDragSelector,
+}: Props) {
   const { updateWidget, bringToFront, closeWidget } = useWorkspace()
   const [refreshKey, setRefreshKey] = React.useState(0)
 
@@ -33,7 +40,8 @@ export function WidgetWindow({ widget, children }: Props) {
       }}
       onDragStart={() => bringToFront(widget.id)}
       onMouseDown={() => bringToFront(widget.id)}
-      dragHandleClassName="window-drag-handle"
+      dragHandleClassName={dragHandleClassName}
+      cancel={cancelDragSelector}
       bounds="parent"
       minWidth={200}
       minHeight={100}
@@ -47,7 +55,7 @@ export function WidgetWindow({ widget, children }: Props) {
         <div 
           className={clsx(
             "window-header flex items-center justify-between shrink-0 select-none",
-            "window-drag-handle"
+            dragHandleClassName
           )}
         >
           <div className="flex items-center gap-2 overflow-hidden">

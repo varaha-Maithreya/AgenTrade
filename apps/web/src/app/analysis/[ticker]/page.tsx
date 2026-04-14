@@ -31,7 +31,7 @@ export default async function AnalysisPage({ params }: Props) {
   }
 
   try {
-    data = await getAnalysis(ticker.toUpperCase())
+    data = await getAnalysis(ticker.toUpperCase(), 365)
   } catch {
     return (
       <div className="p-8 text-center">

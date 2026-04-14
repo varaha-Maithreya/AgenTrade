@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { Search } from 'lucide-react'
 
 interface IndexQuote {
   ticker: string
@@ -80,6 +81,13 @@ export function MarketStrip() {
 
   return (
     <div className="h-8 flex-shrink-0 flex items-center bg-bg-base border-b border-border overflow-x-auto">
+      <button
+        onClick={() => window.dispatchEvent(new CustomEvent('openGlobalSearch'))}
+        title="Search (Ctrl+K)"
+        className="h-full px-3 border-r border-border text-text-muted hover:text-accent hover:bg-bg-elevated transition-colors"
+      >
+        <Search className="w-3.5 h-3.5" />
+      </button>
       {loading ? (
         <div className="px-4 text-[10px] text-text-muted tracking-wider animate-pulse">
           LOADING MARKET DATA…

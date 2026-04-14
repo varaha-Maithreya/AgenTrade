@@ -29,7 +29,7 @@ export function ChatWindow({ ticker }: Props) {
     setInput('')
     setLoading(true)
      try {
-       const res = await postChat(userMsg.content, messages.slice(-10))
+       const res = await postChat(userMsg.content, messages.slice(-10), ticker)
        // Handle potential API response variations
        const assistantContent = res.response || res.reply || 'No response'
        const toolsUsed = Array.isArray(res.toolsUsed) ? res.toolsUsed : []

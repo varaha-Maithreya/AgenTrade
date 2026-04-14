@@ -296,13 +296,20 @@ export class QuantController {
     }
 
     try {
+      const parsedStartDate = new Date(startDate)
+      const parsedEndDate = new Date(endDate)
+
       // JIT
-      await this.priceService.ensurePriceData(ticker.toUpperCase())
+      await this.priceService.ensurePriceData(ticker.toUpperCase(), {
+        startDate: parsedStartDate,
+        endDate: parsedEndDate,
+        interval: '1d',
+      })
 
       return await this.backtestService.runBacktest({
         ticker: ticker.toUpperCase(),
-        startDate: new Date(startDate),
-        endDate: new Date(endDate),
+        startDate: parsedStartDate,
+        endDate: parsedEndDate,
         strategy,
         initialCapital: initialCapital || 100000,
       })

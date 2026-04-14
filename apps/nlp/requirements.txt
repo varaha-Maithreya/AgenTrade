@@ -77,3 +77,4 @@ wrapt==2.1.2
 yfinance==1.2.0
 timesfm==1.2.0
 jax[cpu]
+geopy==2.4.1

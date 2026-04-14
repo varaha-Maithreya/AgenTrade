@@ -19,7 +19,7 @@ except ImportError:
     HAS_TIMESFM = False
 
 from services.sentiment import analyze_sentiment, SENTIMENT_PIPELINE, _loading, _load_error
-from services.ner import extract_entities
+from services.ner import extract_entities, extract_locations
 from services.classifier import classify_event
 
 # ── TimesFM Model Setup ──────────────────────────────────────
@@ -63,12 +63,19 @@ class EntityResult(BaseModel):
     mention_count: int
     in_title: bool
 
+class LocationResult(BaseModel):
+    city: str | None = None
+    country: str | None = None
+    lat: float | None = None
+    lon: float | None = None
+
 class AnalyzeResponse(BaseModel):
     article_id: str
     sentiment_label: str        
     sentiment_score: float      
     sentiment_confidence: float 
     entities: list[EntityResult]
+    location: LocationResult | None = None
     event_type: str             
     event_confidence: float
     matched_keywords: list[str]
@@ -115,6 +122,10 @@ def analyze_article(request: AnalyzeRequest):
         sentiment = analyze_sentiment(text_for_sentiment)
         entities_raw = extract_entities(request.title, request.summary)
         entities = [EntityResult(**e) for e in entities_raw]
+        
+        locations = extract_locations(request.title, request.summary)
+        loc_res = LocationResult(**locations[0]) if locations else None
+        
         classification = classify_event(request.title, request.summary)
 
         return AnalyzeResponse(
@@ -123,6 +134,7 @@ def analyze_article(request: AnalyzeRequest):
             sentiment_score=sentiment["score"],
             sentiment_confidence=sentiment["confidence"],
             entities=entities,
+            location=loc_res,
             event_type=classification["event_type"],
             event_confidence=classification["confidence"],
             matched_keywords=classification["matched_keywords"],
@@ -135,6 +147,7 @@ def analyze_article(request: AnalyzeRequest):
             sentiment_score=0.0,
             sentiment_confidence=0.0,
             entities=[],
+            location=None,
             event_type="unknown",
             event_confidence=0.0,
             matched_keywords=[],

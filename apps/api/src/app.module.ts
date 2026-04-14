@@ -50,11 +50,14 @@ import { MetricsModule } from './common/metrics/metrics.module'
 import { LlmModule } from './llm/llm.module'
 import { ScreenerModule } from './screener/screener.module'
 import { WebullModule } from './webull/webull.module'
+import { FmpModule } from './fmp/fmp.module'
 import { CorrelationInterceptor } from './common/correlation.interceptor'
 import { CorrelationMiddleware } from './common/logging/correlation.middleware'
+import { Neo4jModule } from './neo4j/neo4j.module'
 
 @Module({
   imports: [
+    Neo4jModule,
     ConfigModule.forRoot({ isGlobal: true }),
     ScheduleModule.forRoot(),
 
@@ -112,6 +115,7 @@ import { CorrelationMiddleware } from './common/logging/correlation.middleware'
     LlmModule,
     ScreenerModule,
     WebullModule,
+    FmpModule,
     DataSourceModule,
   ],
   providers: [

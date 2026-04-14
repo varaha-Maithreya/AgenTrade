@@ -31,4 +31,12 @@ export class CausalController {
     await this.causalService.detectAndAnalyzeHighSeverityEvents()
     return { success: true, message: 'Auto-detection complete' }
   }
+
+  // GET /api/macro/graph
+  // Fetch Neo4j graph nodes and edges for an event title
+  @Get('graph')
+  async getGraphData(@Query('title') title: string) {
+    if (!title) return { nodes: [], links: [] }
+    return this.causalService.getGraphDataForEvent(title)
+  }
 }

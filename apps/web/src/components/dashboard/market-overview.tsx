@@ -51,7 +51,7 @@ export function MarketOverview({ data }: Props) {
       <div className="flex-1 overflow-y-auto custom-scrollbar p-3">
         <div className="grid grid-cols-2 gap-x-4 gap-y-3">
           {(data.sectorHeatmap ?? []).map(sector => (
-            <button key={sector.slug} onClick={() => dispatchOpenWindow('ANALYSIS', sector.sectorName ?? sector.name ?? '', { ticker: sector.topTicker || 'SPY' })} className="group flex flex-col text-left w-full">
+            <button key={sector.slug} onClick={() => dispatchOpenWindow('SECTOR', sector.sectorName ?? sector.name ?? '', { slug: sector.slug })} className="group flex flex-col text-left w-full">
               <span className="text-[9px] font-bold text-text-muted truncate uppercase tracking-tight group-hover:text-accent transition-colors">
                 {sector.sectorName ?? sector.name}
               </span>

@@ -82,22 +82,18 @@ export class ChatService {
   }
 
   async getStatus() {
+    const preferred = this.gemini.preferredProvider()
     return {
       available: this.gemini.available,
-      model: this.gemini.available ? (this.gemini.getTokenStats().gemini.available ? 'gemini-2.0-flash' : 'groq/llama-3.3-70b') : 'unavailable',
+      model: preferred === 'groq' ? 'groq/llama-3.3-70b' : preferred === 'gemini' ? 'gemini-2.0-flash' : 'unavailable',
+      preferredProvider: preferred,
       stats: this.gemini.getTokenStats()
     }
   }
 
   async chat(message: string, history: { role: string; content: string }[] = [], userId = 'anonymous', sessionId?: string): Promise<ChatResponse> {
     if (!this.gemini.available) {
-      return {
-        response: "LLM services are currently unavailable. Please ensure GEMINI_API_KEY or GROQ_API_KEY is configured.",
-        toolsUsed: [],
-        toolsCount: 0,
-        model: 'none',
-        timestamp: new Date().toISOString(),
-      }
+      return this.deterministicFallbackResponse(message)
     }
 
     const turns: { role: string; content: string }[] = [
@@ -113,12 +109,15 @@ export class ChatService {
       const llmResponse = await this.callGemini(turns)
       const toolCall = this.parseToolCall(llmResponse)
       if (!toolCall) {
+        if (this.isUnavailableResponse(llmResponse)) {
+          return this.deterministicFallbackResponse(message)
+        }
         if (sessionId) await (this as any).memory?.setActivity(userId, sessionId, 'Finalizing response...')
         return { 
           response: llmResponse, 
           toolsUsed: toolsInvoked,
           toolsCount: toolCallCount, 
-          model: this.gemini.getTokenStats().gemini.available ? 'gemini-2.0-flash' : 'groq',
+          model: this.gemini.preferredProvider() === 'groq' ? 'groq/llama-3.3-70b' : 'gemini-2.0-flash',
           timestamp: new Date().toISOString() 
         }
       }
@@ -141,11 +140,14 @@ export class ChatService {
 
     if (sessionId) await (this as any).memory?.setActivity(userId, sessionId, 'Generating final analysis...')
     const finalResponse = await this.callGemini(turns)
+    if (this.isUnavailableResponse(finalResponse)) {
+      return this.deterministicFallbackResponse(message)
+    }
     return { 
       response: finalResponse, 
       toolsUsed: toolsInvoked,
       toolsCount: toolCallCount, 
-      model: this.gemini.getTokenStats().gemini.available ? 'gemini-2.0-flash' : 'groq',
+      model: this.gemini.preferredProvider() === 'groq' ? 'groq/llama-3.3-70b' : 'gemini-2.0-flash',
       timestamp: new Date().toISOString() 
     }
   }
@@ -167,12 +169,15 @@ export class ChatService {
       const llmResponse = await this.callGemini(turns)
       const toolCall = this.parseToolCall(llmResponse)
       if (!toolCall) {
+        if (this.isUnavailableResponse(llmResponse)) {
+          return this.deterministicFallbackResponse(message, t)
+        }
         if (sessionId) await (this as any).memory?.setActivity(userId, sessionId, `Finalizing ${t} research...`)
         return { 
           response: llmResponse, 
           toolsUsed: toolsInvoked,
           toolsCount: toolCallCount, 
-          model: this.gemini.getTokenStats().gemini.available ? 'gemini-2.0-flash' : 'groq',
+          model: this.gemini.preferredProvider() === 'groq' ? 'groq/llama-3.3-70b' : 'gemini-2.0-flash',
           timestamp: new Date().toISOString() 
         }
       }
@@ -194,11 +199,15 @@ export class ChatService {
     }
 
     if (sessionId) await (this as any).memory?.setActivity(userId, sessionId, 'Wrapping up analysis...')
+    const finalTickerResponse = await this.callGemini(turns)
+    if (this.isUnavailableResponse(finalTickerResponse)) {
+      return this.deterministicFallbackResponse(message, t)
+    }
     return { 
-      response: await this.callGemini(turns), 
+      response: finalTickerResponse, 
       toolsUsed: toolsInvoked,
       toolsCount: toolCallCount, 
-      model: this.gemini.getTokenStats().gemini.available ? 'gemini-2.0-flash' : 'groq',
+      model: this.gemini.preferredProvider() === 'groq' ? 'groq/llama-3.3-70b' : 'gemini-2.0-flash',
       timestamp: new Date().toISOString() 
     }
   }
@@ -272,6 +281,100 @@ ${toolList}`
 
   private async callGemini(messages: any[]) {
     return this.gemini.chat(messages, { temperature: 0.2 })
+  }
+
+  private isUnavailableResponse(text: string) {
+    const lower = (text || '').toLowerCase()
+    return (
+      lower.includes('llm engine is currently unavailable') ||
+      lower.includes('llm services are currently unavailable') ||
+      lower.includes('please ensure gemini_api_key') ||
+      lower.includes('please ensure groq_api_key')
+    )
+  }
+
+  private extractTickerFromMessage(message: string): string | null {
+    const match = message.toUpperCase().match(/\b[A-Z]{1,5}\b/g)
+    if (!match?.length) return null
+    const skip = new Set(['TOP', 'TODAY', 'SIGNALS', 'RISK', 'MACRO', 'NEWS', 'THE', 'AND', 'WITH'])
+    const ticker = match.find((token) => !skip.has(token))
+    return ticker || null
+  }
+
+  private async deterministicFallbackResponse(message: string, forcedTicker?: string): Promise<ChatResponse> {
+    const now = new Date().toISOString()
+    const msg = (message || '').toLowerCase()
+
+    if (msg.includes('top signals') || msg.includes('signals today')) {
+      const signals = await this.prisma.signal.findMany({
+        where: {
+          generatedAt: {
+            gte: new Date(Date.now() - 24 * 60 * 60 * 1000),
+          },
+        },
+        orderBy: [
+          { score: 'desc' },
+          { generatedAt: 'desc' },
+        ],
+        take: 8,
+      })
+
+      const lines = signals.map((s, idx) => {
+        const ts = new Date(s.generatedAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+        return `${idx + 1}. ${s.ticker} | ${s.label} | score ${s.score.toFixed(1)} | ${ts}`
+      })
+
+      const response = lines.length
+        ? `Top signals in the last 24h:\n${lines.join('\n')}\n\nLLM is rate-limited right now, so this is a deterministic feed response.`
+        : 'No signals generated in the last 24h. Ingestion may still be warming up.'
+
+      return {
+        response,
+        toolsUsed: ['deterministic_signal_feed'],
+        toolsCount: 1,
+        model: 'deterministic-fallback',
+        timestamp: now,
+      }
+    }
+
+    const requestedTicker = (forcedTicker || this.extractTickerFromMessage(message) || '').toUpperCase()
+    if (requestedTicker) {
+      const [quote, score] = await Promise.all([
+        this.prisma.stockQuote.findFirst({
+          where: { ticker: requestedTicker },
+          orderBy: { fetchedAt: 'desc' },
+        }),
+        this.prisma.multiFactorScore.findFirst({
+          where: { ticker: requestedTicker },
+          orderBy: { computedAt: 'desc' },
+        }),
+      ])
+
+      if (quote || score) {
+        const response = [
+          `${requestedTicker} snapshot (deterministic fallback):`,
+          quote ? `Price: ${quote.price.toFixed(2)} (${quote.changePct.toFixed(2)}%)` : 'Price: unavailable',
+          score ? `Multi-factor: ${score.finalScore.toFixed(1)} (${score.finalLabel})` : 'Multi-factor: unavailable',
+          'LLM is temporarily rate-limited; retry in a minute for full AI reasoning.',
+        ].join('\n')
+
+        return {
+          response,
+          toolsUsed: ['deterministic_ticker_snapshot'],
+          toolsCount: 1,
+          model: 'deterministic-fallback',
+          timestamp: now,
+        }
+      }
+    }
+
+    return {
+      response: 'LLM providers are temporarily rate-limited. You can still ask for Top signals today? or Analyze <TICKER> and I will return deterministic results from live database data.',
+      toolsUsed: [],
+      toolsCount: 0,
+      model: 'deterministic-fallback',
+      timestamp: now,
+    }
   }
 
   private buildToolRegistry(): ToolDefinition[] {

@@ -536,6 +536,7 @@ export class BacktestService {
     const allPrices = await this.prisma.priceHistory.findMany({
       where: {
         ticker: { in: tickers },
+        interval: '1d',
         date: { gte: new Date(earliestSignal.getTime() - 35 * 24 * 60 * 60 * 1000), lte: latestNeeded },
       },
       orderBy: [{ ticker: 'asc' }, { date: 'asc' }],
@@ -795,7 +796,14 @@ export class BacktestService {
 
   private async fetchPriceHistory(ticker: string, start: Date, end: Date): Promise<PricePoint[]> {
     const records = await this.prisma.priceHistory.findMany({
-      where: { ticker, date: { gte: start, lte: end } },
+      where: {
+        ticker,
+        interval: '1d',
+        date: {
+          gte: this.startOfUtcDay(start),
+          lte: this.endOfUtcDay(end),
+        },
+      },
       orderBy: { date: 'asc' },
     })
 
@@ -838,6 +846,14 @@ export class BacktestService {
 
     // Only return if within 3 days of target
     return closest && closestDist <= 3 * 24 * 60 * 60 * 1000 ? closest.close : null
+  }
+
+  private startOfUtcDay(date: Date): Date {
+    return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 0, 0, 0, 0))
+  }
+
+  private endOfUtcDay(date: Date): Date {
+    return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 23, 59, 59, 999))
   }
 
   private daysBetween(a: Date, b: Date): number {

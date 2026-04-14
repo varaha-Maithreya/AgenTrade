@@ -11,6 +11,7 @@ const FMP = 'https://financialmodelingprep.com/stable'
 @Injectable()
 export class PriceService {
   private readonly logger = new Logger(PriceService.name)
+  private static readonly DAILY_COVERAGE_TOLERANCE_DAYS = 3
   private key: string
 
   constructor(
@@ -42,19 +43,32 @@ export class PriceService {
     return company.id
   }
 
-  async ensurePriceData(ticker: string) {
-    const companyId = await this.ensureTickerExists(ticker)
+  async ensurePriceData(
+    ticker: string,
+    coverage?: { startDate?: Date; endDate?: Date; interval?: '1d' | '15min' },
+  ) {
+    const normalizedTicker = ticker.toUpperCase()
+    const companyId = await this.ensureTickerExists(normalizedTicker)
     
-    const latest = await this.getLatestQuote(ticker)
+    const latest = await this.getLatestQuote(normalizedTicker)
     const fifteenMinsAgo = new Date(Date.now() - 15 * 60 * 1000)
     
     if (!latest || latest.fetchedAt < fifteenMinsAgo) {
-      await this.fetchSingleQuote(companyId, ticker)
+      await this.fetchSingleQuote(companyId, normalizedTicker)
     }
 
-    const historyCount = await this.prisma.priceHistory.count({ where: { ticker, interval: '1d' } })
-    if (historyCount < 30) {
-      await this.fetchDailyHistory(companyId, ticker)
+    const interval = coverage?.interval ?? '1d'
+    if (interval !== '1d') {
+      return
+    }
+
+    const historyCount = await this.prisma.priceHistory.count({ where: { ticker: normalizedTicker, interval: '1d' } })
+    const hasCoverage = coverage?.startDate || coverage?.endDate
+      ? await this.hasDailyCoverage(normalizedTicker, coverage.startDate, coverage.endDate)
+      : true
+
+    if (historyCount < 30 || !hasCoverage) {
+      await this.fetchDailyHistory(companyId, normalizedTicker)
     }
   }
 
@@ -240,6 +254,52 @@ export class PriceService {
     } catch (err: any) {
       this.logger.error(`Complete history failure for ${ticker}: ${err.message}`)
     }
+  }
+
+  private async hasDailyCoverage(ticker: string, startDate?: Date, endDate?: Date): Promise<boolean> {
+    if (!startDate && !endDate) {
+      return true
+    }
+
+    const tolerance = PriceService.DAILY_COVERAGE_TOLERANCE_DAYS
+    const boundaryChecks = [
+      startDate ? this.hasDailyBoundaryNear(ticker, startDate, tolerance) : Promise.resolve(true),
+      endDate ? this.hasDailyBoundaryNear(ticker, endDate, tolerance) : Promise.resolve(true),
+    ]
+
+    const [hasStart, hasEnd] = await Promise.all(boundaryChecks)
+    return hasStart && hasEnd
+  }
+
+  private async hasDailyBoundaryNear(ticker: string, targetDate: Date, toleranceDays: number): Promise<boolean> {
+    const lowerBound = this.shiftUtcDays(this.startOfUtcDay(targetDate), -toleranceDays)
+    const upperBound = this.shiftUtcDays(this.endOfUtcDay(targetDate), toleranceDays)
+
+    const nearby = await this.prisma.priceHistory.findFirst({
+      where: {
+        ticker,
+        interval: '1d',
+        date: { gte: lowerBound, lte: upperBound },
+      },
+      orderBy: { date: 'asc' },
+      select: { id: true },
+    })
+
+    return Boolean(nearby)
+  }
+
+  private startOfUtcDay(date: Date): Date {
+    return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 0, 0, 0, 0))
+  }
+
+  private endOfUtcDay(date: Date): Date {
+    return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 23, 59, 59, 999))
+  }
+
+  private shiftUtcDays(date: Date, days: number): Date {
+    const shifted = new Date(date)
+    shifted.setUTCDate(shifted.getUTCDate() + days)
+    return shifted
   }
 
   private async storeHistory(companyId: string, ticker: string, candles: any[]) {

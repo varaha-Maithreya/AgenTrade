@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Logger } from '@nestjs/common'
+import { Controller, Get, Param, Logger, Query } from '@nestjs/common'
 import { PrismaService } from '../prisma/prisma.service'
 import { EntryExitService } from '../entryexit/entryexit.service'
 import { PriceService } from '../prices/price.service'
@@ -24,8 +24,10 @@ export class AnalysisController {
   // GET /api/analysis/:ticker
   // Returns all analysis layers for one stock
   @Get(':ticker')
-  async getAnalysis(@Param('ticker') ticker: string) {
+  async getAnalysis(@Param('ticker') ticker: string, @Query('days') days?: string) {
     const t = ticker.toUpperCase()
+    const parsedDays = Number.parseInt(days ?? '365', 10)
+    const historyDays = Number.isFinite(parsedDays) ? Math.min(Math.max(parsedDays, 30), 2000) : 365
     const start = Date.now()
     this.logger.log(`[ANALYSIS] Starting deep scan for ${t}`)
     
@@ -73,7 +75,7 @@ export class AnalysisController {
           this.prisma.priceHistory.findMany({
             where: { ticker: t },
             orderBy: { date: 'desc' },
-            take: 30,
+            take: historyDays,
           }),
           this.insiderService.getInsiderActivity(t).catch(err => {
             this.logger.warn(`[ANALYSIS] Insider fetch failed for ${t}: ${err.message}`)

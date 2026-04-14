@@ -454,8 +454,8 @@ export function getPriceHistory(ticker: string, days = 30): Promise<PricePoint[]
   )
 }
 
-export function getAnalysis(ticker: string): Promise<AnalysisData> {
-  return fetchAPI<AnalysisData>(`/analysis/${ticker.toUpperCase()}`)
+export function getAnalysis(ticker: string, days = 365): Promise<AnalysisData> {
+  return fetchAPI<AnalysisData>(`/analysis/${ticker.toUpperCase()}?days=${days}`)
 }
 
 // ── Search ──
@@ -726,6 +726,147 @@ export interface KalmanResult {
   signalToNoise: number
 }
 
+export interface MonteCarloConfidenceBand {
+  day: number
+  p5: number
+  p10: number
+  p25: number
+  p50: number
+  p75: number
+  p90: number
+  p95: number
+}
+
+export interface MonteCarloStockResult {
+  ticker: string
+  currentPrice: number
+  mu: number
+  sigma: number
+  days: number
+  numSimulations: number
+  endPricePercentiles: {
+    p5: number
+    p10: number
+    p25: number
+    p50: number
+    p75: number
+    p90: number
+    p95: number
+  }
+  expectedEndPrice: number
+  confidenceBands: MonteCarloConfidenceBand[]
+}
+
+export interface RegressionForecastPoint {
+  day: number
+  date: string
+  price: number
+  upper95: number
+  lower95: number
+}
+
+export interface RegressionForecastResult {
+  ticker: string
+  lookbackDays: number
+  forecastDays: number
+  slope: number
+  intercept: number
+  rSquared: number
+  stdError: number
+  currentPrice: number
+  forecast: RegressionForecastPoint[]
+  dailyDriftPct: number
+  annualizedPct: number
+  trendDirection: 'up' | 'down' | 'flat'
+  rSquaredLabel: string
+}
+
+export interface TimesFMForecastPoint {
+  step: number
+  price: number
+}
+
+export interface TimesFMForecastResult {
+  ticker?: string
+  current_price?: number
+  currentPrice?: number
+  lastPrice?: number
+  forecast?: TimesFMForecastPoint[]
+  metrics?: {
+    institutional_confidence?: number
+  }
+}
+
+export interface QuantBacktestTrade {
+  entryDate: string
+  exitDate: string | null
+  entryPrice: number
+  exitPrice: number | null
+  shares: number
+  pnl: number
+  pnlPct: number
+  holdDays: number
+  status: 'open' | 'closed'
+}
+
+export interface QuantBacktestResult {
+  id?: string
+  strategy: string
+  ticker: string
+  startDate: string
+  endDate: string
+  initialCapital: number
+  finalCapital: number
+  totalReturn: number
+  cagr: number
+  sharpeRatio: number | null
+  maxDrawdown: number
+  winRate: number
+  profitFactor: number | null
+  totalTrades: number
+  winningTrades: number
+  losingTrades: number
+  avgHoldDays: number | null
+  trades?: QuantBacktestTrade[]
+  runAt?: string
+}
+
+export interface OptionChainLeg {
+  strike: number
+  moneyness: number
+  call: {
+    price: number
+    delta: number
+    gamma: number
+    theta: number
+    vega: number
+    rho: number
+    intrinsicValue: number
+    timeValue: number
+  }
+  put: {
+    price: number
+    delta: number
+    gamma: number
+    theta: number
+    vega: number
+    rho: number
+    intrinsicValue: number
+    timeValue: number
+  }
+}
+
+export interface OptionChainResult {
+  spot: number
+  volatility: number
+  riskFreeRate: number
+  chains: Array<{
+    daysToExpiry: number
+    yearsToExpiry: number
+    legs: OptionChainLeg[]
+  }>
+}
+
 export function getGarch(ticker: string): Promise<GarchResult> {
   return fetchAPI<GarchResult>(`/quant/garch?ticker=${ticker.toUpperCase()}`)
 }
@@ -734,14 +875,112 @@ export function getKalman(ticker: string): Promise<KalmanResult> {
   return fetchAPI<KalmanResult>(`/quant/kalman?ticker=${ticker.toUpperCase()}`)
 }
 
+export function getMonteCarloStock(params: {
+  ticker: string
+  days: number
+  numSimulations?: number
+  currentPrice?: number
+}): Promise<MonteCarloStockResult> {
+  return fetchAPI<MonteCarloStockResult>('/quant/montecarlo/stock', {
+    method: 'POST',
+    body: JSON.stringify({
+      ticker: params.ticker.toUpperCase(),
+      days: params.days,
+      numSimulations: params.numSimulations,
+      currentPrice: params.currentPrice,
+    }),
+  })
+}
+
+export function getRegressionForecast(params: {
+  ticker: string
+  lookbackDays?: number
+  forecastDays?: number
+}): Promise<RegressionForecastResult> {
+  return fetchAPI<RegressionForecastResult>('/quant/regression/forecast', {
+    method: 'POST',
+    body: JSON.stringify({
+      ticker: params.ticker.toUpperCase(),
+      lookbackDays: params.lookbackDays,
+      forecastDays: params.forecastDays,
+    }),
+  })
+}
+
+export function getTimesFMForecast(ticker: string, horizon = 32): Promise<TimesFMForecastResult> {
+  return fetchAPI<TimesFMForecastResult>(`/quant/timesfm/forecast?ticker=${ticker.toUpperCase()}&horizon=${horizon}`)
+}
+
+export function runQuantBacktest(params: {
+  ticker: string
+  startDate: string
+  endDate: string
+  strategy: 'signal_follow' | 'ma_cross' | 'rsi_reversion'
+  initialCapital: number
+}): Promise<QuantBacktestResult> {
+  return fetchAPI<QuantBacktestResult>('/quant/backtest', {
+    method: 'POST',
+    body: JSON.stringify({
+      ...params,
+      ticker: params.ticker.toUpperCase(),
+    }),
+  })
+}
+
+export function getQuantBacktestResults(params: {
+  ticker?: string
+  strategy?: string
+  limit?: number
+} = {}): Promise<QuantBacktestResult[]> {
+  const q = new URLSearchParams()
+  if (params.ticker) q.set('ticker', params.ticker.toUpperCase())
+  if (params.strategy) q.set('strategy', params.strategy)
+  if (params.limit) q.set('limit', String(params.limit))
+  const suffix = q.toString()
+  return fetchAPI<QuantBacktestResult[]>(`/quant/backtest/results${suffix ? `?${suffix}` : ''}`)
+}
+
+export function getOptionChain(params: {
+  spot: number
+  volatility: number
+  daysToExpiry: number[]
+  strikes: number[]
+  riskFreeRate?: number
+}): Promise<OptionChainResult> {
+  return fetchAPI<OptionChainResult>('/quant/options/chain', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  })
+}
+
 // ── Sector ──
 
 export interface SectorDetail {
-  sector: SectorHeat
-  companies: any[]
-  tickers: (StockQuote & { companyName: string })[]
-  signals: Signal[]
-  relatedMacro: any[]
+  sector: {
+    id?: string
+    name?: string
+    sectorName?: string
+    slug: string
+    description?: string | null
+    avgScore?: number
+    realtimeChange?: number | null
+    direction?: string
+  }
+  companies: Array<{
+    ticker: string
+    name?: string
+    companyName?: string
+    score?: number
+    label?: string
+    signalSummary?: string
+    price?: number | null
+    changePct?: number | null
+    finalScore?: number
+    finalLabel?: string
+  }>
+  tickers?: (StockQuote & { companyName?: string })[]
+  signals?: Signal[]
+  relatedMacro?: any[]
 }
 
 export function getSectorOverview(slug: string): Promise<SectorDetail> {
@@ -754,10 +993,34 @@ export function getPricesChart(ticker: string, days = 30): Promise<{ ticker: str
   return fetchAPI(`/prices/chart?ticker=${encodeURIComponent(ticker)}&days=${days}`)
 }
 
+export interface FmpIntradayBar {
+  date: string
+  open: number
+  high: number
+  low: number
+  close: number
+  volume: number
+}
+
+export function getFmpRealtimeChart(symbol: string, interval: '1min' | '5min' | '15min' | '30min' | '1hour' | '4hour' = '1min', limit = 390): Promise<FmpIntradayBar[]> {
+  return fetchAPI<FmpIntradayBar[]>(`/fmp/chart/realtime?symbol=${encodeURIComponent(symbol.toUpperCase())}&interval=${interval}&limit=${limit}`)
+}
+
+export function getFmpProxy(endpoint: string, query: Record<string, string | number | boolean> = {}): Promise<any> {
+  const q = new URLSearchParams()
+  q.set('endpoint', endpoint)
+  Object.entries(query).forEach(([key, value]) => q.set(key, String(value)))
+  return fetchAPI(`/fmp/proxy?${q.toString()}`)
+}
+
 // ── Macro ──
 
 export function getMacroAnalyses(limit = 20): Promise<MacroAnalysis[]> {
   return fetchAPI<MacroAnalysis[]>(`/macro/analyses?limit=${limit}`)
+}
+
+export function getMacroGraphData(title: string): Promise<{ nodes: any[], links: any[] }> {
+  return fetchAPI<{ nodes: any[], links: any[] }>(`/macro/graph?title=${encodeURIComponent(title)}`)
 }
 
 export function triggerMacroAutoDetect(): Promise<{ success: boolean; message: string }> {

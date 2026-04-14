@@ -253,6 +253,7 @@ model CausalChain {
   keyRisks         String?  // JSON array
   timeHorizon      String?
   rawResponse      String?
+  locationData     String?  // JSON object containing lat, lon, city
   analyzedAt       DateTime @default(now())
 
   @@index([eventType])

@@ -33,7 +33,15 @@ function generateSparkline(slug: string, avgScore: number, direction: string): {
 }
 
 export function SectorHeatmap({ sectors }: Props) {
-  if (!Array.isArray(sectors) || !sectors.length) return null
+  if (!Array.isArray(sectors) || !sectors.length) {
+    return (
+      <div className="flex h-full items-center justify-center bg-bg-base">
+        <span className="text-[10px] uppercase tracking-widest text-text-muted animate-pulse">
+          Loading Sector Heat...
+        </span>
+      </div>
+    )
+  }
 
   const maxArticles = Math.max(...sectors.map(s => s.articleCount ?? s.signalCount ?? 0), 1)
 

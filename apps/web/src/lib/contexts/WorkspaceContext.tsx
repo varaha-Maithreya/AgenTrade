@@ -66,6 +66,7 @@ const WINDOW_SIZES: Record<string, { width: number; height: number }> = {
   MACRO_ALERTS:    { width: 400, height: 320 },
   TOP_MOVERS:      { width: 400, height: 320 },
   // Quant Lab inner module windows (compact panels)
+  'market-canvas':  { width: 980, height: 620 },
   'risk-metrics':   { width: 320, height: 280 },
   'garch':          { width: 300, height: 230 },
   'kalman':         { width: 300, height: 220 },
@@ -82,7 +83,7 @@ const WINDOW_SIZES: Record<string, { width: number; height: number }> = {
   'kelly':          { width: 300, height: 210 },
 }
 
-export function WorkspaceProvider({ children, defaultWidgets = DEFAULT_WIDGETS }: { children: React.ReactNode; storageKey?: string; defaultWidgets?: WidgetState[] }) {
+export function WorkspaceProvider({ children, defaultWidgets = DEFAULT_WIDGETS, storageKey }: { children: React.ReactNode; storageKey?: string; defaultWidgets?: WidgetState[] }) {
   const [widgets, setWidgets] = useState<WidgetState[]>(defaultWidgets)
   const [activeWidgetId, setActiveWidgetId] = useState<string | null>(null)
   const [maxZIndex, setMaxZIndex] = useState(10)

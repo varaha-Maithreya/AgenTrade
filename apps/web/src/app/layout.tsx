@@ -1,6 +1,5 @@
 import type { Metadata } from 'next'
 import './globals.css'
-import { Sidebar } from '@/components/nav/sidebar'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { ToastProvider, ToastContainer } from '@/components/Toast'
 import { ThemeProvider } from '@/lib/theme'
@@ -43,7 +42,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                   <ErrorBoundary>
                     <div className="flex h-screen overflow-hidden">
                       <GlobalSearch />
-                      <Sidebar />
                       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
                         <MarketStrip />
                         <div className="flex-1 flex overflow-hidden">

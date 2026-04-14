@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { getAnalysis, type AnalysisData } from '@/lib/api'
+import { getAnalysis, getPricesChart, type AnalysisData, type PricePoint } from '@/lib/api'
 import { PriceChart } from '@/components/analysis/price-chart'
 import { TechnicalChart } from '@/components/analysis/technical-chart'
 import { FactorBreakdown } from '@/components/analysis/factor-breakdown'
@@ -20,6 +20,7 @@ export function AnalysisWindow({ ticker: initialTicker = 'SPY' }: Props) {
   const [inputValue, setInputValue] = useState(initialTicker.toUpperCase())
   const [currentTicker, setCurrentTicker] = useState(initialTicker.toUpperCase())
   const [data, setData] = useState<AnalysisData | null>(null)
+  const [fastHistory, setFastHistory] = useState<PricePoint[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -42,6 +43,30 @@ export function AnalysisWindow({ ticker: initialTicker = 'SPY' }: Props) {
     fetchData(currentTicker)
   }, [currentTicker, fetchData])
 
+  useEffect(() => {
+    let cancelled = false
+    getPricesChart(currentTicker, 90)
+      .then((res) => {
+        if (cancelled) return
+        const mapped = (res.data ?? []).map((p) => ({
+          date: p.date,
+          price: p.price,
+          open: p.price,
+          high: p.price,
+          low: p.price,
+          close: p.price,
+          volume: 0,
+        }))
+        setFastHistory(mapped)
+      })
+      .catch(() => {
+        if (cancelled) return
+        setFastHistory([])
+      })
+
+    return () => { cancelled = true }
+  }, [currentTicker])
+
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault()
     const trimmed = inputValue.trim().toUpperCase()
@@ -56,7 +81,7 @@ export function AnalysisWindow({ ticker: initialTicker = 'SPY' }: Props) {
     data ?? ({} as Partial<AnalysisData>)
 
   const priceChange = quote?.change ?? 0
-  const chartHistory = priceHistory.length > 0 ? priceHistory : (data?.history ?? [])
+  const chartHistory = priceHistory.length > 0 ? priceHistory : ((data?.history?.length ? data.history : fastHistory) ?? [])
 
   return (
     <div className="absolute inset-0 flex flex-col bg-bg-base overflow-hidden">
@@ -99,6 +124,12 @@ export function AnalysisWindow({ ticker: initialTicker = 'SPY' }: Props) {
             >
               Quant Tools
             </button>
+            <button
+              onClick={() => fetchData(currentTicker)}
+              className="text-xs bg-bg-card border border-border text-text-secondary px-2 py-1 rounded hover:border-accent-blue hover:text-text-primary transition-colors"
+            >
+              Refresh
+            </button>
           </>
         )}
       </div>
@@ -131,19 +162,27 @@ export function AnalysisWindow({ ticker: initialTicker = 'SPY' }: Props) {
           </div>
         )}
 
+        {/* Fast chart render path — show price chart as soon as chart bars are available */}
+        {!loading && !error && chartHistory.length > 0 && (
+          <div className="grid grid-cols-12 gap-3">
+            <div className="col-span-8">
+              <PriceChart history={chartHistory} ticker={currentTicker} />
+            </div>
+            <div className="col-span-4">
+              {data ? (
+                <FactorBreakdown mf={multiFactorScore ?? null} fundamental={fundamental ?? null} />
+              ) : (
+                <div className="h-full bg-bg-card border border-border rounded-lg p-4 flex items-center justify-center">
+                  <span className="text-[10px] uppercase tracking-widest text-text-muted animate-pulse">Loading factors...</span>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Data content */}
         {data && !loading && (
           <>
-            {/* Row 1: PriceChart + FactorBreakdown */}
-            <div className="grid grid-cols-12 gap-3">
-              <div className="col-span-8">
-                <PriceChart history={chartHistory} ticker={currentTicker} />
-              </div>
-              <div className="col-span-4">
-                <FactorBreakdown mf={multiFactorScore ?? null} fundamental={fundamental ?? null} />
-              </div>
-            </div>
-
             {/* Row 2: TechnicalChart */}
             {technical && (
               <div>

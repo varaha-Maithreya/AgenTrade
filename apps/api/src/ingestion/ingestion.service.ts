@@ -6,6 +6,9 @@ import { createHash } from 'crypto'
 import { PrismaService } from '../prisma/prisma.service'
 import { fetchFromNewsAPI, RawArticle } from './sources/newsapi.adapter'
 import { fetchFromFMP } from './sources/finnhub.adapter'
+import { fetchFromFinnhubNews } from './sources/finnhub-news.adapter'
+import { fetchFromPolygonNews } from './sources/polygon-news.adapter'
+import { fetchFromAlphaVantageNews } from './sources/alphavantage-news.adapter'
 import { fetchFromRSS } from './sources/rss.adapter'
 import { fetchFromGoogleFinance } from './sources/google-finance.adapter'
 import { REDIS_KEYS } from '../common/redis-keys'
@@ -56,15 +59,35 @@ export class IngestionService {
 
       this.logger.log(`Fetching news for ${allTickers.length} tickers (${companies.length} default + ${watchlistCompanies.length} watchlist)`)
 
-      // Fetch from all sources in parallel (RSS + Google Finance are free, no key needed)
-      const [newsApiArticles, finnhubArticles, rssArticles, googleArticles] = await Promise.all([
+      // Fetch primary key-backed + feed sources first; Google Finance is fallback only.
+      const [newsApiArticles, fmpArticles, finnhubNewsArticles, polygonArticles, alphaVantageArticles, rssArticles] = await Promise.all([
         fetchFromNewsAPI(this.config.get<string>('NEWSAPI_KEY') || '', allTickers),
         fetchFromFMP(this.config.get('FMP_KEY'), allTickers),
+        fetchFromFinnhubNews(this.config.get<string>('FINNHUB_KEY') || '', allTickers),
+        fetchFromPolygonNews(this.config.get<string>('POLYGON_KEY') || '', allTickers),
+        fetchFromAlphaVantageNews(this.config.get<string>('ALPHAVANTAGE_KEY') || '', allTickers),
         fetchFromRSS(allTickers),
-        fetchFromGoogleFinance(allTickers),
       ])
 
-      const allArticles = [...newsApiArticles, ...finnhubArticles, ...rssArticles, ...googleArticles]
+      const primaryArticles = [
+        ...newsApiArticles,
+        ...fmpArticles,
+        ...finnhubNewsArticles,
+        ...polygonArticles,
+        ...alphaVantageArticles,
+        ...rssArticles,
+      ]
+
+      const minPrimaryArticles = Number.parseInt(this.config.get<string>('MIN_PRIMARY_NEWS') || '40', 10)
+      const googleFallbackEnabled = (this.config.get<string>('GOOGLE_FINANCE_FALLBACK_ENABLED') || 'true').toLowerCase() !== 'false'
+      const useGoogleFallback = googleFallbackEnabled && primaryArticles.length < minPrimaryArticles
+
+      const googleArticles = useGoogleFallback ? await fetchFromGoogleFinance(allTickers) : []
+      if (useGoogleFallback) {
+        this.logger.warn(`Google Finance fallback enabled (primary articles=${primaryArticles.length}, threshold=${minPrimaryArticles})`)
+      }
+
+      const allArticles = [...primaryArticles, ...googleArticles]
       let newCount = 0
       let dupCount = 0
 

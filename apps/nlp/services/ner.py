@@ -7,9 +7,70 @@
 
 import spacy
 
+from geopy.geocoders import Nominatim
+from geopy.exc import GeocoderTimedOut, GeocoderServiceError
+from functools import lru_cache
+
 print("Loading spaCy model...")
 NLP = spacy.load("en_core_web_sm")
 print("spaCy loaded successfully.")
+
+# Initialize Geocoder
+print("Initializing Geocoder...")
+try:
+    geolocator = Nominatim(user_agent="agentrade_nlp_service")
+except Exception as e:
+    print(f"Geocoder initialization failed: {e}")
+    geolocator = None
+
+@lru_cache(maxsize=1000)
+def get_lat_lon(location_name: str):
+    """Cache the coordinates to avoid spamming the free Nominatim API."""
+    if not geolocator:
+        return None
+    try:
+        location = geolocator.geocode(location_name, timeout=2)
+        if location:
+            # We can also get country/city info from raw, but this is a start
+            return {
+                "name": location.address,
+                "lat": location.latitude,
+                "lon": location.longitude
+            }
+    except (GeocoderTimedOut, GeocoderServiceError) as e:
+        print(f"Geocoding failed for {location_name}: {e}")
+    return None
+
+def extract_locations(title: str, summary: str = "") -> list[dict]:
+    """
+    Find geopolitical entities (GPE) in the text and return their coordinates.
+    Returns the most prominent location found.
+    """
+    full_text = f"{title} {summary}".strip()
+    doc = NLP(full_text)
+    
+    locations = []
+    seen = set()
+    
+    for ent in doc.ents:
+        if ent.label_ == "GPE":
+            # Ignore if it's a known company alias (e.g. sometimes companies have location names)
+            if ent.text.lower() in COMPANY_ALIASES:
+                continue
+                
+            loc_name = ent.text.strip()
+            if len(loc_name) > 2 and loc_name not in seen:
+                seen.add(loc_name)
+                geo_data = get_lat_lon(loc_name)
+                if geo_data:
+                    locations.append({
+                        "city": loc_name, # Approximation, raw address might be better but harder to parse consistently
+                        "country": None,  # Can extract from geo_data['name'] if needed
+                        "lat": geo_data["lat"],
+                        "lon": geo_data["lon"]
+                    })
+    
+    return locations
 
 # Every way a company might be written in a news article → ticker
 # This covers abbreviations, common names, and full legal names
