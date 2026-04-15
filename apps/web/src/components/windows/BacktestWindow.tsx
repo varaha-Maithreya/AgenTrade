@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useState, useEffect, useMemo } from 'react'
-import { runQuantBacktest, getBacktestResults, type QuantBacktestResult } from '@/lib/api'
+import { runQuantBacktest, getQuantBacktestResults, type QuantBacktestResult } from '@/lib/api'
 import { 
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area 
 } from 'recharts'
@@ -30,7 +30,7 @@ export function BacktestWindow({ initialTicker }: Props) {
 
   const loadHistory = async () => {
     try {
-      const data = await getBacktestResults({ limit: 10 })
+      const data = await getQuantBacktestResults({ limit: 10 })
       setHistory(data)
     } catch (err) {
       console.error('Failed to load backtest history', err)
@@ -241,7 +241,7 @@ export function BacktestWindow({ initialTicker }: Props) {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/5">
-                      {result!.trades.slice().reverse().map((t: any, i: number) => (
+                      {(result?.trades ?? []).slice().reverse().map((t: any, i: number) => (
                         <tr key={i} className="text-[9px] hover:bg-white/5 transition-colors">
                           <td className="py-2 font-mono text-text-secondary">{new Date(t.exitDate).toLocaleDateString()}</td>
                           <td className={cn("py-2 text-right font-black", t.pnl >= 0 ? 'text-bullish' : 'text-bearish')}>
@@ -258,8 +258,8 @@ export function BacktestWindow({ initialTicker }: Props) {
               </div>
             </div>
           </div>
-        )
-      }
+        )}
+      </div>
     </div>
   )
 }

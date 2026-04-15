@@ -1,123 +1,793 @@
-import { getAnalysis, type AnalysisData } from '@/lib/api'
+'use client'
+
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
+import { useParams } from 'next/navigation'
+import { ArrowLeft, ExternalLink, Loader2, Play } from 'lucide-react'
+import {
+  getAnalysis,
+  getFmpAnalystEstimates,
+  getFmpFinancialGrowth,
+  getFmpKeyMetrics,
+  getFmpOptionsChain,
+  getFmpPeers,
+  getFmpProfile,
+  getFmpStockNews,
+  getFmpUpgradesDowngrades,
+  getGarch,
+  getKalman,
+  getMonteCarloStock,
+  getNews,
+  getOptionChain,
+  getRegressionForecast,
+  type AnalysisData,
+  type Article,
+  type GarchResult,
+  type KalmanResult,
+  type MonteCarloStockResult,
+  type RegressionForecastResult,
+} from '@/lib/api'
 import { PriceChart } from '@/components/analysis/price-chart'
-import { TechnicalChart } from '@/components/analysis/technical-chart'
 import { FactorBreakdown } from '@/components/analysis/factor-breakdown'
-import { EntryExit } from '@/components/analysis/entry-exit'
+import { TechnicalChart } from '@/components/analysis/technical-chart'
 import { TechnicalPanel } from '@/components/analysis/technical-panel'
+import { EntryExit } from '@/components/analysis/entry-exit'
 import { InsiderPanel } from '@/components/analysis/insider-panel'
 import { SignalHistory } from '@/components/analysis/signal-history'
-import { formatPrice, formatPercent, changeColor, scoreColor, scoreBgColor, formatScore } from '@/lib/utils'
-import Link from 'next/link'
-import { ArrowLeft, Calculator, Search } from 'lucide-react'
+import { PythonTerminal } from '@/components/analysis/PythonTerminal'
+import {
+  changeColor,
+  cn,
+  formatLargeNumber,
+  formatPercent,
+  formatPrice,
+  formatRelativeTime,
+  formatScore,
+  scoreColor,
+  sentimentColor,
+} from '@/lib/utils'
 
-export const dynamic = 'force-dynamic'
+type TabId = 'overview' | 'technical' | 'fundamentals' | 'news' | 'options' | 'insider' | 'signals' | 'quant'
 
-interface Props {
-  params: Promise<{ ticker: string }>
+type SupplementalData = {
+  profile: Record<string, unknown> | null
+  peers: string[]
+  fmpNews: any[]
+  internalNews: Article[]
+  optionsChain: any[]
+  keyMetrics: any[]
+  analystEstimates: any[]
+  upgradesDowngrades: any
+  financialGrowth: any[]
 }
 
-export default async function AnalysisPage({ params }: Props) {
-  const { ticker } = await params
-  let data: AnalysisData | null
+type QuantState = {
+  activeModel: string | null
+  loading: boolean
+  error: string | null
+  monte: MonteCarloStockResult | null
+  regression: RegressionForecastResult | null
+  garch: GarchResult | null
+  kalman: KalmanResult | null
+}
 
-  // Handle case where ticker might be undefined or empty
-  if (!ticker) {
-    return (
-      <div className="p-8 text-center">
-        <p className="text-text-secondary">No ticker specified</p>
-        <Link href="/" className="text-xs text-accent mt-2 inline-block">← Back to dashboard</Link>
+const TABS: Array<{ id: TabId; label: string }> = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'technical', label: 'Technical' },
+  { id: 'fundamentals', label: 'Fundamentals' },
+  { id: 'news', label: 'News' },
+  { id: 'options', label: 'Options' },
+  { id: 'insider', label: 'Insider' },
+  { id: 'signals', label: 'Signals' },
+  { id: 'quant', label: 'Quant' },
+]
+
+const EMPTY_SUPPLEMENTAL: SupplementalData = {
+  profile: null,
+  peers: [],
+  fmpNews: [],
+  internalNews: [],
+  optionsChain: [],
+  keyMetrics: [],
+  analystEstimates: [],
+  upgradesDowngrades: null,
+  financialGrowth: [],
+}
+
+const EMPTY_QUANT: QuantState = {
+  activeModel: null,
+  loading: false,
+  error: null,
+  monte: null,
+  regression: null,
+  garch: null,
+  kalman: null,
+}
+
+function SkeletonBlock({ className }: { className: string }) {
+  return <div className={cn('animate-pulse rounded-2xl bg-white/6', className)} />
+}
+
+function EmptyState({ title, body }: { title: string; body: string }) {
+  return (
+    <div className="rounded-[24px] border border-white/10 bg-white/[0.03] p-10 text-center">
+      <div className="text-sm font-semibold text-white">{title}</div>
+      <div className="mt-2 text-sm text-text-muted">{body}</div>
+    </div>
+  )
+}
+
+function Panel({ title, children, right }: { title: string; children: React.ReactNode; right?: React.ReactNode }) {
+  return (
+    <section className="rounded-[24px] border border-white/10 bg-white/[0.03] p-5">
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <h2 className="text-sm font-semibold uppercase tracking-[0.22em] text-text-muted">{title}</h2>
+        {right}
       </div>
-    )
-  }
+      {children}
+    </section>
+  )
+}
 
-  try {
-    data = await getAnalysis(ticker.toUpperCase(), 365)
-  } catch {
-    return (
-      <div className="p-8 text-center">
-        <p className="text-text-secondary">No analysis data for {ticker.toUpperCase()}</p>
-        <Link href="/" className="text-xs text-accent mt-2 inline-block">← Back to dashboard</Link>
-      </div>
-    )
-  }
+function MetricTile({ label, value, tone = 'text-white' }: { label: string; value: string; tone?: string }) {
+  return (
+    <div className="rounded-2xl border border-white/10 bg-black/20 p-3">
+      <div className="text-[10px] uppercase tracking-[0.2em] text-text-muted">{label}</div>
+      <div className={cn('mt-2 text-lg font-semibold tabular-nums', tone)}>{value}</div>
+    </div>
+  )
+}
 
-  const { quote, technical, fundamental, multiFactorScore, signals = [], priceHistory = [], insiderActivity, entryExit } = data
+function TabButton({ active, label, onClick }: { active: boolean; label: string; onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      className={cn(
+        'rounded-full border px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.22em] transition-colors',
+        active ? 'border-accent bg-accent/15 text-white' : 'border-white/10 text-text-muted hover:border-white/20 hover:text-white',
+      )}
+    >
+      {label}
+    </button>
+  )
+}
+
+function buildSyntheticStrikes(spot: number) {
+  const step = Math.max(2.5, Math.round((spot * 0.03) / 2.5) * 2.5)
+  return [-3, -2, -1, 0, 1, 2, 3].map((offset) => Number((spot + step * offset).toFixed(2)))
+}
+
+function OptionChainTable({ contracts }: { contracts: any[] }) {
+  if (!contracts.length) {
+    return <div className="text-sm text-text-muted">No contracts for this expiry.</div>
+  }
 
   return (
-    <div className="p-4 space-y-4">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <Link href="/" className="text-text-muted hover:text-text-primary">
-            <ArrowLeft className="w-4 h-4" />
-          </Link>
-          <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-xl font-bold">{ticker.toUpperCase()}</h1>
-              <span className="text-sm text-text-secondary">{data.companyName}</span>
-              {multiFactorScore && (
-                <span className={`text-xs font-medium px-2 py-0.5 rounded border ${scoreBgColor(multiFactorScore.finalScore)}`}>
-                  {multiFactorScore.label} · {formatScore(multiFactorScore.finalScore)}
-                </span>
-              )}
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[680px] text-left text-xs">
+        <thead>
+          <tr className="border-b border-white/10 text-text-muted">
+            <th className="px-3 py-2">Type</th>
+            <th className="px-3 py-2 text-right">Strike</th>
+            <th className="px-3 py-2 text-right">Last</th>
+            <th className="px-3 py-2 text-right">Bid</th>
+            <th className="px-3 py-2 text-right">Ask</th>
+            <th className="px-3 py-2 text-right">Volume</th>
+            <th className="px-3 py-2 text-right">OI</th>
+            <th className="px-3 py-2 text-right">IV / Delta</th>
+          </tr>
+        </thead>
+        <tbody>
+          {contracts.slice(0, 24).map((contract, index) => (
+            <tr key={`${contract.type ?? contract.optionType}-${contract.strike}-${index}`} className="border-b border-white/6 text-text-secondary last:border-b-0">
+              <td className={cn('px-3 py-2 font-medium uppercase', (contract.type ?? contract.optionType) === 'call' ? 'text-bullish' : 'text-bearish')}>
+                {String(contract.type ?? contract.optionType ?? 'n/a')}
+              </td>
+              <td className="px-3 py-2 text-right font-mono">{contract.strike != null ? Number(contract.strike).toFixed(2) : '--'}</td>
+              <td className="px-3 py-2 text-right font-mono">{contract.lastPrice != null ? Number(contract.lastPrice).toFixed(2) : '--'}</td>
+              <td className="px-3 py-2 text-right font-mono">{contract.bid != null ? Number(contract.bid).toFixed(2) : '--'}</td>
+              <td className="px-3 py-2 text-right font-mono">{contract.ask != null ? Number(contract.ask).toFixed(2) : '--'}</td>
+              <td className="px-3 py-2 text-right font-mono">{contract.volume != null ? formatLargeNumber(Number(contract.volume)) : '--'}</td>
+              <td className="px-3 py-2 text-right font-mono">{contract.openInterest != null ? formatLargeNumber(Number(contract.openInterest)) : '--'}</td>
+              <td className="px-3 py-2 text-right font-mono">
+                {contract.impliedVolatility != null ? `${(Number(contract.impliedVolatility) * 100).toFixed(1)}%` : 'Model'}
+                {contract.delta != null ? ` / ${Number(contract.delta).toFixed(2)}` : ''}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function OverviewTab({
+  data,
+  supplemental,
+}: {
+  data: AnalysisData
+  supplemental: SupplementalData
+}) {
+  const keyMetrics = supplemental.keyMetrics[0] ?? null
+  const profile = supplemental.profile as Record<string, any> | null
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+        <PriceChart history={data.priceHistory ?? []} ticker={data.ticker} analysis={data} />
+        <div className="space-y-4">
+          <FactorBreakdown mf={data.multiFactorScore} fundamental={data.fundamental} />
+
+          <Panel title="Market snapshot">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <MetricTile label="Market cap" value={data.fundamental?.marketCap != null ? formatLargeNumber(data.fundamental.marketCap) : '--'} />
+              <MetricTile label="P/E" value={data.fundamental?.peRatio != null ? data.fundamental.peRatio.toFixed(2) : '--'} />
+              <MetricTile label="Forward P/E" value={data.fundamental?.forwardPe != null ? data.fundamental.forwardPe.toFixed(2) : '--'} />
+              <MetricTile label="Revenue growth" value={data.fundamental?.revenueGrowthYoy != null ? formatPercent(data.fundamental.revenueGrowthYoy * 100) : '--'} tone={data.fundamental?.revenueGrowthYoy != null && data.fundamental.revenueGrowthYoy >= 0 ? 'text-bullish' : 'text-bearish'} />
             </div>
-            {quote && (
-              <div className="flex items-center gap-3 mt-1">
-                <span className="text-2xl font-bold tabular-nums">{formatPrice(quote.price)}</span>
-                <span className={`text-sm font-medium tabular-nums ${changeColor(quote.change)}`}>
-                  {quote.change >= 0 ? '+' : ''}{quote.change?.toFixed(2) ?? '0.00'} ({formatPercent(quote.changePercent ?? 0)})
-                </span>
+          </Panel>
+
+          {supplemental.peers.length > 0 ? (
+            <Panel title="Peers">
+              <div className="space-y-2">
+                {supplemental.peers.map((peer) => (
+                  <Link key={peer} href={`/analysis/${peer}`} className="flex items-center justify-between rounded-2xl border border-white/10 px-3 py-2 text-sm text-text-secondary transition-colors hover:border-accent/35 hover:text-white">
+                    <span>{peer}</span>
+                    <span className="text-text-muted">Open</span>
+                  </Link>
+                ))}
               </div>
-            )}
+            </Panel>
+          ) : null}
+
+          {profile ? (
+            <Panel title="Profile">
+              <div className="space-y-2 text-sm text-text-secondary">
+                {profile.industry ? <div><span className="text-text-muted">Industry:</span> {String(profile.industry)}</div> : null}
+                {profile.ceo ? <div><span className="text-text-muted">CEO:</span> {String(profile.ceo)}</div> : null}
+                {profile.fullTimeEmployees ? <div><span className="text-text-muted">Employees:</span> {formatLargeNumber(Number(profile.fullTimeEmployees))}</div> : null}
+                {profile.website ? <a href={String(profile.website)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-accent hover:underline">Website <ExternalLink className="h-3.5 w-3.5" /></a> : null}
+                {profile.description ? <p className="pt-2 text-sm leading-6 text-text-muted">{String(profile.description)}</p> : null}
+              </div>
+            </Panel>
+          ) : null}
+
+          {keyMetrics ? (
+            <Panel title="Balance sheet">
+              <div className="grid gap-3 sm:grid-cols-2">
+                {keyMetrics.currentRatio != null ? <MetricTile label="Current ratio" value={Number(keyMetrics.currentRatio).toFixed(2)} /> : null}
+                {keyMetrics.debtToEquity != null ? <MetricTile label="Debt / Equity" value={Number(keyMetrics.debtToEquity).toFixed(2)} /> : null}
+                {keyMetrics.returnOnEquity != null ? <MetricTile label="ROE" value={`${(Number(keyMetrics.returnOnEquity) * 100).toFixed(1)}%`} /> : null}
+                {keyMetrics.freeCashFlowPerShare != null ? <MetricTile label="FCF / Share" value={`$${Number(keyMetrics.freeCashFlowPerShare).toFixed(2)}`} /> : null}
+              </div>
+            </Panel>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function FundamentalsTab({
+  data,
+  supplemental,
+}: {
+  data: AnalysisData
+  supplemental: SupplementalData
+}) {
+  const keyMetrics = supplemental.keyMetrics[0] ?? null
+  const estimates = supplemental.analystEstimates[0] ?? null
+  const upgrades = Array.isArray(supplemental.upgradesDowngrades) ? supplemental.upgradesDowngrades : []
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 md:grid-cols-3">
+        <MetricTile label="Valuation score" value={formatScore(data.fundamental?.valuationScore)} tone={scoreColor(data.fundamental?.valuationScore)} />
+        <MetricTile label="Growth score" value={formatScore(data.fundamental?.growthScore)} tone={scoreColor(data.fundamental?.growthScore)} />
+        <MetricTile label="Health score" value={formatScore(data.fundamental?.healthScore)} tone={scoreColor(data.fundamental?.healthScore)} />
+      </div>
+
+      {keyMetrics ? (
+        <Panel title="Latest financial metrics">
+          <div className="grid gap-3 md:grid-cols-4">
+            {keyMetrics.revenuePerShare != null ? <MetricTile label="Revenue / Share" value={`$${Number(keyMetrics.revenuePerShare).toFixed(2)}`} /> : null}
+            {keyMetrics.netIncomePerShare != null ? <MetricTile label="NI / Share" value={`$${Number(keyMetrics.netIncomePerShare).toFixed(2)}`} /> : null}
+            {keyMetrics.operatingCashFlowPerShare != null ? <MetricTile label="OCF / Share" value={`$${Number(keyMetrics.operatingCashFlowPerShare).toFixed(2)}`} /> : null}
+            {keyMetrics.bookValuePerShare != null ? <MetricTile label="Book / Share" value={`$${Number(keyMetrics.bookValuePerShare).toFixed(2)}`} /> : null}
           </div>
-        </div>
-        
-        <div className="flex items-center gap-2">
-          <Link
-            href={`/quant?ticker=${ticker.toUpperCase()}`}
-            className="flex items-center gap-2 px-3 py-1.5 bg-bg-elevated border border-border hover:border-accent/40 text-[11px] font-medium text-text-secondary hover:text-accent rounded-sm transition-colors"
+        </Panel>
+      ) : null}
+
+      {supplemental.financialGrowth.length > 0 ? (
+        <Panel title="Growth history">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[760px] text-left text-xs">
+              <thead>
+                <tr className="border-b border-white/10 text-text-muted">
+                  <th className="px-3 py-2">Period</th>
+                  <th className="px-3 py-2 text-right">Revenue growth</th>
+                  <th className="px-3 py-2 text-right">EPS growth</th>
+                  <th className="px-3 py-2 text-right">Net income growth</th>
+                  <th className="px-3 py-2 text-right">FCF growth</th>
+                </tr>
+              </thead>
+              <tbody>
+                {supplemental.financialGrowth.slice(0, 10).map((row, index) => (
+                  <tr key={`${row.date ?? row.period ?? index}`} className="border-b border-white/6 last:border-b-0">
+                    <td className="px-3 py-2 text-text-secondary">{row.date ?? row.period ?? `Period ${index + 1}`}</td>
+                    <td className={cn('px-3 py-2 text-right font-mono', (row.revenueGrowth ?? 0) >= 0 ? 'text-bullish' : 'text-bearish')}>
+                      {row.revenueGrowth != null ? `${(Number(row.revenueGrowth) * 100).toFixed(1)}%` : '--'}
+                    </td>
+                    <td className={cn('px-3 py-2 text-right font-mono', (row.epsgrowth ?? row.epsGrowth ?? 0) >= 0 ? 'text-bullish' : 'text-bearish')}>
+                      {(row.epsgrowth ?? row.epsGrowth) != null ? `${(Number(row.epsgrowth ?? row.epsGrowth) * 100).toFixed(1)}%` : '--'}
+                    </td>
+                    <td className={cn('px-3 py-2 text-right font-mono', (row.netIncomeGrowth ?? 0) >= 0 ? 'text-bullish' : 'text-bearish')}>
+                      {row.netIncomeGrowth != null ? `${(Number(row.netIncomeGrowth) * 100).toFixed(1)}%` : '--'}
+                    </td>
+                    <td className={cn('px-3 py-2 text-right font-mono', (row.freeCashFlowGrowth ?? 0) >= 0 ? 'text-bullish' : 'text-bearish')}>
+                      {row.freeCashFlowGrowth != null ? `${(Number(row.freeCashFlowGrowth) * 100).toFixed(1)}%` : '--'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+      ) : null}
+
+      {estimates ? (
+        <Panel title="Analyst estimates">
+          <div className="grid gap-3 md:grid-cols-4">
+            {estimates.estimatedRevenueAvg != null ? <MetricTile label="Revenue avg" value={formatLargeNumber(Number(estimates.estimatedRevenueAvg))} /> : null}
+            {estimates.estimatedEpsAvg != null ? <MetricTile label="EPS avg" value={`$${Number(estimates.estimatedEpsAvg).toFixed(2)}`} /> : null}
+            {estimates.numberAnalystEstimatedRevenue != null ? <MetricTile label="# rev analysts" value={String(estimates.numberAnalystEstimatedRevenue)} /> : null}
+            {estimates.numberAnalystsEstimatedEps != null ? <MetricTile label="# eps analysts" value={String(estimates.numberAnalystsEstimatedEps)} /> : null}
+          </div>
+        </Panel>
+      ) : null}
+
+      {upgrades.length > 0 ? (
+        <Panel title="Recent rating actions">
+          <div className="space-y-2">
+            {upgrades.slice(0, 12).map((item: any, index: number) => (
+              <div key={`${item.gradingCompany ?? item.company}-${index}`} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 px-3 py-2 text-sm text-text-secondary">
+                <div>
+                  <div className="font-medium text-white">{item.gradingCompany ?? item.company ?? 'Unknown'}</div>
+                  <div className="text-xs text-text-muted">{item.publishedDate ?? item.date ?? '--'}</div>
+                </div>
+                <div className={cn('rounded-full px-3 py-1 text-[10px] uppercase tracking-[0.22em]', item.action === 'upgrade' ? 'bg-bullish/10 text-bullish' : item.action === 'downgrade' ? 'bg-bearish/10 text-bearish' : 'bg-white/5 text-text-secondary')}>
+                  {item.newGrade ?? item.action ?? 'Update'}
+                </div>
+              </div>
+            ))}
+          </div>
+        </Panel>
+      ) : null}
+    </div>
+  )
+}
+
+function NewsTab({ supplemental }: { supplemental: SupplementalData }) {
+  const merged = useMemo(() => (
+    [
+      ...supplemental.internalNews.map((article) => ({
+        id: article.id,
+        title: article.title,
+        summary: article.summary,
+        url: article.url,
+        source: article.sourceName ?? 'Internal',
+        publishedAt: article.publishedAt,
+        sentimentScore: article.sentimentScore ?? null,
+        sentimentLabel: article.sentimentLabel ?? null,
+        internal: true,
+      })),
+      ...supplemental.fmpNews.map((article: any) => ({
+        id: article.url ?? article.title,
+        title: article.title,
+        summary: article.text ?? article.snippet ?? '',
+        url: article.url,
+        source: article.site ?? article.source ?? 'FMP',
+        publishedAt: article.publishedDate ?? article.publishedAt,
+        sentimentScore: null,
+        sentimentLabel: article.sentiment ?? null,
+        internal: false,
+      })),
+    ]
+      .filter((value, index, array) => array.findIndex((candidate) => candidate.title === value.title) === index)
+      .sort((left, right) => new Date(right.publishedAt).getTime() - new Date(left.publishedAt).getTime())
+  ), [supplemental.fmpNews, supplemental.internalNews])
+
+  if (merged.length === 0) {
+    return <EmptyState title="No news loaded" body="There are no external or AI-analyzed articles for this ticker right now." />
+  }
+
+  return (
+    <div className="space-y-3">
+      {merged.map((article) => (
+        <a key={article.id} href={article.url} target="_blank" rel="noreferrer" className="block rounded-[24px] border border-white/10 bg-white/[0.03] p-4 transition-colors hover:border-accent/30">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0 flex-1">
+              <div className="mb-2 flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
+                <span>{article.source}</span>
+                <span>{formatRelativeTime(article.publishedAt)}</span>
+                {article.sentimentLabel ? <span className="rounded-full bg-white/5 px-2 py-0.5 uppercase tracking-[0.18em] text-text-secondary">{article.sentimentLabel}</span> : null}
+                {article.sentimentScore != null ? <span className={sentimentColor(article.sentimentScore)}>{(article.sentimentScore * 100).toFixed(0)}</span> : null}
+                {article.internal ? <span className="rounded-full bg-accent/10 px-2 py-0.5 uppercase tracking-[0.18em] text-accent">AI analyzed</span> : null}
+              </div>
+              <div className="text-base font-semibold text-white">{article.title}</div>
+              {article.summary ? <p className="mt-2 text-sm leading-6 text-text-muted">{article.summary}</p> : null}
+            </div>
+            <ExternalLink className="mt-1 h-4 w-4 flex-shrink-0 text-text-muted" />
+          </div>
+        </a>
+      ))}
+    </div>
+  )
+}
+
+function OptionsTab({ optionsChain }: { optionsChain: any[] }) {
+  if (!optionsChain.length) {
+    return <EmptyState title="No options surface" body="The chain feed was unavailable and no synthetic contracts were produced." />
+  }
+
+  return (
+    <div className="space-y-4">
+      {optionsChain.slice(0, 5).map((expiry: any, index: number) => {
+        const expiryLabel = expiry.expirationDate ?? expiry.expiration ?? (expiry.daysToExpiry != null ? `${expiry.daysToExpiry}D` : `Expiry ${index + 1}`)
+        const syntheticContracts = Array.isArray(expiry.legs)
+          ? expiry.legs.flatMap((leg: any) => ([
+              { type: 'call', optionType: 'call', strike: leg.strike, lastPrice: leg.call?.price, bid: leg.call?.price, ask: leg.call?.price, delta: leg.call?.delta },
+              { type: 'put', optionType: 'put', strike: leg.strike, lastPrice: leg.put?.price, bid: leg.put?.price, ask: leg.put?.price, delta: leg.put?.delta },
+            ]))
+          : []
+        const contracts = syntheticContracts.length > 0 ? syntheticContracts : (expiry.options ?? expiry.contracts ?? [])
+
+        return (
+          <Panel key={expiryLabel} title={`Expiry ${expiryLabel}`}>
+            <OptionChainTable contracts={contracts} />
+          </Panel>
+        )
+      })}
+    </div>
+  )
+}
+
+function InsiderTab({ data }: { data: AnalysisData }) {
+  const transactions = data.insiderActivity?.transactions ?? []
+
+  return (
+    <div className="space-y-4">
+      <InsiderPanel data={data.insiderActivity} />
+      {transactions.length > 0 ? (
+        <Panel title="Transaction tape">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[760px] text-left text-xs">
+              <thead>
+                <tr className="border-b border-white/10 text-text-muted">
+                  <th className="px-3 py-2">Name</th>
+                  <th className="px-3 py-2">Title</th>
+                  <th className="px-3 py-2">Type</th>
+                  <th className="px-3 py-2 text-right">Shares</th>
+                  <th className="px-3 py-2 text-right">Price</th>
+                  <th className="px-3 py-2 text-right">Value</th>
+                  <th className="px-3 py-2 text-right">Date</th>
+                </tr>
+              </thead>
+              <tbody>
+                {transactions.map((transaction: any, index: number) => (
+                  <tr key={`${transaction.name ?? transaction.insiderName}-${index}`} className="border-b border-white/6 last:border-b-0">
+                    <td className="px-3 py-2 text-text-secondary">{transaction.name ?? transaction.insiderName ?? '--'}</td>
+                    <td className="px-3 py-2 text-text-secondary">{transaction.title ?? transaction.typeOfOwner ?? '--'}</td>
+                    <td className={cn('px-3 py-2 font-medium uppercase', transaction.transactionType === 'buy' || transaction.acquistionOrDisposition === 'A' ? 'text-bullish' : 'text-bearish')}>
+                      {transaction.transactionType ?? (transaction.acquistionOrDisposition === 'A' ? 'buy' : 'sell')}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono">{transaction.shares != null ? formatLargeNumber(Number(transaction.shares)) : '--'}</td>
+                    <td className="px-3 py-2 text-right font-mono">{transaction.price != null ? formatPrice(Number(transaction.price)) : '--'}</td>
+                    <td className="px-3 py-2 text-right font-mono">{transaction.value != null ? formatLargeNumber(Number(transaction.value)) : '--'}</td>
+                    <td className="px-3 py-2 text-right text-text-muted">{transaction.transactionDate ?? transaction.filingDate ?? '--'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+      ) : null}
+    </div>
+  )
+}
+
+const QUANT_MODELS = [
+  { id: 'monte', label: 'Monte Carlo', description: 'Stochastic path projection' },
+  { id: 'regression', label: 'Regression', description: 'Linear drift with confidence band' },
+  { id: 'garch', label: 'GARCH', description: 'Volatility regime and next-day risk' },
+  { id: 'kalman', label: 'Kalman', description: 'Filtered price and signal-to-noise' },
+]
+
+function QuantTab({
+  ticker,
+  data,
+  quant,
+  runModel,
+}: {
+  ticker: string
+  data: AnalysisData
+  quant: QuantState
+  runModel: (model: string) => void
+}) {
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        {QUANT_MODELS.map((model) => (
+          <button
+            key={model.id}
+            onClick={() => runModel(model.id)}
+            disabled={quant.loading}
+            className={cn(
+              'rounded-[24px] border p-4 text-left transition-colors',
+              quant.activeModel === model.id ? 'border-accent bg-accent/10' : 'border-white/10 bg-white/[0.03] hover:border-accent/30',
+              quant.loading ? 'opacity-70' : '',
+            )}
           >
-            <Calculator className="w-3.5 h-3.5" />
-            Quant Tools
-          </Link>
-          <Link
-            href={`/analysis`}
-            className="flex items-center gap-2 px-3 py-1.5 bg-bg-elevated border border-border hover:border-accent/40 text-[11px] font-medium text-text-secondary hover:text-accent rounded-sm transition-colors"
-          >
-            <Search className="w-3.5 h-3.5" />
-            New Analysis
-          </Link>
-        </div>
+            <div className="flex items-center justify-between">
+              <div className="text-sm font-semibold text-white">{model.label}</div>
+              {quant.loading && quant.activeModel === model.id ? <Loader2 className="h-4 w-4 animate-spin text-accent" /> : <Play className="h-4 w-4 text-text-muted" />}
+            </div>
+            <div className="mt-2 text-sm text-text-muted">{model.description}</div>
+          </button>
+        ))}
       </div>
 
-      {/* Row 1: Price chart + Factor breakdown */}
-      <div className="grid grid-cols-12 gap-4">
-        <div className="col-span-8">
-          <PriceChart history={priceHistory} ticker={ticker} />
-        </div>
-        <div className="col-span-4">
-          <FactorBreakdown mf={multiFactorScore} fundamental={fundamental} />
+      {quant.error ? <div className="rounded-2xl border border-bearish/20 bg-bearish/10 px-4 py-3 text-sm text-bearish">{quant.error}</div> : null}
+
+      {quant.activeModel === 'monte' && quant.monte ? (
+        <Panel title="Monte Carlo result">
+          <div className="grid gap-3 md:grid-cols-4">
+            <MetricTile label="Expected" value={formatPrice(quant.monte.expectedEndPrice)} />
+            <MetricTile label="P50" value={formatPrice(quant.monte.endPricePercentiles?.p50)} />
+            <MetricTile label="P90" value={formatPrice(quant.monte.endPricePercentiles?.p90)} tone="text-bullish" />
+            <MetricTile label="P10" value={formatPrice(quant.monte.endPricePercentiles?.p10)} tone="text-bearish" />
+          </div>
+        </Panel>
+      ) : null}
+
+      {quant.activeModel === 'regression' && quant.regression ? (
+        <Panel title="Regression result">
+          <div className="grid gap-3 md:grid-cols-4">
+            <MetricTile label="Trend" value={quant.regression.trendDirection ?? '--'} tone="text-accent" />
+            <MetricTile label="Current" value={formatPrice(quant.regression.currentPrice)} />
+            <MetricTile label="Drift / day" value={`${quant.regression.dailyDriftPct?.toFixed(3) ?? '--'}%`} />
+            <MetricTile label="R²" value={quant.regression.rSquared?.toFixed(3) ?? '--'} />
+          </div>
+        </Panel>
+      ) : null}
+
+      {quant.activeModel === 'garch' && quant.garch ? (
+        <Panel title="GARCH result">
+          <div className="grid gap-3 md:grid-cols-4">
+            <MetricTile label="Annualized" value={`${((quant.garch.annualizedVol ?? 0) * 100).toFixed(1)}%`} />
+            <MetricTile label="Long-run" value={`${((quant.garch.longRunVol ?? 0) * 100).toFixed(1)}%`} />
+            <MetricTile label="Regime" value={quant.garch.regime ?? '--'} tone="text-caution" />
+            <MetricTile label="Next day" value={`${((quant.garch.forecastNextDay ?? 0) * 100).toFixed(2)}%`} />
+          </div>
+        </Panel>
+      ) : null}
+
+      {quant.activeModel === 'kalman' && quant.kalman ? (
+        <Panel title="Kalman result">
+          <div className="grid gap-3 md:grid-cols-4">
+            <MetricTile label="Filtered" value={formatPrice(quant.kalman.filteredPrice)} />
+            <MetricTile label="Last" value={formatPrice(quant.kalman.lastPrice)} />
+            <MetricTile label="Trend" value={quant.kalman.trend ?? '--'} tone="text-accent" />
+            <MetricTile label="S/N" value={quant.kalman.signalToNoise?.toFixed(2) ?? '--'} />
+          </div>
+        </Panel>
+      ) : null}
+
+      {!quant.activeModel ? <EmptyState title="Select a quant model" body={`Run a model for ${ticker} to layer numerical output over the chart workspace.`} /> : null}
+
+      <Panel title="Python coder" right={<div className="text-[11px] text-text-muted">Interactive research scratchpad</div>}>
+        <PythonTerminal ticker={ticker} prices={data.priceHistory} />
+      </Panel>
+    </div>
+  )
+}
+
+export default function AnalysisPage() {
+  const params = useParams()
+  const ticker = String(params?.ticker ?? '').toUpperCase()
+
+  const [activeTab, setActiveTab] = useState<TabId>('overview')
+  const [loading, setLoading] = useState(true)
+  const [data, setData] = useState<AnalysisData | null>(null)
+  const [supplemental, setSupplemental] = useState<SupplementalData>(EMPTY_SUPPLEMENTAL)
+  const [quant, setQuant] = useState<QuantState>(EMPTY_QUANT)
+
+  useEffect(() => {
+    if (!ticker) {
+      return
+    }
+
+    let cancelled = false
+
+    async function loadAll() {
+      setLoading(true)
+
+      const results = await Promise.allSettled([
+        getAnalysis(ticker, 365),
+        getFmpProfile(ticker),
+        getFmpPeers(ticker),
+        getFmpStockNews(ticker, 20),
+        getNews({ ticker, limit: 20 }),
+        getFmpOptionsChain(ticker),
+        getFmpKeyMetrics(ticker),
+        getFmpAnalystEstimates(ticker),
+        getFmpUpgradesDowngrades(ticker),
+        getFmpFinancialGrowth(ticker),
+      ])
+
+      if (cancelled) {
+        return
+      }
+
+      const analysisPayload = results[0].status === 'fulfilled' ? results[0].value : null
+      setData(analysisPayload)
+
+      const nextSupplemental: SupplementalData = {
+        profile: results[1].status === 'fulfilled' ? (Array.isArray(results[1].value) ? results[1].value[0] : results[1].value) : null,
+        peers: results[2].status === 'fulfilled'
+          ? (Array.isArray(results[2].value) ? results[2].value.map((value: any) => typeof value === 'string' ? value : value.symbol).filter(Boolean).slice(0, 8) : [])
+          : [],
+        fmpNews: results[3].status === 'fulfilled' ? (results[3].value ?? []) : [],
+        internalNews: results[4].status === 'fulfilled' ? (results[4].value ?? []) : [],
+        optionsChain: results[5].status === 'fulfilled' ? (results[5].value ?? []) : [],
+        keyMetrics: results[6].status === 'fulfilled' ? (results[6].value ?? []) : [],
+        analystEstimates: results[7].status === 'fulfilled' ? (results[7].value ?? []) : [],
+        upgradesDowngrades: results[8].status === 'fulfilled' ? results[8].value : null,
+        financialGrowth: results[9].status === 'fulfilled' ? (results[9].value ?? []) : [],
+      }
+
+      if ((!Array.isArray(nextSupplemental.optionsChain) || nextSupplemental.optionsChain.length === 0) && analysisPayload?.quote?.price) {
+        try {
+          const garch = await getGarch(ticker)
+          const synthetic = await getOptionChain({
+            spot: Number(analysisPayload.quote.price),
+            volatility: Math.max(garch.annualizedVol || 0.24, 0.12),
+            daysToExpiry: [7, 30, 90],
+            strikes: buildSyntheticStrikes(Number(analysisPayload.quote.price)),
+            riskFreeRate: 0.045,
+          })
+          nextSupplemental.optionsChain = synthetic?.chains ?? []
+        } catch {
+          nextSupplemental.optionsChain = []
+        }
+      }
+
+      if (!cancelled) {
+        setSupplemental(nextSupplemental)
+        setLoading(false)
+      }
+    }
+
+    void loadAll()
+    return () => {
+      cancelled = true
+    }
+  }, [ticker])
+
+  const runQuantModel = useCallback(async (model: string) => {
+    setQuant((current) => ({ ...current, activeModel: model, loading: true, error: null }))
+
+    try {
+      if (model === 'monte') {
+        const monte = await getMonteCarloStock({ ticker, days: 30, numSimulations: 1000 })
+        setQuant((current) => ({ ...current, activeModel: model, loading: false, monte }))
+        return
+      }
+
+      if (model === 'regression') {
+        const regression = await getRegressionForecast({ ticker, forecastDays: 30 })
+        setQuant((current) => ({ ...current, activeModel: model, loading: false, regression }))
+        return
+      }
+
+      if (model === 'garch') {
+        const garch = await getGarch(ticker)
+        setQuant((current) => ({ ...current, activeModel: model, loading: false, garch }))
+        return
+      }
+
+      if (model === 'kalman') {
+        const kalman = await getKalman(ticker)
+        setQuant((current) => ({ ...current, activeModel: model, loading: false, kalman }))
+      }
+    } catch (caught) {
+      setQuant((current) => ({
+        ...current,
+        activeModel: model,
+        loading: false,
+        error: caught instanceof Error ? caught.message : 'Quant request failed',
+      }))
+    }
+  }, [ticker])
+
+  const currentPrice = data?.quote?.price ?? 0
+  const changePct = data?.quote?.changePct ?? data?.quote?.changePercent ?? 0
+
+  if (loading && !data) {
+    return (
+      <div className="min-h-screen bg-[radial-gradient(circle_at_top,rgba(45,212,191,0.12),transparent_38%),linear-gradient(180deg,#06101d,#050a14)] px-6 py-8">
+        <div className="mx-auto max-w-[1600px] space-y-4">
+          <SkeletonBlock className="h-24 w-full" />
+          <SkeletonBlock className="h-14 w-full" />
+          <SkeletonBlock className="h-[560px] w-full" />
         </div>
       </div>
+    )
+  }
 
-      {/* Row 1.5: Animated technical chart */}
-      {technical && <TechnicalChart technical={technical} />}
-
-      {/* Row 2: Technical + Entry/Exit + Insider */}
-      <div className="grid grid-cols-12 gap-4">
-        <div className="col-span-4">
-          <TechnicalPanel t={technical} />
-        </div>
-        <div className="col-span-4">
-          <EntryExit data={entryExit} currentPrice={quote?.price} />
-        </div>
-        <div className="col-span-4">
-          <InsiderPanel data={insiderActivity} />
+  if (!data) {
+    return (
+      <div className="min-h-screen bg-[linear-gradient(180deg,#06101d,#050a14)] px-6 py-12">
+        <div className="mx-auto max-w-[1200px]">
+          <EmptyState title="Analysis unavailable" body={`No analysis payload was returned for ${ticker}.`} />
         </div>
       </div>
+    )
+  }
 
-      {/* Row 3: Signal history */}
-      <SignalHistory signals={signals} />
+  return (
+    <div className="min-h-screen bg-[radial-gradient(circle_at_top,rgba(45,212,191,0.12),transparent_40%),linear-gradient(180deg,#06101d,#050a14)] px-6 py-8 text-text-primary">
+      <div className="mx-auto max-w-[1600px] space-y-5">
+        <header className="rounded-[30px] border border-white/10 bg-white/[0.03] p-6 shadow-[0_25px_80px_rgba(0,0,0,0.35)]">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <Link href="/dashboard" className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.24em] text-text-muted transition-colors hover:text-white">
+                <ArrowLeft className="h-3.5 w-3.5" /> Back to dashboard
+              </Link>
+              <div className="mt-4 flex flex-wrap items-end gap-3">
+                <h1 className="text-5xl font-semibold tracking-tight text-white">{data.ticker}</h1>
+                <div className="pb-1 text-lg text-text-secondary">{data.companyName}</div>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-text-muted">
+                <span>{formatRelativeTime(new Date().toISOString())}</span>
+                <span>{data.fundamental?.sector ?? 'Sector unavailable'}</span>
+                <span>{data.fundamental?.industry ?? 'Industry unavailable'}</span>
+              </div>
+            </div>
+
+            <div className="grid min-w-[320px] gap-3 md:grid-cols-3">
+              <MetricTile label="Price" value={formatPrice(currentPrice)} />
+              <MetricTile label="Move" value={`${changePct >= 0 ? '+' : ''}${changePct.toFixed(2)}%`} tone={changeColor(changePct)} />
+              <MetricTile label="Score" value={formatScore(data.multiFactorScore?.finalScore)} tone={scoreColor(data.multiFactorScore?.finalScore)} />
+            </div>
+          </div>
+        </header>
+
+        <div className="flex flex-wrap gap-2 rounded-[24px] border border-white/10 bg-white/[0.03] p-3">
+          {TABS.map((tab) => (
+            <TabButton key={tab.id} active={activeTab === tab.id} label={tab.label} onClick={() => setActiveTab(tab.id)} />
+          ))}
+        </div>
+
+        {activeTab === 'overview' ? <OverviewTab data={data} supplemental={supplemental} /> : null}
+
+        {activeTab === 'technical' ? (
+          <div className="space-y-4">
+            <TechnicalChart technical={data.technical} />
+            <div className="grid gap-4 lg:grid-cols-2">
+              <TechnicalPanel t={data.technical} />
+              <EntryExit data={data.entryExit} currentPrice={currentPrice} />
+            </div>
+          </div>
+        ) : null}
+
+        {activeTab === 'fundamentals' ? <FundamentalsTab data={data} supplemental={supplemental} /> : null}
+        {activeTab === 'news' ? <NewsTab supplemental={supplemental} /> : null}
+        {activeTab === 'options' ? <OptionsTab optionsChain={supplemental.optionsChain} /> : null}
+        {activeTab === 'insider' ? <InsiderTab data={data} /> : null}
+        {activeTab === 'signals' ? <SignalHistory signals={data.signals} /> : null}
+        {activeTab === 'quant' ? <QuantTab ticker={ticker} data={data} quant={quant} runModel={runQuantModel} /> : null}
+      </div>
     </div>
   )
 }

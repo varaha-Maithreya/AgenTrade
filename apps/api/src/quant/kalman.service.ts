@@ -4,11 +4,13 @@ import { PriceService } from '../prices/price.service'
 export interface KalmanResult {
   ticker: string
   latestPrice: number
+  lastPrice?: number
   filteredPrice: number
   trend: 'BULLISH' | 'BEARISH' | 'NEUTRAL'
   velocity: number
   uncertainty: number
   confidence: number
+  signalToNoise?: number
   history: { date: string; actual: number; filtered: number }[]
   lastUpdated: string
 }
@@ -40,11 +42,13 @@ export class KalmanService {
     return {
       ticker: ticker.toUpperCase(),
       latestPrice: closes[closes.length - 1],
+      lastPrice: closes[closes.length - 1],
       filteredPrice: Math.round(kalmanResult.filteredValue * 100) / 100,
       trend,
       velocity: Math.round(velocity * 10000) / 10000,
       uncertainty: Math.round(kalmanResult.errorCovariance * 1000) / 1000,
       confidence: Math.max(0, Math.min(1, 1 - kalmanResult.errorCovariance / 10)),
+      signalToNoise: Math.round((Math.abs(velocity) / Math.max(kalmanResult.errorCovariance, 0.0001)) * 100) / 100,
       history: kalmanResult.history,
       lastUpdated: new Date().toISOString(),
     }

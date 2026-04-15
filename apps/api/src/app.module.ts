@@ -54,10 +54,12 @@ import { FmpModule } from './fmp/fmp.module'
 import { CorrelationInterceptor } from './common/correlation.interceptor'
 import { CorrelationMiddleware } from './common/logging/correlation.middleware'
 import { Neo4jModule } from './neo4j/neo4j.module'
+import { KnowledgeModule } from './knowledge/knowledge.module'
 
 @Module({
   imports: [
     Neo4jModule,
+    KnowledgeModule,
     ConfigModule.forRoot({ isGlobal: true }),
     ScheduleModule.forRoot(),
 

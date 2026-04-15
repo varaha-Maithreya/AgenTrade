@@ -10,6 +10,8 @@ export interface GarchResult {
   annualizedVol: number
   longRunVol: number
   volatilityRegime: 'LOW' | 'NORMAL' | 'HIGH'
+  regime?: 'LOW' | 'NORMAL' | 'HIGH'
+  forecastNextDay?: number
   forecast5d: number[]
   forecast20d: number[]
   conditionalVolatility: number[]
@@ -66,8 +68,10 @@ export class GarchService {
       beta: params.beta,
       currentVol: Math.round(currentVol * 10000) / 10000,
       annualizedVol: Math.round(annualizedVol * 10000) / 10000,
-      longRunVol: Math.round(Math.sqrt(longRunVar) * 10000) / 10000,
+      longRunVol: Math.round(annualizedLongRun * 10000) / 10000,
       volatilityRegime,
+      regime: volatilityRegime,
+      forecastNextDay: Math.round(forecast5d[0] * Math.sqrt(252) * 10000) / 10000,
       forecast5d: forecast5d.map(v => Math.round(v * 10000) / 10000),
       forecast20d: forecast20d.map(v => Math.round(v * 10000) / 10000),
       conditionalVolatility: conditionalVol.slice(-20).map(v => Math.round(v * 10000) / 10000),

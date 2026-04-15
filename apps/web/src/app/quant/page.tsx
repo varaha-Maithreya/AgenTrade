@@ -1,41 +1,41 @@
 'use client'
 
-import { useState, useEffect, useMemo, useRef, startTransition, Suspense } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
-import type { IChartApi, UTCTimestamp } from 'lightweight-charts'
 import { cn } from '@/lib/utils'
+import { ProMarketChart } from '@/components/chart/pro-market-chart'
 import { WidgetWindow } from '@/components/dashboard/WidgetWindow'
 import { useWorkspace } from '@/lib/contexts/WorkspaceContext'
 import { BacktestWindow } from '@/components/windows/BacktestWindow'
-import { 
-  getPortfolioRisk, 
-  getGarch, 
-  getKalman, 
-  getFmpRealtimeChart,
-  getMonteCarloStock,
-  getRegressionForecast,
-  getTimesFMForecast,
-  getQuantBacktestResults,
-  getOptionChain,
+import {
+  getPortfolioRisk,
+  getGarch,
+  getKalman,
   runQuantBacktest,
   type RiskMetrics,
   type GarchResult,
   type KalmanResult,
-  type FmpIntradayBar,
-  type MonteCarloStockResult,
-  type RegressionForecastResult,
-  type TimesFMForecastResult,
-  type QuantBacktestResult,
-  type OptionChainResult,
 } from '@/lib/api'
-import { 
-  Activity, BarChart3, LineChart, PieChart, Target, Zap, Waves, Cpu, Layers, 
-  TrendingUp, Dices, RefreshCcw, ShieldAlert, Binary, Loader2, AlertCircle
+import {
+  Activity,
+  BarChart3,
+  Binary,
+  Cpu,
+  Dices,
+  History as HistoryIcon,
+  Layers,
+  LineChart,
+  Loader2,
+  PieChart,
+  RefreshCcw,
+  ShieldAlert,
+  Target,
+  TrendingUp,
+  Waves,
+  Zap,
 } from 'lucide-react'
 
 const TRADER_KEY = process.env.NEXT_PUBLIC_TRADER_KEY || 'your_secure_trader_key_here'
-
-// ── Shared UI ────────────────────────────────────────────────
 
 function StatRow({ label, value, color = 'text-text-primary' }: { label: string; value: string | number; color?: string }) {
   return (
@@ -58,16 +58,9 @@ function LoadingState({ message = 'SYNCHRONIZING...' }: { message?: string }) {
 function ErrorState({ message }: { message: string }) {
   return (
     <div className="flex flex-col items-center justify-center h-full gap-2 p-4 text-center">
-      <AlertCircle className="w-4 h-4 text-bearish" />
       <span className="text-[9px] font-black text-bearish uppercase tracking-wider leading-relaxed break-words max-w-full">
         {message || 'ANALYSIS_VECTOR_FAILURE'}
       </span>
-      <button 
-        onClick={() => window.location.reload()}
-        className="mt-1 text-[7px] text-text-muted hover:text-accent underline uppercase tracking-widest"
-      >
-        Retry Vector
-      </button>
     </div>
   )
 }
@@ -102,53 +95,34 @@ function AnimatedOverlayChart({
   label: string
   lineColor?: string
 }) {
-  const [revealed, setRevealed] = useState(false)
-
-  useEffect(() => {
-    setRevealed(false)
-    const id = requestAnimationFrame(() => setRevealed(true))
-    return () => cancelAnimationFrame(id)
-  }, [currentPrice, forecast, upper, lower, label])
-
   if (!forecast?.length || !Number.isFinite(currentPrice) || currentPrice <= 0) return null
 
   const width = 320
   const height = 130
   const pad = 12
-
   const baseSeries = [currentPrice, ...forecast]
   const upperSeries = upper && upper.length === forecast.length ? [currentPrice, ...upper] : undefined
   const lowerSeries = lower && lower.length === forecast.length ? [currentPrice, ...lower] : undefined
-
-  const allValues = [
-    ...baseSeries,
-    ...(upperSeries || []),
-    ...(lowerSeries || []),
-  ].filter((v) => Number.isFinite(v))
-
-  const minV = Math.min(...allValues)
-  const maxV = Math.max(...allValues)
-  const span = Math.max(maxV - minV, 1e-6)
-  const scaledMin = minV - span * 0.08
-  const scaledMax = maxV + span * 0.08
-  const n = baseSeries.length
-
-  const px = (i: number) => pad + (i * (width - pad * 2)) / Math.max(n - 1, 1)
-  const py = (v: number) => height - pad - ((v - scaledMin) / (scaledMax - scaledMin)) * (height - pad * 2)
-
-  const pathFrom = (arr: number[]) => arr.map((v, i) => `${i === 0 ? 'M' : 'L'} ${px(i).toFixed(2)} ${py(v).toFixed(2)}`).join(' ')
+  const allValues = [...baseSeries, ...(upperSeries || []), ...(lowerSeries || [])].filter((value) => Number.isFinite(value))
+  const minValue = Math.min(...allValues)
+  const maxValue = Math.max(...allValues)
+  const span = Math.max(maxValue - minValue, 1e-6)
+  const scaledMin = minValue - span * 0.08
+  const scaledMax = maxValue + span * 0.08
+  const total = baseSeries.length
+  const px = (index: number) => pad + (index * (width - pad * 2)) / Math.max(total - 1, 1)
+  const py = (value: number) => height - pad - ((value - scaledMin) / (scaledMax - scaledMin)) * (height - pad * 2)
+  const pathFrom = (values: number[]) => values.map((value, index) => `${index === 0 ? 'M' : 'L'} ${px(index).toFixed(2)} ${py(value).toFixed(2)}`).join(' ')
   const forecastPath = pathFrom(baseSeries)
   const upperPath = upperSeries ? pathFrom(upperSeries) : ''
   const lowerPath = lowerSeries ? pathFrom(lowerSeries) : ''
   const bandPath = upperSeries && lowerSeries
-    ? `${upperPath} ${[...lowerSeries].reverse().map((v, idx) => {
-        const i = lowerSeries.length - 1 - idx
-        return `L ${px(i).toFixed(2)} ${py(v).toFixed(2)}`
+    ? `${upperPath} ${[...lowerSeries].reverse().map((value, reverseIndex) => {
+        const index = lowerSeries.length - 1 - reverseIndex
+        return `L ${px(index).toFixed(2)} ${py(value).toFixed(2)}`
       }).join(' ')} Z`
     : ''
-
-  const yCurrent = py(currentPrice)
-  const strokeLen = 800
+  const currentY = py(currentPrice)
 
   return (
     <div className="bg-bg-base/60 border border-white/10 rounded p-2">
@@ -157,609 +131,41 @@ function AnimatedOverlayChart({
         <span className="text-[8px] font-mono text-text-secondary">Now ${currentPrice.toFixed(2)}</span>
       </div>
       <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-28">
-        <line x1={pad} y1={yCurrent} x2={width - pad} y2={yCurrent} stroke="rgba(255,255,255,0.16)" strokeDasharray="3 3" />
-        {bandPath && <path d={bandPath} fill="rgba(79,110,247,0.12)" stroke="none" />}
-        {upperPath && <path d={upperPath} fill="none" stroke="rgba(79,110,247,0.45)" strokeWidth="1" strokeDasharray="4 3" />}
-        {lowerPath && <path d={lowerPath} fill="none" stroke="rgba(79,110,247,0.45)" strokeWidth="1" strokeDasharray="4 3" />}
-        <path
-          d={forecastPath}
-          fill="none"
-          stroke={lineColor}
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeDasharray={strokeLen}
-          strokeDashoffset={revealed ? 0 : strokeLen}
-          style={{ transition: 'stroke-dashoffset 900ms ease-out' }}
-        />
+        <line x1={pad} y1={currentY} x2={width - pad} y2={currentY} stroke="rgba(255,255,255,0.16)" strokeDasharray="3 3" />
+        {bandPath ? <path d={bandPath} fill="rgba(79,110,247,0.10)" /> : null}
+        {upperPath ? <path d={upperPath} fill="none" stroke="rgba(79,110,247,0.45)" strokeDasharray="4 4" strokeWidth="1" /> : null}
+        {lowerPath ? <path d={lowerPath} fill="none" stroke="rgba(79,110,247,0.45)" strokeDasharray="4 4" strokeWidth="1" /> : null}
+        <path d={forecastPath} fill="none" stroke={lineColor} strokeWidth="2.25" />
       </svg>
-    </div>
-  )
-}
-
-type CanvasTimeframe = '1D' | '5D' | '1M' | '3M'
-
-const CANVAS_TIMEFRAME_CONFIG: Record<CanvasTimeframe, { interval: '5min' | '15min' | '1hour' | '4hour'; limit: number; pollMs: number }> = {
-  '1D': { interval: '5min', limit: 96, pollMs: 15_000 },
-  '5D': { interval: '15min', limit: 130, pollMs: 20_000 },
-  '1M': { interval: '1hour', limit: 180, pollMs: 30_000 },
-  '3M': { interval: '4hour', limit: 120, pollMs: 45_000 },
-}
-
-interface CanvasModelState {
-  monte: MonteCarloStockResult | null
-  regression: RegressionForecastResult | null
-  timesfm: TimesFMForecastResult | null
-  garch: GarchResult | null
-  kalman: KalmanResult | null
-  backtests: QuantBacktestResult[]
-  optionChain: OptionChainResult | null
-}
-
-const EMPTY_CANVAS_MODEL_STATE: CanvasModelState = {
-  monte: null,
-  regression: null,
-  timesfm: null,
-  garch: null,
-  kalman: null,
-  backtests: [],
-  optionChain: null,
-}
-
-function toUtcTimestamp(value: string): UTCTimestamp {
-  return Math.floor(new Date(value).getTime() / 1000) as UTCTimestamp
-}
-
-function shiftIsoDays(base: string, days: number): string {
-  const shifted = new Date(base)
-  shifted.setUTCDate(shifted.getUTCDate() + days)
-  return shifted.toISOString()
-}
-
-function formatClock(value: Date | null): string {
-  if (!value) return '--:--:--'
-  return value.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-}
-
-function formatSignedPercent(value: number): string {
-  const sign = value >= 0 ? '+' : ''
-  return `${sign}${value.toFixed(2)}%`
-}
-
-function buildStrikeLadder(spot: number): number[] {
-  const step = Math.max(2.5, Math.round((spot * 0.03) / 2.5) * 2.5)
-  return [-3, -2, -1, 0, 1, 2, 3].map(offset => Number((spot + step * offset).toFixed(2)))
-}
-
-function ToggleChip({ active, onClick, children }: { active: boolean; onClick: () => void; children: string }) {
-  return (
-    <button
-      onClick={onClick}
-      className={cn(
-        'px-2.5 py-1 text-[9px] font-black uppercase tracking-[0.22em] border transition-colors',
-        active
-          ? 'border-accent bg-accent/15 text-accent'
-          : 'border-white/10 text-text-muted hover:border-white/20 hover:text-white'
-      )}
-    >
-      {children}
-    </button>
-  )
-}
-
-function MetricCard({ label, value, tone = 'text-white' }: { label: string; value: string; tone?: string }) {
-  return (
-    <div className="border border-white/8 bg-bg-base/70 px-3 py-2">
-      <div className="text-[8px] font-black uppercase tracking-[0.25em] text-text-disabled">{label}</div>
-      <div className={cn('mt-1 text-[15px] font-black tracking-tight tabular-nums', tone)}>{value}</div>
-    </div>
-  )
-}
-
-function ProbabilityCone({ monte, spot }: { monte: MonteCarloStockResult | null; spot: number }) {
-  if (!monte || !monte.confidenceBands.length || spot <= 0) return null
-
-  const points = monte.confidenceBands.slice(0, 16)
-  const values = points.flatMap(point => [point.p10, point.p50, point.p90].map((pct) => spot * (1 + pct)))
-  const minValue = Math.min(...values)
-  const maxValue = Math.max(...values)
-  const span = Math.max(maxValue - minValue, 1)
-  const width = 260
-  const height = 120
-  const pad = 14
-  const x = (index: number) => pad + (index * (width - pad * 2)) / Math.max(points.length - 1, 1)
-  const y = (value: number) => height - pad - ((value - minValue) / span) * (height - pad * 2)
-
-  const upper = points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${x(index).toFixed(2)} ${y(spot * (1 + point.p90)).toFixed(2)}`).join(' ')
-  const median = points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${x(index).toFixed(2)} ${y(spot * (1 + point.p50)).toFixed(2)}`).join(' ')
-  const lowerPoints = [...points].reverse().map((point, index) => {
-    const actualIndex = points.length - 1 - index
-    return `L ${x(actualIndex).toFixed(2)} ${y(spot * (1 + point.p10)).toFixed(2)}`
-  }).join(' ')
-
-  return (
-    <div className="border border-white/8 bg-bg-base/70 p-3">
-      <div className="flex items-center justify-between mb-2">
-        <span className="text-[8px] font-black uppercase tracking-[0.24em] text-text-muted">Probability Cone</span>
-        <span className="text-[8px] font-mono text-text-secondary">P10 / P50 / P90</span>
-      </div>
-      <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-32">
-        <path d={`${upper} ${lowerPoints} Z`} fill="rgba(79,110,247,0.16)" stroke="none" />
-        <path d={upper} fill="none" stroke="rgba(34,197,94,0.7)" strokeWidth="1.25" strokeDasharray="4 3" />
-        <path d={median} fill="none" stroke="#4f6ef7" strokeWidth="2" />
-      </svg>
-    </div>
-  )
-}
-
-function OptionSurface3D({ chain }: { chain: OptionChainResult | null }) {
-  if (!chain || !chain.chains.length) return null
-
-  const width = 280
-  const height = 170
-  const expiries = chain.chains.slice(0, 3)
-  const maxPrice = Math.max(
-    ...expiries.flatMap(expiry => expiry.legs.map(leg => Math.max(leg.call.price, leg.put.price))),
-    1,
-  )
-
-  return (
-    <div className="border border-white/8 bg-bg-base/70 p-3">
-      <div className="flex items-center justify-between mb-2">
-        <span className="text-[8px] font-black uppercase tracking-[0.24em] text-text-muted">Synthetic Option Surface</span>
-        <span className="text-[8px] font-mono text-text-secondary">Call premium structure</span>
-      </div>
-      <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-36">
-        {expiries.map((expiry, expiryIndex) => {
-          const depthOffset = expiryIndex * 22
-          return expiry.legs.slice(0, 7).map((leg, legIndex) => {
-            const baseX = 18 + legIndex * 34 + depthOffset
-            const baseY = 140 - expiryIndex * 18
-            const barHeight = (leg.call.price / maxPrice) * 62
-            const topY = baseY - barHeight
-
-            return (
-              <g key={`${expiry.daysToExpiry}-${leg.strike}`}>
-                <polygon
-                  points={`${baseX},${baseY} ${baseX + 18},${baseY - 8} ${baseX + 18},${topY - 8} ${baseX},${topY}`}
-                  fill="rgba(79,110,247,0.82)"
-                />
-                <polygon
-                  points={`${baseX + 18},${baseY - 8} ${baseX + 30},${baseY - 2} ${baseX + 30},${topY - 2} ${baseX + 18},${topY - 8}`}
-                  fill="rgba(34,197,94,0.46)"
-                />
-                <polygon
-                  points={`${baseX},${topY} ${baseX + 18},${topY - 8} ${baseX + 30},${topY - 2} ${baseX + 12},${topY + 6}`}
-                  fill="rgba(255,255,255,0.16)"
-                />
-              </g>
-            )
-          })
-        })}
-      </svg>
-      <div className="mt-2 flex gap-2 text-[8px] font-mono text-text-muted uppercase">
-        {expiries.map(expiry => (
-          <span key={expiry.daysToExpiry} className="border border-white/8 px-2 py-1">{expiry.daysToExpiry}D</span>
-        ))}
-      </div>
     </div>
   )
 }
 
 function QuantMarketCanvasModule({ ticker }: { ticker: string | null }) {
-  const [symbol, setSymbol] = useState((ticker || 'NVDA').toUpperCase())
-  const [timeframe, setTimeframe] = useState<CanvasTimeframe>('1D')
-  const [bars, setBars] = useState<FmpIntradayBar[]>([])
-  const [modelState, setModelState] = useState<CanvasModelState>(EMPTY_CANVAS_MODEL_STATE)
-  const [loadingBars, setLoadingBars] = useState(false)
-  const [loadingModels, setLoadingModels] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [liveMode, setLiveMode] = useState(true)
-  const [replayMode, setReplayMode] = useState(false)
-  const [replayIndex, setReplayIndex] = useState(0)
-  const [showMonte, setShowMonte] = useState(true)
-  const [showRegression, setShowRegression] = useState(true)
-  const [showTimesFM, setShowTimesFM] = useState(true)
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
-  const chartContainerRef = useRef<HTMLDivElement | null>(null)
-  const timeframeConfig = CANVAS_TIMEFRAME_CONFIG[timeframe]
+  const [symbol, setSymbol] = useState((ticker || 'SPY').toUpperCase())
 
   useEffect(() => {
-    if (ticker) {
-      setSymbol(ticker.toUpperCase())
+    if (!ticker) {
+      return
     }
+    setSymbol(ticker.toUpperCase())
   }, [ticker])
 
-  const visibleBars = useMemo(() => {
-    if (!replayMode) return bars
-    return bars.slice(0, Math.max(replayIndex + 1, Math.min(36, bars.length)))
-  }, [bars, replayIndex, replayMode])
-
-  const spot = visibleBars[visibleBars.length - 1]?.close
-    ?? bars[bars.length - 1]?.close
-    ?? modelState.regression?.currentPrice
-    ?? modelState.monte?.currentPrice
-    ?? 0
-
-  const sessionChangePct = bars.length > 1
-    ? ((bars[bars.length - 1].close - bars[0].open) / Math.max(bars[0].open, 1)) * 100
-    : 0
-
-  const loadBars = async (isBackground = false): Promise<FmpIntradayBar[]> => {
-    if (!isBackground) {
-      setLoadingBars(true)
-    }
-
-    try {
-      const payload = await getFmpRealtimeChart(symbol, timeframeConfig.interval, timeframeConfig.limit)
-      startTransition(() => {
-        setBars(payload)
-        if (!replayMode) {
-          setReplayIndex(Math.max(payload.length - 1, 0))
-        }
-      })
-      setLastUpdated(new Date())
-      setError(null)
-      return payload
-    } catch (err) {
-      if (!isBackground) {
-        setError(err instanceof Error ? err.message : 'Market canvas failed to load')
-      }
-      return []
-    } finally {
-      if (!isBackground) {
-        setLoadingBars(false)
-      }
-    }
-  }
-
-  const loadModels = async (spotHint: number) => {
-    setLoadingModels(true)
-
-    const results = await Promise.allSettled([
-      getMonteCarloStock({ ticker: symbol, days: 30, numSimulations: 4000, currentPrice: spotHint > 0 ? spotHint : undefined }),
-      getRegressionForecast({ ticker: symbol, lookbackDays: 120, forecastDays: 20 }),
-      getTimesFMForecast(symbol, 20),
-      getGarch(symbol),
-      getKalman(symbol),
-      getQuantBacktestResults({ ticker: symbol, limit: 3 }),
-    ])
-
-    const nextState: CanvasModelState = {
-      monte: results[0].status === 'fulfilled' ? results[0].value : null,
-      regression: results[1].status === 'fulfilled' ? results[1].value : null,
-      timesfm: results[2].status === 'fulfilled' ? results[2].value : null,
-      garch: results[3].status === 'fulfilled' ? results[3].value : null,
-      kalman: results[4].status === 'fulfilled' ? results[4].value : null,
-      backtests: results[5].status === 'fulfilled' ? results[5].value : [],
-      optionChain: null,
-    }
-
-    const derivedSpot = spotHint
-      || nextState.regression?.currentPrice
-      || nextState.monte?.currentPrice
-      || 0
-
-    if (derivedSpot > 0) {
-      try {
-        nextState.optionChain = await getOptionChain({
-          spot: derivedSpot,
-          volatility: Math.max((nextState.garch?.annualizedVol ?? 24) / 100, 0.12),
-          daysToExpiry: [7, 30, 90],
-          strikes: buildStrikeLadder(derivedSpot),
-          riskFreeRate: 0.045,
-        })
-      } catch {
-        nextState.optionChain = null
-      }
-    }
-
-    startTransition(() => setModelState(nextState))
-    setLoadingModels(false)
-  }
-
-  const refreshAll = async () => {
-    const latestBars = await loadBars()
-    const latestSpot = latestBars[latestBars.length - 1]?.close ?? spot
-    await loadModels(latestSpot)
-  }
-
-  useEffect(() => {
-    refreshAll()
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [symbol, timeframe])
-
-  useEffect(() => {
-    if (!liveMode || replayMode) return
-
-    const timer = window.setInterval(() => {
-      loadBars(true)
-    }, timeframeConfig.pollMs)
-
-    return () => window.clearInterval(timer)
-  }, [liveMode, replayMode, symbol, timeframeConfig.pollMs, timeframeConfig.interval, timeframeConfig.limit])
-
-  useEffect(() => {
-    if (!replayMode || bars.length < 3) return
-
-    const timer = window.setInterval(() => {
-      setReplayIndex(prev => {
-        if (prev >= bars.length - 1) {
-          return 0
-        }
-        return prev + 1
-      })
-    }, 350)
-
-    return () => window.clearInterval(timer)
-  }, [bars.length, replayMode])
-
-  useEffect(() => {
-    let chart: IChartApi | null = null
-
-    async function initChart() {
-      const container = chartContainerRef.current
-      if (!container || visibleBars.length === 0) return
-
-      const { createChart } = await import('lightweight-charts')
-      chart = createChart(container, {
-        width: container.clientWidth,
-        height: Math.max(container.clientHeight, 360),
-        layout: {
-          background: { color: '#0f111b' },
-          textColor: '#7a8098',
-          fontSize: 11,
-        },
-        grid: {
-          vertLines: { color: '#202437' },
-          horzLines: { color: '#202437' },
-        },
-        crosshair: {
-          vertLine: { color: '#4f6ef760', width: 1 },
-          horzLine: { color: '#4f6ef760', width: 1 },
-        },
-        rightPriceScale: { borderColor: '#262b3d' },
-        timeScale: {
-          borderColor: '#262b3d',
-          timeVisible: true,
-          secondsVisible: false,
-        },
-      })
-
-      const candleSeries = chart.addCandlestickSeries({
-        upColor: '#22c55e',
-        downColor: '#ef4444',
-        borderUpColor: '#22c55e',
-        borderDownColor: '#ef4444',
-        wickUpColor: '#22c55e88',
-        wickDownColor: '#ef444488',
-      })
-
-      candleSeries.setData(visibleBars.map(bar => ({
-        time: toUtcTimestamp(bar.date),
-        open: bar.open,
-        high: bar.high,
-        low: bar.low,
-        close: bar.close,
-      })))
-
-      const volumeSeries = chart.addHistogramSeries({
-        priceFormat: { type: 'volume' },
-        priceScaleId: 'volume',
-      })
-
-      chart.priceScale('volume').applyOptions({
-        scaleMargins: { top: 0.84, bottom: 0 },
-      })
-
-      volumeSeries.setData(visibleBars.map(bar => ({
-        time: toUtcTimestamp(bar.date),
-        value: bar.volume,
-        color: bar.close >= bar.open ? '#22c55e30' : '#ef444430',
-      })))
-
-      const lastVisible = visibleBars[visibleBars.length - 1]
-      const anchorPrice = lastVisible.close
-
-      if (showMonte && modelState.monte?.confidenceBands.length) {
-        const monteBands = modelState.monte.confidenceBands.slice(1, 18)
-        const p10Series = chart.addLineSeries({ color: '#ef4444', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false })
-        const p50Series = chart.addLineSeries({ color: '#38bdf8', lineWidth: 2, priceLineVisible: false, lastValueVisible: true })
-        const p90Series = chart.addLineSeries({ color: '#22c55e', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false })
-
-        p10Series.setData([
-          { time: toUtcTimestamp(lastVisible.date), value: anchorPrice },
-          ...monteBands.map(point => ({ time: toUtcTimestamp(shiftIsoDays(lastVisible.date, point.day)), value: anchorPrice * (1 + point.p10) })),
-        ])
-        p50Series.setData([
-          { time: toUtcTimestamp(lastVisible.date), value: anchorPrice },
-          ...monteBands.map(point => ({ time: toUtcTimestamp(shiftIsoDays(lastVisible.date, point.day)), value: anchorPrice * (1 + point.p50) })),
-        ])
-        p90Series.setData([
-          { time: toUtcTimestamp(lastVisible.date), value: anchorPrice },
-          ...monteBands.map(point => ({ time: toUtcTimestamp(shiftIsoDays(lastVisible.date, point.day)), value: anchorPrice * (1 + point.p90) })),
-        ])
-      }
-
-      if (showRegression && modelState.regression?.forecast.length) {
-        const forecastSeries = chart.addLineSeries({ color: '#f59e0b', lineWidth: 2, priceLineVisible: false, lastValueVisible: true })
-        const upperSeries = chart.addLineSeries({ color: '#f59e0b80', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false })
-        const lowerSeries = chart.addLineSeries({ color: '#f59e0b80', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false })
-
-        forecastSeries.setData([
-          { time: toUtcTimestamp(lastVisible.date), value: anchorPrice },
-          ...modelState.regression.forecast.map(point => ({ time: toUtcTimestamp(`${point.date}T00:00:00.000Z`), value: point.price })),
-        ])
-        upperSeries.setData([
-          { time: toUtcTimestamp(lastVisible.date), value: anchorPrice },
-          ...modelState.regression.forecast.map(point => ({ time: toUtcTimestamp(`${point.date}T00:00:00.000Z`), value: point.upper95 })),
-        ])
-        lowerSeries.setData([
-          { time: toUtcTimestamp(lastVisible.date), value: anchorPrice },
-          ...modelState.regression.forecast.map(point => ({ time: toUtcTimestamp(`${point.date}T00:00:00.000Z`), value: point.lower95 })),
-        ])
-      }
-
-      if (showTimesFM && modelState.timesfm?.forecast?.length) {
-        const timesfmSeries = chart.addLineSeries({ color: '#a78bfa', lineWidth: 2, priceLineVisible: false, lastValueVisible: true })
-        timesfmSeries.setData([
-          { time: toUtcTimestamp(lastVisible.date), value: anchorPrice },
-          ...modelState.timesfm.forecast.map(point => ({ time: toUtcTimestamp(shiftIsoDays(lastVisible.date, point.step)), value: Number(point.price) })),
-        ])
-      }
-
-      chart.timeScale().fitContent()
-    }
-
-    initChart()
-
-    const handleResize = () => {
-      if (chart && chartContainerRef.current) {
-        chart.applyOptions({
-          width: chartContainerRef.current.clientWidth,
-          height: Math.max(chartContainerRef.current.clientHeight, 360),
-        })
-      }
-    }
-
-    window.addEventListener('resize', handleResize)
-    return () => {
-      window.removeEventListener('resize', handleResize)
-      if (chart) {
-        chart.remove()
-      }
-    }
-  }, [visibleBars, modelState, showMonte, showRegression, showTimesFM])
-
   return (
-    <div className="h-full flex flex-col bg-[radial-gradient(circle_at_top,rgba(79,110,247,0.12),transparent_45%),linear-gradient(180deg,rgba(255,255,255,0.02),rgba(255,255,255,0))] font-mono">
-      <div className="border-b border-white/10 px-3 py-2 bg-bg-elevated/80 backdrop-blur">
-        <div className="flex flex-wrap items-center gap-2 justify-between">
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              className="w-28 bg-bg-primary border border-white/10 px-2 py-1 text-[10px] uppercase outline-none"
-              value={symbol}
-              onChange={event => setSymbol(event.target.value.toUpperCase())}
-            />
-            {(['1D', '5D', '1M', '3M'] as CanvasTimeframe[]).map(option => (
-              <ToggleChip key={option} active={timeframe === option} onClick={() => setTimeframe(option)}>
-                {option}
-              </ToggleChip>
-            ))}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <ToggleChip active={liveMode} onClick={() => setLiveMode(prev => !prev)}>Live</ToggleChip>
-            <ToggleChip active={replayMode} onClick={() => setReplayMode(prev => !prev)}>Replay</ToggleChip>
-            <button onClick={refreshAll} className="px-3 py-1 text-[9px] font-black uppercase tracking-[0.2em] border border-white/10 text-text-muted hover:text-white hover:border-white/20">
-              Refresh
-            </button>
-          </div>
+    <div className="h-full overflow-auto bg-[radial-gradient(circle_at_top,rgba(45,212,191,0.12),transparent_42%),linear-gradient(180deg,rgba(255,255,255,0.02),rgba(255,255,255,0))] p-4 font-mono">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-bg-elevated/75 px-4 py-3 backdrop-blur">
+        <div>
+          <div className="text-[10px] uppercase tracking-[0.24em] text-text-muted">Quant workspace</div>
+          <div className="mt-1 text-sm text-text-secondary">Robinhood-Legend-style market canvas with scale drawer, indicators, quant overlays, and drawing tools.</div>
         </div>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <ToggleChip active={showMonte} onClick={() => setShowMonte(prev => !prev)}>Monte</ToggleChip>
-          <ToggleChip active={showRegression} onClick={() => setShowRegression(prev => !prev)}>Regression</ToggleChip>
-          <ToggleChip active={showTimesFM} onClick={() => setShowTimesFM(prev => !prev)}>TimesFM</ToggleChip>
-          <span className="ml-auto text-[8px] font-black uppercase tracking-[0.22em] text-text-disabled">
-            {loadingBars || loadingModels ? 'Modeling live market state' : `Updated ${formatClock(lastUpdated)}`}
-          </span>
-        </div>
+        <input
+          className="w-32 rounded-full border border-white/10 bg-bg-primary px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-white outline-none"
+          value={symbol}
+          onChange={(event) => setSymbol(event.target.value.toUpperCase())}
+        />
       </div>
 
-      {error ? (
-        <ErrorState message={error} />
-      ) : (
-        <div className="flex-1 min-h-0 grid grid-cols-[minmax(0,1fr)_320px] gap-3 p-3">
-          <div className="min-h-0 flex flex-col gap-3">
-            <div className="grid grid-cols-4 gap-2">
-              <MetricCard label="Last" value={spot > 0 ? `$${spot.toFixed(2)}` : '--'} tone="text-white" />
-              <MetricCard label="Session" value={formatSignedPercent(sessionChangePct)} tone={sessionChangePct >= 0 ? 'text-bullish' : 'text-bearish'} />
-              <MetricCard label="Vol" value={modelState.garch ? `${modelState.garch.annualizedVol.toFixed(1)}%` : '--'} tone="text-accent" />
-              <MetricCard label="Trend" value={modelState.kalman?.trend || modelState.regression?.trendDirection || '--'} tone="text-caution" />
-            </div>
-
-            <div className="flex-1 min-h-0 border border-white/8 bg-[#0b0d15] relative overflow-hidden">
-              {loadingBars && bars.length === 0 ? <LoadingState message="STREAMING MARKET FABRIC..." /> : <div ref={chartContainerRef} className="absolute inset-0" />}
-              {replayMode && bars.length > 1 ? (
-                <div className="absolute left-3 right-3 bottom-3 bg-bg-elevated/85 border border-white/10 p-2 backdrop-blur">
-                  <div className="flex items-center justify-between text-[8px] font-black uppercase tracking-[0.22em] text-text-muted mb-1">
-                    <span>Replay position</span>
-                    <span>{replayIndex + 1}/{bars.length}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={Math.max(bars.length - 1, 0)}
-                    value={replayIndex}
-                    onChange={event => setReplayIndex(Number(event.target.value))}
-                    className="w-full"
-                  />
-                </div>
-              ) : null}
-            </div>
-
-            <div className="grid grid-cols-[1.05fr_0.95fr] gap-3">
-              <ProbabilityCone monte={modelState.monte} spot={spot} />
-              <div className="border border-white/8 bg-bg-base/70 p-3">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-[8px] font-black uppercase tracking-[0.24em] text-text-muted">Model Spread</span>
-                  <span className="text-[8px] font-mono text-text-secondary">Realtime consensus</span>
-                </div>
-                <div className="space-y-1">
-                  <StatRow label="Monte P50" value={modelState.monte ? `$${modelState.monte.endPricePercentiles.p50.toFixed(2)}` : '--'} color="text-accent" />
-                  <StatRow label="Regression" value={modelState.regression?.forecast[0] ? `$${modelState.regression.forecast[0].price.toFixed(2)}` : '--'} color="text-caution" />
-                  <StatRow label="TimesFM" value={modelState.timesfm?.forecast?.[0] ? `$${Number(modelState.timesfm.forecast[0].price).toFixed(2)}` : '--'} color="text-bullish" />
-                  <StatRow label="Kalman Filter" value={modelState.kalman ? `$${modelState.kalman.filteredPrice.toFixed(2)}` : '--'} />
-                  <StatRow label="Signal/Noise" value={modelState.kalman ? modelState.kalman.signalToNoise.toFixed(2) : '--'} />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="min-h-0 flex flex-col gap-3 overflow-y-auto pr-1">
-            <div className="border border-white/8 bg-bg-base/70 p-3">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-[8px] font-black uppercase tracking-[0.24em] text-text-muted">Execution Tape</span>
-                <span className={cn('text-[8px] font-black uppercase tracking-[0.22em]', liveMode ? 'text-bullish' : 'text-text-muted')}>
-                  {liveMode ? 'Streaming' : 'Snapshot'}
-                </span>
-              </div>
-              <div className="space-y-1.5 text-[9px]">
-                <StatRow label="Bars loaded" value={bars.length || '--'} />
-                <StatRow label="Replay mode" value={replayMode ? 'ACTIVE' : 'OFF'} color={replayMode ? 'text-accent' : 'text-text-primary'} />
-                <StatRow label="Forecast horizon" value={modelState.regression ? `${modelState.regression.forecastDays}D` : '20D'} />
-                <StatRow label="Monte sims" value={modelState.monte ? modelState.monte.numSimulations : '--'} />
-                <StatRow label="TimesFM conf" value={modelState.timesfm?.metrics?.institutional_confidence != null ? `${(modelState.timesfm.metrics.institutional_confidence * 100).toFixed(0)}%` : '--'} color="text-bullish" />
-              </div>
-            </div>
-
-            <div className="border border-white/8 bg-bg-base/70 p-3">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-[8px] font-black uppercase tracking-[0.24em] text-text-muted">Backtest Ledger</span>
-                <span className="text-[8px] font-mono text-text-secondary">Stored daily-bar runs</span>
-              </div>
-              {loadingModels && modelState.backtests.length === 0 ? <LoadingState message="SYNCING RUNBOOKS..." /> : (
-                <div className="space-y-2">
-                  {modelState.backtests.length > 0 ? modelState.backtests.map(run => (
-                    <div key={`${run.strategy}-${run.runAt || run.startDate}`} className="border border-white/6 bg-black/10 px-3 py-2">
-                      <div className="flex items-center justify-between text-[9px] font-black uppercase tracking-[0.18em] text-white">
-                        <span>{run.strategy.replace('_', ' ')}</span>
-                        <span className={run.totalReturn >= 0 ? 'text-bullish' : 'text-bearish'}>{formatSignedPercent(run.totalReturn)}</span>
-                      </div>
-                      <div className="mt-1 space-y-1">
-                        <StatRow label="Win rate" value={`${run.winRate.toFixed(1)}%`} />
-                        <StatRow label="Sharpe" value={run.sharpeRatio != null ? run.sharpeRatio.toFixed(2) : '--'} />
-                        <StatRow label="Trades" value={run.totalTrades} />
-                      </div>
-                    </div>
-                  )) : <div className="text-[9px] text-text-muted">No stored runs for {symbol}. Execute a backtest to populate this tape.</div>}
-                </div>
-              )}
-            </div>
-
-            <OptionSurface3D chain={modelState.optionChain} />
-          </div>
-        </div>
-      )}
+      <ProMarketChart ticker={symbol} mode="quant" initialTimeframe="1D" />
     </div>
   )
 }
@@ -834,10 +240,10 @@ function GarchModule({ ticker }: { ticker: string | null }) {
       </div>
       {loading ? <LoadingState message="RECURSIVE VARIANCE..." /> : error ? <ErrorState message={error} /> : data && (
         <div className="space-y-3 animate-in fade-in duration-300">
-          <StatRow label="Current Vol" value={`${(data.annualizedVol || 0).toFixed(1)}%`} color="text-accent" />
-          <StatRow label="Long Run Vol" value={`${(data.longRunVol || 0).toFixed(1)}%`} />
+          <StatRow label="Current Vol" value={`${((data.annualizedVol || 0) * 100).toFixed(1)}%`} color="text-accent" />
+          <StatRow label="Long Run Vol" value={`${((data.longRunVol || 0) * 100).toFixed(1)}%`} />
           <StatRow label="Regime" value={data.regime} color={data.regime === 'HIGH' ? 'text-bearish' : 'text-bullish'} />
-          <StatRow label="1D Forecast" value={`${(data.forecastNextDay || 0).toFixed(2)}%`} />
+          <StatRow label="1D Forecast" value={`${((data.forecastNextDay || 0) * 100).toFixed(2)}%`} />
         </div>
       )}
     </div>
@@ -1386,7 +792,7 @@ function KellyModule() {
 // ── Service Registry ────────────────────────────────────────
 
 const QUANT_MODULES = [
-  { id: 'backtest-lab', name: 'Backtest Lab', icon: History, description: 'Institutional strategy simulation', component: BacktestWindow },
+  { id: 'backtest-lab', name: 'Backtest Lab', icon: HistoryIcon, description: 'Institutional strategy simulation', component: BacktestWindow },
   { id: 'market-canvas', name: 'Market Canvas', icon: Activity, description: 'Live replay chart with quant overlays', component: QuantMarketCanvasModule },
   { id: 'risk-metrics', name: 'Portfolio Risk', icon: ShieldAlert, description: 'Sharpe, Sortino, VaR & Drawdown', component: RiskModule },
   { id: 'garch', name: 'GARCH(1,1)', icon: Zap, description: 'Volatility clustering & forecasting', component: GarchModule },

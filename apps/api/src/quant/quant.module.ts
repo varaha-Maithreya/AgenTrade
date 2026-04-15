@@ -12,6 +12,7 @@ import { TimesFMService } from './timesfm.service'
 import { GarchService } from './garch.service'
 import { KalmanService } from './kalman.service'
 import { QuantController } from './quant.controller'
+import { PythonCoderController } from './python-coder.controller'
 import { PrismaService } from '../prisma/prisma.service'
 import { PriceService } from '../prices/price.service'
 import { ConfigService } from '@nestjs/config'
@@ -27,7 +28,7 @@ import { RiskModule } from '../risk/risk.module'
     MultiFactorModule,
     RiskModule,
   ],
-  controllers: [QuantController],
+  controllers: [QuantController, PythonCoderController],
   providers:   [QuantService, MonteCarloService, BacktestService, PortfolioOptimizerService, OptionsPricingService, FactorExposureService, RegimeSwitchingService, RegressionService, HMMService, TimesFMService, GarchService, KalmanService, PriceService, ConfigService],
   exports:     [QuantService, MonteCarloService, BacktestService, PortfolioOptimizerService, OptionsPricingService, FactorExposureService, RegimeSwitchingService, RegressionService, HMMService, TimesFMService, GarchService, KalmanService],
 })

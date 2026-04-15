@@ -1,12 +1,14 @@
 import { Injectable } from '@nestjs/common'
 import { PrismaService } from '../prisma/prisma.service'
 import { SectorScraperService } from '../common/sector-scraper.service'
+import { FmpService } from '../fmp/fmp.service'
 
 @Injectable()
 export class OverviewService {
   constructor(
     private prisma: PrismaService,
     private sectorScraper: SectorScraperService,
+    private fmpService: FmpService,
   ) {}
 
   async getOverview() {
@@ -139,7 +141,23 @@ export class OverviewService {
       }
     }))
 
-    const realtimeSectors = await this.sectorScraper.getSectorPerformances().catch(() => [])
+    // Try FMP sector performance first (reliable), fall back to Yahoo scraper
+    let realtimeSectors = await this.sectorScraper.getSectorPerformances().catch(() => [])
+    
+    // If Yahoo scraper returned no data or all zeros, try FMP
+    const hasRealData = realtimeSectors.some(s => s.changePercent !== 0)
+    if (!hasRealData && this.fmpService.isConfigured()) {
+      try {
+        const fmpSectors = await this.fmpService.getSectorPerformance()
+        if (Array.isArray(fmpSectors) && fmpSectors.length > 0) {
+          realtimeSectors = fmpSectors.map((s: any) => ({
+            sector: s.sector || s.name || '',
+            changePercent: Number(s.changesPercentage ?? s.change ?? 0),
+            tickers: [],
+          }))
+        }
+      } catch { /* FMP also failed — proceed without realtime data */ }
+    }
     
     if (realtimeSectors.length > 0) {
       for (const realtime of realtimeSectors) {

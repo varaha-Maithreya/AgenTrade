@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common'
+import { Injectable, Logger } from '@nestjs/common'
 import { PrismaService } from '../prisma/prisma.service'
+import { FmpService } from '../fmp/fmp.service'
 
 export interface ScreenerRow {
   ticker:      string
@@ -18,7 +19,12 @@ export interface ScreenerRow {
 
 @Injectable()
 export class ScreenerService {
-  constructor(private prisma: PrismaService) {}
+  private readonly logger = new Logger(ScreenerService.name)
+
+  constructor(
+    private prisma: PrismaService,
+    private fmpService: FmpService,
+  ) {}
 
   // ── Latest quote per ticker (distinct on ticker, most recent first) ──
   private async latestQuotes(limit: number, orderBy: 'asc' | 'desc', orderField: 'changePct' | 'volume' | 'price') {
@@ -66,6 +72,27 @@ export class ScreenerService {
   }
 
   async getGainers(limit = 10): Promise<ScreenerRow[]> {
+    // Primary: FMP live data
+    try {
+      if (this.fmpService.isConfigured()) {
+        const fmpData = await this.fmpService.getGainers()
+        if (fmpData.length > 0) {
+          return fmpData.slice(0, limit).map((r: any) => ({
+            ticker: r.symbol ?? r.ticker ?? '',
+            name: r.name ?? '',
+            price: Number(r.price ?? 0),
+            change: Number(r.change ?? 0),
+            changePct: Number(r.changesPercentage ?? r.changePct ?? 0),
+            volume: r.volume != null ? Number(r.volume) : null,
+            marketCap: r.marketCap != null ? Number(r.marketCap) : null,
+          }))
+        }
+      }
+    } catch (err) {
+      this.logger.warn(`FMP gainers failed, falling back to DB: ${err}`)
+    }
+
+    // Fallback: local DB
     const rows = await this.latestQuotes(limit, 'desc', 'changePct')
     return rows
       .filter(r => r.changePct != null && r.changePct > 0)
@@ -73,6 +100,27 @@ export class ScreenerService {
   }
 
   async getLosers(limit = 10): Promise<ScreenerRow[]> {
+    // Primary: FMP live data
+    try {
+      if (this.fmpService.isConfigured()) {
+        const fmpData = await this.fmpService.getLosers()
+        if (fmpData.length > 0) {
+          return fmpData.slice(0, limit).map((r: any) => ({
+            ticker: r.symbol ?? r.ticker ?? '',
+            name: r.name ?? '',
+            price: Number(r.price ?? 0),
+            change: Number(r.change ?? 0),
+            changePct: Number(r.changesPercentage ?? r.changePct ?? 0),
+            volume: r.volume != null ? Number(r.volume) : null,
+            marketCap: r.marketCap != null ? Number(r.marketCap) : null,
+          }))
+        }
+      }
+    } catch (err) {
+      this.logger.warn(`FMP losers failed, falling back to DB: ${err}`)
+    }
+
+    // Fallback: local DB
     const rows = await this.latestQuotes(limit, 'asc', 'changePct')
     return rows
       .filter(r => r.changePct != null && r.changePct < 0)
@@ -216,7 +264,34 @@ export class ScreenerService {
   }
 
   async getUpcomingEarnings(limit = 10): Promise<ScreenerRow[]> {
-    // Try EarningsCalendar if present, else return top MF stocks
+    // Primary: FMP earnings calendar (next 14 days)
+    try {
+      if (this.fmpService.isConfigured()) {
+        const now = new Date()
+        const future = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000)
+        const from = now.toISOString().split('T')[0]
+        const to = future.toISOString().split('T')[0]
+        const fmpData = await this.fmpService.getEarningsCalendar(from, to)
+        if (fmpData.length > 0) {
+          return fmpData.slice(0, limit).map((r: any) => ({
+            ticker: r.symbol ?? '',
+            name: r.symbol ?? '',
+            price: 0,
+            change: 0,
+            changePct: 0,
+            extra: {
+              earningsDate: r.date ?? '',
+              estimatedEps: r.epsEstimated ?? null,
+              fiscalDateEnding: r.fiscalDateEnding ?? '',
+            },
+          }))
+        }
+      }
+    } catch (err) {
+      this.logger.warn(`FMP earnings calendar failed, falling back to DB: ${err}`)
+    }
+
+    // Fallback: local DB
     try {
       const rows = await this.prisma.$queryRawUnsafe<
         Array<{ ticker: string; name: string; earningsDate: Date; eps: number | null; price: number; change: number; changePct: number }>

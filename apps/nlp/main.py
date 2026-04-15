@@ -13,7 +13,7 @@ from pydantic import BaseModel
 # ML Imports
 try:
     import timesfm
-    from timesfm import TimesFm
+    from timesfm import TimesFm, TimesFmCheckpoint, TimesFmHparams
     HAS_TIMESFM = True
 except ImportError:
     HAS_TIMESFM = False
@@ -28,19 +28,23 @@ if HAS_TIMESFM:
     try:
         print("[NLP] Initializing Google TimesFM 1.0 (200M)...")
         tfm = TimesFm(
-            context_len=128,
-            horizon_len=32,
-            input_patch_len=32,
-            output_patch_len=128,
-            num_layers=20,
-            model_dims=1280,
-            backend="cpu", # Change to "gpu" if hardware acceleration is available
+            hparams=TimesFmHparams(
+                context_len=128,
+                horizon_len=32,
+                input_patch_len=32,
+                output_patch_len=128,
+                num_layers=20,
+                model_dims=1280,
+                backend="cpu",
+            ),
+            checkpoint=TimesFmCheckpoint(
+                huggingface_repo_id="google/timesfm-1.0-200m",
+            ),
         )
-        # Load pre-trained weights from Hugging Face
-        tfm.load_from_checkpoint("google/timesfm-1.0-200m")
         print("[NLP] TimesFM weights loaded successfully.")
     except Exception as e:
         print(f"[NLP] TimesFM initialization failed: {str(e)}")
+        print(traceback.format_exc())
         HAS_TIMESFM = False
 
 app = FastAPI(
@@ -85,6 +89,36 @@ class AnalyzeResponse(BaseModel):
 class TimesFMRequest(BaseModel):
     ticker: str
     horizon: int = 32
+
+
+def build_fallback_forecast(prices: np.ndarray, horizon: int) -> list[dict]:
+    latest_price = float(prices[-1])
+    lookback = min(len(prices) - 1, 20)
+
+    if lookback > 0:
+        recent_returns = np.diff(prices[-(lookback + 1):]) / prices[-(lookback + 1):-1]
+        drift = float(np.mean(recent_returns))
+        daily_vol = float(np.std(recent_returns)) if len(recent_returns) > 1 else 0.0
+    else:
+        drift = 0.0
+        daily_vol = 0.0
+
+    forecast = []
+    projected_price = latest_price
+    band_scale = max(daily_vol, 0.01)
+
+    for step in range(1, horizon + 1):
+        projected_price *= (1 + drift)
+        band = latest_price * band_scale * np.sqrt(step) * 1.96
+        forecast.append({
+            "step": step,
+            "price": round(float(projected_price), 2),
+            "upper": round(float(projected_price + band), 2),
+            "lower": round(float(projected_price - band), 2),
+            "confidence": round(max(0.35, 0.8 - (step - 1) * 0.01), 3),
+        })
+
+    return forecast
 
 # ── Endpoints ────────────────────────────────────────────────
 
@@ -183,9 +217,6 @@ async def timesfm_forecast(request: TimesFMRequest):
     Actual Google TimesFM Inference.
     Zero-shot point forecasting using the 200M parameter transformer.
     """
-    if not tfm:
-        return {"error": "TimesFM model not loaded on server"}
-
     try:
         print(f"[NLP] Executing Real TimesFM Zero-Shot for {request.ticker}")
         
@@ -194,22 +225,42 @@ async def timesfm_forecast(request: TimesFMRequest):
         df = stock.history(period="1y")
         if df.empty: return {"error": "Insufficient data"}
         
-        prices = df['Close'].values
+        prices = df['Close'].astype(float).values
+        forecast_context_len = min(128, len(prices))
+
+        if forecast_context_len < 16:
+            return {"error": "Insufficient data"}
+
+        if not tfm:
+            return {
+                "ticker": request.ticker,
+                "model": "timesfm-fallback-drift",
+                "horizon": request.horizon,
+                "forecast": build_fallback_forecast(prices, request.horizon),
+                "metrics": {
+                    "institutional_confidence": 0.45,
+                    "context_used": forecast_context_len,
+                    "inference_engine": "fallback-drift",
+                },
+                "warning": "TimesFM model not loaded on server; using deterministic fallback forecast.",
+            }
         
         # 2. Model Inference
-        # TimesFM expects (batch_size, context_len)
-        input_data = np.array([prices[-128:]]) # Use last 128 days as context
+        input_data = [prices[-forecast_context_len:]]
         
         # Generate point forecasts and quantiles
-        # In a real environment, this utilizes the JAX/Torch backend
-        forecast_output, _ = tfm.forecast(input_data, horizon_len=request.horizon)
+        forecast_output, _ = tfm.forecast(
+            input_data,
+            freq=[0],
+            forecast_context_len=forecast_context_len,
+        )
         
         # 3. Format Response
         results = []
         latest_price = float(prices[-1])
         
         # Extract mean forecast from the output tensor
-        mean_forecast = forecast_output[0] 
+        mean_forecast = forecast_output[0][:request.horizon]
         
         for i, val in enumerate(mean_forecast):
             p = float(val)
@@ -230,10 +281,185 @@ async def timesfm_forecast(request: TimesFMRequest):
             "forecast": results,
             "metrics": {
                 "institutional_confidence": 0.94,
-                "context_used": len(input_data[0]),
-                "inference_engine": "jax-cpu"
+                "context_used": forecast_context_len,
+                "inference_engine": "timesfm-torch"
             }
         }
     except Exception as e:
         print(traceback.format_exc())
         return {"error": str(e)}
+
+
+# ── Code Execution Endpoint ──────────────────────────────────
+
+class ExecuteRequest(BaseModel):
+    code: str
+    context: dict = {}
+
+class ExecuteResponse(BaseModel):
+    success: bool
+    output: str = ""
+    error: str | None = None
+    result: object = None
+    plots: list[str] = []
+
+ALLOWED_MODULES = frozenset([
+    "numpy", "pandas", "scipy", "sklearn", "matplotlib",
+    "json", "math", "statistics", "datetime", "collections",
+    "itertools", "functools", "operator", "re",
+])
+
+BLOCKED_BUILTINS = frozenset([
+    "open", "exec", "eval", "compile", "__import__",
+    "breakpoint", "exit", "quit", "input",
+    "globals", "locals", "vars", "dir",
+    "getattr", "setattr", "delattr",
+    "memoryview",
+])
+
+def _safe_import(name, *args, **kwargs):
+    """Only allow imports from the whitelist."""
+    top = name.split(".")[0]
+    if top not in ALLOWED_MODULES:
+        raise ImportError(f"Import of '{name}' is not allowed. Allowed: {', '.join(sorted(ALLOWED_MODULES))}")
+    return __builtins__.__import__(name, *args, **kwargs) if hasattr(__builtins__, '__import__') else __import__(name, *args, **kwargs)
+
+def _build_sandbox(context: dict) -> dict:
+    """Build a restricted globals dict for code execution."""
+    import builtins as _builtins
+
+    safe_builtins = {
+        k: v for k, v in _builtins.__dict__.items()
+        if k not in BLOCKED_BUILTINS
+    }
+    safe_builtins["__import__"] = _safe_import
+
+    sandbox = {"__builtins__": safe_builtins}
+
+    # Pre-import allowed libraries
+    sandbox["np"] = np
+    sandbox["numpy"] = np
+    sandbox["pd"] = pd
+    sandbox["pandas"] = pd
+    import json as _json
+    import math as _math
+    import statistics as _statistics
+    import datetime as _datetime
+    sandbox["json"] = _json
+    sandbox["math"] = _math
+    sandbox["statistics"] = _statistics
+    sandbox["datetime"] = _datetime
+
+    try:
+        import scipy
+        sandbox["scipy"] = scipy
+    except ImportError:
+        pass
+    try:
+        import sklearn
+        sandbox["sklearn"] = sklearn
+    except ImportError:
+        pass
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        sandbox["matplotlib"] = matplotlib
+        sandbox["plt"] = plt
+    except ImportError:
+        pass
+
+    # Inject user context
+    sandbox["context"] = context
+    for k, v in context.items():
+        sandbox[k] = v
+
+    return sandbox
+
+def _capture_plots() -> list[str]:
+    """Capture all open matplotlib figures as base64 PNGs."""
+    plots = []
+    try:
+        import matplotlib.pyplot as plt
+        import base64
+        from io import BytesIO
+
+        for fig_num in plt.get_fignums():
+            fig = plt.figure(fig_num)
+            buf = BytesIO()
+            fig.savefig(buf, format="png", dpi=100, bbox_inches="tight", facecolor="#1a1a2e")
+            buf.seek(0)
+            plots.append(base64.b64encode(buf.read()).decode("utf-8"))
+            buf.close()
+        plt.close("all")
+    except ImportError:
+        pass
+    return plots
+
+@app.post("/execute", response_model=ExecuteResponse)
+def execute_code(request: ExecuteRequest):
+    """Execute user Python code in a sandboxed environment with a 30s timeout."""
+    import signal
+    import io
+    import sys
+    import threading
+
+    if not request.code or not request.code.strip():
+        return ExecuteResponse(success=False, error="No code provided")
+
+    # Close any leftover figures
+    try:
+        import matplotlib.pyplot as plt
+        plt.close("all")
+    except ImportError:
+        pass
+
+    sandbox = _build_sandbox(request.context)
+    stdout_capture = io.StringIO()
+    stderr_capture = io.StringIO()
+    exec_result = {"value": None, "error": None}
+
+    def _run():
+        old_stdout, old_stderr = sys.stdout, sys.stderr
+        try:
+            sys.stdout = stdout_capture
+            sys.stderr = stderr_capture
+            exec(compile(request.code, "<user_script>", "exec"), sandbox)
+            if "result" in sandbox and sandbox["result"] is not sandbox.get("__builtins__"):
+                exec_result["value"] = sandbox["result"]
+        except Exception as e:
+            exec_result["error"] = f"{type(e).__name__}: {e}"
+        finally:
+            sys.stdout = old_stdout
+            sys.stderr = old_stderr
+
+    thread = threading.Thread(target=_run, daemon=True)
+    thread.start()
+    thread.join(timeout=30)
+
+    if thread.is_alive():
+        return ExecuteResponse(
+            success=False,
+            output=stdout_capture.getvalue(),
+            error="Execution timed out after 30 seconds",
+        )
+
+    plots = _capture_plots()
+    output = stdout_capture.getvalue()
+    error = exec_result["error"] or (stderr_capture.getvalue() if stderr_capture.getvalue() else None)
+
+    # Try to serialize result
+    result_val = exec_result["value"]
+    try:
+        import json as _json
+        _json.dumps(result_val)
+    except (TypeError, ValueError):
+        result_val = str(result_val) if result_val is not None else None
+
+    return ExecuteResponse(
+        success=exec_result["error"] is None,
+        output=output,
+        error=error,
+        result=result_val,
+        plots=plots,
+    )

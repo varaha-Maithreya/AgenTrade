@@ -140,8 +140,8 @@ export default function MacroGlobe({ analyses, onEventClick, activeEvent }: Prop
         ringsData={geoData}
         ringLat={d => (d as any).lat}
         ringLng={d => (d as any).lng}
-        ringColor={d => (d as any).color}
-        ringMaxRadius={d => (d as any).weight * 10}
+        ringColor={(d: any) => d.color}
+        ringMaxRadius={(d: any) => d.weight * 10}
         ringPropagationSpeed={3}
         ringRepeatPeriod={1000}
 

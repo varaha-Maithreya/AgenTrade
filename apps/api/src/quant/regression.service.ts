@@ -39,7 +39,7 @@ export class RegressionService {
     // Fetch historical prices
     const prices = await this.prisma.priceHistory.findMany({
       where:   { ticker: t, interval: '1d' },
-      orderBy: { date: 'asc' },
+      orderBy: { date: 'desc' },
       take:    lookbackDays,
     })
 
@@ -48,8 +48,9 @@ export class RegressionService {
     }
 
     // Use log prices for OLS — ensures positive forecasts
-    const n = prices.length
-    const logPrices = prices.map(p => Math.log(p.close))
+    const orderedPrices = [...prices].sort((left, right) => new Date(left.date).getTime() - new Date(right.date).getTime())
+    const n = orderedPrices.length
+    const logPrices = orderedPrices.map(p => Math.log(p.close))
     const xs = Array.from({ length: n }, (_, i) => i)
 
     // OLS: slope = Cov(x,y) / Var(x), intercept = mean(y) - slope * mean(x)
@@ -75,8 +76,7 @@ export class RegressionService {
     const rSquared = ssTot > 0 ? Math.max(0, 1 - ssRes / ssTot) : 0
     const stdError  = Math.sqrt(ssRes / Math.max(n - 2, 1))
 
-    const currentPrice = prices[n - 1].close
-    const lastLog       = logPrices[n - 1]
+    const currentPrice = orderedPrices[n - 1].close
 
     // t-distribution 95% critical value (two-tailed, large df ≈ z = 1.96)
     const tCrit = 1.96

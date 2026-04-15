@@ -5,10 +5,12 @@ import { MemoryService } from './memory.service'
 import { RegressionService } from '../quant/regression.service'
 import { HMMService } from '../quant/hmm.service'
 import { BacktestService } from '../quant/backtest.service'
+import { MonteCarloService } from '../quant/montecarlo.service'
 import { QuantService } from '../quant/quant.service'
 import { GarchService } from '../quant/garch.service'
 import { KalmanService } from '../quant/kalman.service'
 import { OptionsPricingService } from '../quant/options.service'
+import { TimesFMService } from '../quant/timesfm.service'
 import { RiskService } from '../risk/risk.service'
 import { InsiderService } from '../insider/insider.service'
 import { CausalService } from '../causal/causal.service'
@@ -17,6 +19,7 @@ import { SearchService } from '../search/search.service'
 import { WebullService } from '../webull/webull.service'
 import { WebullRagService } from '../webull/webull-rag.service'
 import { DataSourceManager } from '../data-sources/data-source.manager'
+import { KnowledgeService } from '../knowledge/knowledge.service'
 import axios from 'axios'
 
 /**
@@ -64,10 +67,12 @@ export class ChatService {
     private regressionService: RegressionService,
     private hmmService: HMMService,
     private backtestService: BacktestService,
+    private monteCarloService: MonteCarloService,
     private quantService: QuantService,
     private garchService: GarchService,
     private kalmanService: KalmanService,
     private optionsService: OptionsPricingService,
+    private timesFMService: TimesFMService,
     private riskService: RiskService,
     private insiderService: InsiderService,
     private causalService: CausalService,
@@ -77,6 +82,7 @@ export class ChatService {
     private webullRag: WebullRagService,
     private dataSourceManager: DataSourceManager,
     private memory: MemoryService,
+    private knowledgeService: KnowledgeService,
   ) {
     this.tools = this.buildToolRegistry()
   }
@@ -416,6 +422,132 @@ ${toolList}`
         execute: async (p) => this.kalmanService.analyze(p.ticker?.toUpperCase() || '')
       },
       {
+        name: 'get_regression_forecast',
+        description: 'OLS-based price regression forecast with confidence intervals.',
+        parameters: 'ticker (req), lookback_days (opt), forecast_days (opt)',
+        execute: async (p) => this.regressionService.forecast(
+          (p.ticker || '').toUpperCase(),
+          this.parseIntParam(p.lookback_days || p.lookbackDays, 90),
+          this.parseIntParam(p.forecast_days || p.forecastDays, 30),
+        )
+      },
+      {
+        name: 'get_monte_carlo_stock',
+        description: 'Monte Carlo stock simulation with confidence bands and end-price percentiles.',
+        parameters: 'ticker (req), days (opt), num_simulations (opt), current_price (opt)',
+        execute: async (p) => this.monteCarloService.runSingleStockSimulation({
+          ticker: (p.ticker || '').toUpperCase(),
+          days: this.parseIntParam(p.days, 30),
+          numSimulations: this.parseIntParam(p.num_simulations || p.numSimulations, 4000),
+          currentPrice: p.current_price || p.currentPrice ? this.parseFloatParam(p.current_price || p.currentPrice, 0) : undefined,
+        })
+      },
+      {
+        name: 'get_hmm_regime',
+        description: 'Hidden Markov Model market regime detection (bull/bear/neutral).',
+        parameters: 'ticker (req), lookback_days (opt), num_states (opt)',
+        execute: async (p) => this.hmmService.analyze(
+          (p.ticker || '').toUpperCase(),
+          this.parseIntParam(p.lookback_days || p.lookbackDays, 252),
+          this.parseIntParam(p.num_states || p.numStates, 2),
+        )
+      },
+      {
+        name: 'get_timesfm_forecast',
+        description: 'TimesFM foundation-model forecast for the specified ticker.',
+        parameters: 'ticker (req), horizon (opt)',
+        execute: async (p) => this.timesFMService.forecast(
+          (p.ticker || '').toUpperCase(),
+          this.parseIntParam(p.horizon, 32),
+        )
+      },
+      {
+        name: 'get_quant_portfolio_risk',
+        description: 'Quant portfolio risk metrics (Sharpe, Sortino, VaR, drawdown, volatility).',
+        parameters: '',
+        execute: async () => this.quantService.getPortfolioRisk()
+      },
+      {
+        name: 'get_quant_correlation_matrix',
+        description: 'Correlation matrix for a list of tickers using recent returns.',
+        parameters: 'tickers_csv (req)',
+        execute: async (p) => {
+          const tickers = (p.tickers_csv || p.tickers || '')
+            .split(',')
+            .map((s: string) => s.trim().toUpperCase())
+            .filter(Boolean)
+          return this.quantService.getCorrelationMatrix(tickers)
+        }
+      },
+      {
+        name: 'compare_relative_value',
+        description: 'Compare relative value and composite factors between two tickers.',
+        parameters: 'ticker1 (req), ticker2 (req)',
+        execute: async (p) => this.quantService.compareRelativeValue(
+          (p.ticker1 || '').toUpperCase(),
+          (p.ticker2 || '').toUpperCase(),
+        )
+      },
+      {
+        name: 'price_option_black_scholes',
+        description: 'Price option and Greeks using Black-Scholes model.',
+        parameters: 'spot (req), strike (req), time_to_expiry (req), risk_free_rate (opt), volatility (req), option_type (opt)',
+        execute: async (p) => this.optionsService.blackScholes({
+          spot: this.parseFloatParam(p.spot, 0),
+          strike: this.parseFloatParam(p.strike, 0),
+          timeToExpiry: this.parseFloatParam(p.time_to_expiry || p.timeToExpiry, 30 / 365),
+          riskFreeRate: this.parseFloatParam(p.risk_free_rate || p.riskFreeRate, 0.045),
+          volatility: this.parseFloatParam(p.volatility, 0.2),
+          optionType: this.parseOptionType(p.option_type || p.optionType),
+        })
+      },
+      {
+        name: 'get_option_implied_volatility',
+        description: 'Estimate implied volatility from market option price.',
+        parameters: 'spot (req), strike (req), time_to_expiry (req), risk_free_rate (opt), market_price (req), option_type (opt)',
+        execute: async (p) => this.optionsService.impliedVolatility({
+          spot: this.parseFloatParam(p.spot, 0),
+          strike: this.parseFloatParam(p.strike, 0),
+          timeToExpiry: this.parseFloatParam(p.time_to_expiry || p.timeToExpiry, 30 / 365),
+          riskFreeRate: this.parseFloatParam(p.risk_free_rate || p.riskFreeRate, 0.045),
+          marketPrice: this.parseFloatParam(p.market_price || p.marketPrice, 0),
+          optionType: this.parseOptionType(p.option_type || p.optionType),
+        })
+      },
+      {
+        name: 'build_option_chain',
+        description: 'Build a theoretical multi-expiry option chain with Greeks.',
+        parameters: 'spot (req), volatility (req), days_to_expiry_csv (req), strikes_csv (req), risk_free_rate (opt)',
+        execute: async (p) => this.optionsService.buildOptionChain({
+          spot: this.parseFloatParam(p.spot, 0),
+          volatility: this.parseFloatParam(p.volatility, 0.25),
+          daysToExpiry: this.parseNumberListParam(p.days_to_expiry_csv || p.daysToExpiryCsv),
+          strikes: this.parseNumberListParam(p.strikes_csv || p.strikesCsv),
+          riskFreeRate: this.parseFloatParam(p.risk_free_rate || p.riskFreeRate, 0.045),
+        })
+      },
+      {
+        name: 'get_risk_dashboard',
+        description: 'Comprehensive portfolio risk dashboard and recommendations.',
+        parameters: '',
+        execute: async () => this.riskService.getRiskDashboard()
+      },
+      {
+        name: 'get_fred_latest_indicators',
+        description: 'Latest cached FRED macroeconomic indicators.',
+        parameters: '',
+        execute: async () => this.fredService.getLatestIndicators()
+      },
+      {
+        name: 'get_fred_series_history',
+        description: 'Historical cached values for a specific FRED series.',
+        parameters: 'series_id (req), limit (opt)',
+        execute: async (p) => this.fredService.getSeriesHistory(
+          (p.series_id || p.seriesId || '').toUpperCase(),
+          this.parseIntParam(p.limit, 50),
+        )
+      },
+      {
         name: 'get_fundamentals',
         description: 'Get P/E, EPS, Growth metrics.',
         parameters: 'ticker (req)',
@@ -468,6 +600,63 @@ ${toolList}`
             .filter(Boolean)
           return this.webullService.getStockSnapshot(symbols)
         }
+      },
+      {
+        name: 'python_execute',
+        description: 'Execute a custom Python trading algorithm with numpy/pandas/scipy/sklearn/matplotlib. Returns stdout, stderr, and base64-encoded plots.',
+        parameters: 'code (req), ticker (opt)',
+        execute: async (p) => {
+          const nlpUrl = process.env.NLP_SERVICE_URL || 'http://localhost:8000'
+          const resp = await axios.post(`${nlpUrl}/execute`, {
+            code: p.code,
+            context: { ticker: p.ticker?.toUpperCase() || '' }
+          }, { timeout: 35000 })
+          return resp.data
+        }
+      },
+      {
+        name: 'get_macro_geo_nodes',
+        description: 'Fetch all recently geocoded macro events (lat, lon, title, severity) for the 3D globe.',
+        parameters: 'hours (opt)',
+        execute: async (p) => this.causalService.getGeospatialNodes(p.hours ? parseInt(p.hours) : 24)
+      },
+      {
+        name: 'get_causal_graph',
+        description: 'Fetch Neo4j causal network (nodes and links) for a specific event title.',
+        parameters: 'title (req)',
+        execute: async (p) => this.causalService.getGraphDataForEvent(p.title)
+      },
+      {
+        name: 'run_causal_analysis',
+        description: 'Run deep LLM-based causal impact analysis for a specific event.',
+        parameters: 'title (req), eventType (opt), severity (opt)',
+        execute: async (p) => this.causalService.analyzeMacroEvent({
+          title: p.title,
+          eventType: p.eventType || 'unknown',
+          severity: p.severity || 'medium'
+        })
+      },
+      {
+        name: 'knowledge_context',
+        description: 'Get all cached knowledge about a ticker from the Neo4j graph: prices, news, analyses, signals, fundamentals, and peer relationships.',
+        parameters: 'ticker (req)',
+        execute: async (p) => this.knowledgeService.getTickerContext(p.ticker?.toUpperCase() || '')
+      },
+      {
+        name: 'knowledge_search',
+        description: 'Search the knowledge graph for tickers, news, or analyses matching a text query.',
+        parameters: 'query (req)',
+        execute: async (p) => this.knowledgeService.searchKnowledge(p.query || '')
+      },
+      {
+        name: 'get_backtest_results',
+        description: 'Get stored quant backtest runs for a ticker or strategy.',
+        parameters: 'ticker (opt), strategy (opt), limit (opt)',
+        execute: async (p) => this.backtestService.getBacktestResults({
+          ticker: p.ticker ? p.ticker.toUpperCase() : undefined,
+          strategy: p.strategy,
+          limit: this.parseIntParam(p.limit, 10),
+        })
       }
     ]
   }
@@ -479,5 +668,28 @@ ${toolList}`
       if (name) res[name] = { type: 'string', description: p.trim() }
     })
     return res
+  }
+
+  private parseIntParam(value: unknown, defaultValue: number): number {
+    const parsed = Number.parseInt(String(value ?? ''), 10)
+    return Number.isFinite(parsed) ? parsed : defaultValue
+  }
+
+  private parseFloatParam(value: unknown, defaultValue: number): number {
+    const parsed = Number.parseFloat(String(value ?? ''))
+    return Number.isFinite(parsed) ? parsed : defaultValue
+  }
+
+  private parseNumberListParam(value: unknown): number[] {
+    const raw = String(value ?? '')
+    return raw
+      .split(',')
+      .map(item => Number.parseFloat(item.trim()))
+      .filter(item => Number.isFinite(item))
+  }
+
+  private parseOptionType(value: unknown): 'call' | 'put' {
+    const optionType = String(value ?? 'call').toLowerCase()
+    return optionType === 'put' ? 'put' : 'call'
   }
 }

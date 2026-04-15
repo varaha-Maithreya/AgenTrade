@@ -10,7 +10,7 @@ import { FundamentalService } from '../fundamentals/fundamental.service'
 import { MultiFactorService } from '../multifactor/multifactor.service'
 import { EntryExitModule } from '../entryexit/entryexit.module'
 import { EntryExitService } from '../entryexit/entryexit.service'
-import { InsiderService } from 'src/insider/insider.service'
+import { InsiderService } from '../insider/insider.service'
 
 @Module({
   imports: [ConfigModule, EntryExitModule, BullModule.registerQueue({ name: 'analysis' })],

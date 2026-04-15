@@ -722,6 +722,7 @@ export interface GarchResult {
   longRunVol: number
   regime: string
   forecastNextDay: number
+  volatilityRegime?: string
 }
 
 export interface KalmanResult {
@@ -731,6 +732,9 @@ export interface KalmanResult {
   trend: string
   velocity: number
   signalToNoise: number
+  latestPrice?: number
+  uncertainty?: number
+  confidence?: number
 }
 
 export interface MonteCarloConfidenceBand {
@@ -874,12 +878,24 @@ export interface OptionChainResult {
   }>
 }
 
-export function getGarch(ticker: string): Promise<GarchResult> {
-  return fetchAPI<GarchResult>(`/quant/garch?ticker=${ticker.toUpperCase()}`)
+export async function getGarch(ticker: string): Promise<GarchResult> {
+  const payload = await fetchAPI<any>(`/quant/garch?ticker=${ticker.toUpperCase()}`)
+  return {
+    ...payload,
+    annualizedVol: Number(payload.annualizedVol ?? 0),
+    longRunVol: Number(payload.longRunVol ?? 0),
+    regime: payload.regime ?? payload.volatilityRegime ?? 'NORMAL',
+    forecastNextDay: Number(payload.forecastNextDay ?? 0),
+  }
 }
 
-export function getKalman(ticker: string): Promise<KalmanResult> {
-  return fetchAPI<KalmanResult>(`/quant/kalman?ticker=${ticker.toUpperCase()}`)
+export async function getKalman(ticker: string): Promise<KalmanResult> {
+  const payload = await fetchAPI<any>(`/quant/kalman?ticker=${ticker.toUpperCase()}`)
+  return {
+    ...payload,
+    lastPrice: Number(payload.lastPrice ?? payload.latestPrice ?? 0),
+    signalToNoise: Number(payload.signalToNoise ?? 0),
+  }
 }
 
 export function getMonteCarloStock(params: {
@@ -1032,8 +1048,11 @@ export interface FmpIntradayBar {
   volume: number
 }
 
-export function getFmpRealtimeChart(symbol: string, interval: '1min' | '5min' | '15min' | '30min' | '1hour' | '4hour' = '1min', limit = 390): Promise<FmpIntradayBar[]> {
-  return fetchAPI<FmpIntradayBar[]>(`/fmp/chart/realtime?symbol=${encodeURIComponent(symbol.toUpperCase())}&interval=${interval}&limit=${limit}`)
+export async function getFmpRealtimeChart(symbol: string, interval: '1min' | '5min' | '15min' | '30min' | '1hour' | '4hour' = '1min', limit = 390): Promise<FmpIntradayBar[]> {
+  const payload = await fetchAPI<FmpIntradayBar[]>(`/fmp/chart/realtime?symbol=${encodeURIComponent(symbol.toUpperCase())}&interval=${interval}&limit=${limit}`)
+  return [...(payload ?? [])]
+    .sort((left, right) => new Date(left.date).getTime() - new Date(right.date).getTime())
+    .slice(-limit)
 }
 
 export function getFmpProxy(endpoint: string, query: Record<string, string | number | boolean> = {}): Promise<any> {
@@ -1091,4 +1110,70 @@ export function getChatActivity(sessionId: string): Promise<{ sessionId: string;
 
 export function getChatStatus(): Promise<ChatStatus> {
   return fetchAPI<ChatStatus>('/chat/status')
+}
+
+// ── FMP Direct Endpoints ──
+
+export function getFmpStockNews(symbol: string, limit = 20): Promise<any[]> {
+  return fetchAPI(`/fmp/stock-news?symbol=${encodeURIComponent(symbol)}&limit=${limit}`)
+}
+
+export function getFmpProfile(symbol: string): Promise<any[]> {
+  return fetchAPI(`/fmp/profile?symbol=${encodeURIComponent(symbol)}`)
+}
+
+export function getFmpPeers(symbol: string): Promise<any[]> {
+  return fetchAPI(`/fmp/peers?symbol=${encodeURIComponent(symbol)}`)
+}
+
+export function getFmpOptionsChain(symbol: string): Promise<any[]> {
+  return fetchAPI(`/fmp/options-chain?symbol=${encodeURIComponent(symbol)}`)
+}
+
+export function getFmpKeyMetrics(symbol: string): Promise<any[]> {
+  return fetchAPI(`/fmp/key-metrics?symbol=${encodeURIComponent(symbol)}`)
+}
+
+export function getFmpAnalystEstimates(symbol: string): Promise<any[]> {
+  return fetchAPI(`/fmp/analyst-estimates?symbol=${encodeURIComponent(symbol)}`)
+}
+
+export function getFmpUpgradesDowngrades(symbol: string): Promise<any> {
+  return fetchAPI(`/fmp/upgrades-downgrades?symbol=${encodeURIComponent(symbol)}`)
+}
+
+export function getFmpFinancialGrowth(symbol: string): Promise<any[]> {
+  return fetchAPI(`/fmp/financial-growth?symbol=${encodeURIComponent(symbol)}`)
+}
+
+export function getFmpSectorPerformance(): Promise<any[]> {
+  return fetchAPI('/fmp/sector-performance')
+}
+
+// ── Python Execution ──
+
+export interface PythonExecResult {
+  success: boolean
+  output: string
+  error: string | null
+  result: any
+  plots: string[]
+}
+
+export interface PythonTemplate {
+  id: string
+  name: string
+  description: string
+  code: string
+}
+
+export function executePython(code: string, context: Record<string, any>): Promise<PythonExecResult> {
+  return fetchAPI<PythonExecResult>('/quant/python/execute', {
+    method: 'POST',
+    body: JSON.stringify({ code, context }),
+  })
+}
+
+export function getPythonTemplates(): Promise<PythonTemplate[]> {
+  return fetchAPI<PythonTemplate[]>('/quant/python/templates', { method: 'POST' })
 }
