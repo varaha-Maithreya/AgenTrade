@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { AnalysisWorkspace } from '@/components/analysis/AnalysisWorkspace'
 
 interface Props {
   ticker?: string
@@ -17,12 +18,16 @@ export function AnalysisWindow({ ticker: initialTicker = 'AAPL' }: Props) {
   }, [initialTicker])
 
   const analysisUrl = useMemo(() => `/analysis/${encodeURIComponent(currentTicker)}`, [currentTicker])
+  const loadTicker = (nextTicker: string) => {
+    const next = nextTicker.trim().toUpperCase()
+    if (!next) return
+    setInputValue(next)
+    setCurrentTicker(next)
+  }
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault()
-    const next = inputValue.trim().toUpperCase()
-    if (!next) return
-    setCurrentTicker(next)
+    loadTicker(inputValue)
   }
 
   return (
@@ -58,14 +63,8 @@ export function AnalysisWindow({ ticker: initialTicker = 'AAPL' }: Props) {
         </div>
       </div>
 
-      <div className="flex-1 min-h-0">
-        <iframe
-          key={analysisUrl}
-          src={analysisUrl}
-          title={`Analysis ${currentTicker}`}
-          className="h-full w-full border-0"
-          loading="eager"
-        />
+      <div className="flex-1 min-h-0 overflow-hidden">
+        <AnalysisWorkspace ticker={currentTicker} embedded onTickerSelect={loadTicker} />
       </div>
     </div>
   )

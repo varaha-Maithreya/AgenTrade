@@ -103,6 +103,11 @@ export class PriceService {
         return
       }
 
+      const prevClose = quote.previousClose || quote.price
+      const rawChangePct = quote.changesPercentage
+      const derivedChangePct = (rawChangePct != null && rawChangePct !== 0)
+        ? rawChangePct
+        : (prevClose && prevClose !== 0 ? ((quote.price - prevClose) / prevClose) * 100 : 0)
       await this.prisma.stockQuote.create({
         data: {
           companyId, ticker,
@@ -110,9 +115,9 @@ export class PriceService {
           open:         quote.open         || quote.price,
           high:         quote.dayHigh      || quote.price,
           low:          quote.dayLow       || quote.price,
-          prevClose:    quote.previousClose || quote.price,
+          prevClose,
           change:       quote.change        || 0,
-          changePct:    quote.changesPercentage || 0,
+          changePct:    derivedChangePct,
           volume:       quote.volume        || null,
           avgVolume:    quote.avgVolume      || null,
           marketCap:    quote.marketCap      || null,
@@ -172,6 +177,11 @@ export class PriceService {
 
         if (!quote || !quote.price) continue
 
+        const batchPrevClose = quote.previousClose || quote.price
+        const batchRawChangePct = quote.changesPercentage
+        const batchChangePct = (batchRawChangePct != null && batchRawChangePct !== 0)
+          ? batchRawChangePct
+          : (batchPrevClose && batchPrevClose !== 0 ? ((quote.price - batchPrevClose) / batchPrevClose) * 100 : 0)
         await this.prisma.stockQuote.create({
           data: {
             companyId:    company.id,
@@ -180,9 +190,9 @@ export class PriceService {
             open:         quote.open         || quote.price,
             high:         quote.dayHigh      || quote.price,
             low:          quote.dayLow       || quote.price,
-            prevClose:    quote.previousClose || quote.price,
+            prevClose:    batchPrevClose,
             change:       quote.change        || 0,
-            changePct:    quote.changesPercentage || 0,
+            changePct:    batchChangePct,
             volume:       quote.volume        || null,
             avgVolume:    quote.avgVolume      || null,
             marketCap:    quote.marketCap      || null,

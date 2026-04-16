@@ -88,7 +88,7 @@ export class FmpService {
   // ── Market movers ──────────────────────────────────────────────────
   async getGainers(): Promise<any[]> {
     try {
-      const data = await this.requestStable('stock-market-gainers')
+      const data = await this.requestStable('biggest-gainers')
       return Array.isArray(data) ? data : []
     } catch {
       return []
@@ -97,7 +97,16 @@ export class FmpService {
 
   async getLosers(): Promise<any[]> {
     try {
-      const data = await this.requestStable('stock-market-losers')
+      const data = await this.requestStable('biggest-losers')
+      return Array.isArray(data) ? data : []
+    } catch {
+      return []
+    }
+  }
+
+  async getMostActive(): Promise<any[]> {
+    try {
+      const data = await this.requestStable('most-actives')
       return Array.isArray(data) ? data : []
     } catch {
       return []

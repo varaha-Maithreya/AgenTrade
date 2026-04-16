@@ -203,6 +203,10 @@ export class OverviewService {
   }
 
   async getSectorCompanies(slug: string) {
+    if (slug === 'miscellaneous') {
+      return this.getMiscellaneousMarketMovers()
+    }
+
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000)
 
     const sector = await this.prisma.sector.findUnique({
@@ -265,6 +269,61 @@ export class OverviewService {
         name: sector.name,
         slug: sector.slug,
         description: sector.description,
+      },
+      companies,
+    }
+  }
+
+  private async getMiscellaneousMarketMovers() {
+    const [actives, gainers, losers] = await Promise.all([
+      this.fmpService.getMostActive().catch(() => []),
+      this.fmpService.getGainers().catch(() => []),
+      this.fmpService.getLosers().catch(() => []),
+    ])
+
+    // Combine and deduplicate — actives first, then extreme movers
+    const seen = new Set<string>()
+    const combined: any[] = []
+    for (const item of [...actives, ...gainers, ...losers]) {
+      const ticker = item.symbol ?? item.ticker
+      if (!ticker || seen.has(ticker)) continue
+      seen.add(ticker)
+      combined.push(item)
+    }
+
+    // Sort by absolute % change (most volatile first)
+    combined.sort((a, b) => {
+      const pctA = Math.abs(Number(a.changesPercentage ?? a.changePercent ?? a.changePct ?? 0))
+      const pctB = Math.abs(Number(b.changesPercentage ?? b.changePercent ?? b.changePct ?? 0))
+      return pctB - pctA
+    })
+
+    const companies = combined.slice(0, 20).map((item) => {
+      const price = Number(item.price ?? 0)
+      const prevClose = Number(item.previousClose ?? item.prevClose ?? 0)
+      const rawPct = Number(item.changesPercentage ?? item.changePercent ?? item.changePct ?? 0)
+      const changePct = rawPct !== 0
+        ? rawPct
+        : (prevClose !== 0 ? ((price - prevClose) / prevClose) * 100 : 0)
+      return {
+        ticker: item.symbol ?? item.ticker,
+        name: item.name ?? item.companyName ?? item.symbol ?? item.ticker,
+        price: price || null,
+        changePct,
+        score: 50,
+        label: changePct > 0 ? 'BUY' : changePct < 0 ? 'SELL' : 'WATCH',
+        signalSummary: `Volume: ${item.volume != null ? Number(item.volume).toLocaleString() : 'N/A'}`,
+        finalScore: 50 + Math.min(Math.max(changePct * 2, -50), 50),
+        finalLabel: changePct >= 3 ? 'STRONG BUY' : changePct >= 1 ? 'BUY' : changePct <= -3 ? 'STRONG SELL' : changePct <= -1 ? 'SELL' : 'WATCH',
+      }
+    })
+
+    return {
+      sector: {
+        id: 'miscellaneous',
+        name: 'Most Active & Volatile',
+        slug: 'miscellaneous',
+        description: 'Live market movers — most active, biggest gainers and losers right now',
       },
       companies,
     }
