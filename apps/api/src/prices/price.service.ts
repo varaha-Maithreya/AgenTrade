@@ -218,27 +218,28 @@ export class PriceService {
   async fetchDailyHistory(companyId: string, ticker: string) {
     try {
       try {
-        const { data: fmpData } = await axios.get(`${FMP}/historical-price-full/${ticker}`, {
-          params: { apikey: this.key },
-          timeout: 10000,
+        const { data: fmpData } = await axios.get(`${FMP}/historical-price-eod/full`, {
+          params: { symbol: ticker, apikey: this.key },
+          timeout: 15000,
         })
 
-        if (fmpData?.historical?.length > 0) {
-          await this.storeHistory(companyId, ticker, fmpData.historical.map((d: any) => ({
+        const rows = Array.isArray(fmpData) ? fmpData : fmpData?.historical ?? []
+        if (rows.length > 0) {
+          await this.storeHistory(companyId, ticker, rows.map((d: any) => ({
             date: d.date,
-            open: d.open,
-            high: d.high,
-            low: d.low,
-            close: d.close,
-            volume: d.volume,
-            changeAmt: d.change,
-            changePct: d.changePercent,
+            open: d.open ?? d.close ?? 0,
+            high: d.high ?? d.close ?? 0,
+            low: d.low ?? d.close ?? 0,
+            close: d.close ?? 0,
+            volume: d.volume ?? 0,
+            changeAmt: d.change ?? null,
+            changePct: d.changePercent ?? null,
             source: 'fmp'
           })))
           return
         }
       } catch (fmpErr: any) {
-        this.logger.warn(`FMP history failed for ${ticker}, trying yfinance fallback`)
+        this.logger.warn(`FMP history failed for ${ticker}: ${fmpErr.message}, trying yfinance fallback`)
       }
 
       const nlpUrl = this.config.get('NLP_SERVICE_URL') || 'http://localhost:8000'

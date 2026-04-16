@@ -723,6 +723,9 @@ export interface GarchResult {
   regime: string
   forecastNextDay: number
   volatilityRegime?: string
+  conditionalVolatility?: number[]
+  forecast5d?: number
+  forecast20d?: number
 }
 
 export interface KalmanResult {
@@ -735,6 +738,7 @@ export interface KalmanResult {
   latestPrice?: number
   uncertainty?: number
   confidence?: number
+  history?: Array<{ date: string; actual: number; filtered: number }>
 }
 
 export interface MonteCarloConfidenceBand {

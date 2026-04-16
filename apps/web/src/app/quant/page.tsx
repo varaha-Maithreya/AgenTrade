@@ -3,7 +3,6 @@
 import { Suspense, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { cn } from '@/lib/utils'
-import { ProMarketChart } from '@/components/chart/pro-market-chart'
 import { WidgetWindow } from '@/components/dashboard/WidgetWindow'
 import { useWorkspace } from '@/lib/contexts/WorkspaceContext'
 import { BacktestWindow } from '@/components/windows/BacktestWindow'
@@ -137,35 +136,6 @@ function AnimatedOverlayChart({
         {lowerPath ? <path d={lowerPath} fill="none" stroke="rgba(79,110,247,0.45)" strokeDasharray="4 4" strokeWidth="1" /> : null}
         <path d={forecastPath} fill="none" stroke={lineColor} strokeWidth="2.25" />
       </svg>
-    </div>
-  )
-}
-
-function QuantMarketCanvasModule({ ticker }: { ticker: string | null }) {
-  const [symbol, setSymbol] = useState((ticker || 'SPY').toUpperCase())
-
-  useEffect(() => {
-    if (!ticker) {
-      return
-    }
-    setSymbol(ticker.toUpperCase())
-  }, [ticker])
-
-  return (
-    <div className="h-full overflow-auto bg-[radial-gradient(circle_at_top,rgba(45,212,191,0.12),transparent_42%),linear-gradient(180deg,rgba(255,255,255,0.02),rgba(255,255,255,0))] p-4 font-mono">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-bg-elevated/75 px-4 py-3 backdrop-blur">
-        <div>
-          <div className="text-[10px] uppercase tracking-[0.24em] text-text-muted">Quant workspace</div>
-          <div className="mt-1 text-sm text-text-secondary">Robinhood-Legend-style market canvas with scale drawer, indicators, quant overlays, and drawing tools.</div>
-        </div>
-        <input
-          className="w-32 rounded-full border border-white/10 bg-bg-primary px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-white outline-none"
-          value={symbol}
-          onChange={(event) => setSymbol(event.target.value.toUpperCase())}
-        />
-      </div>
-
-      <ProMarketChart ticker={symbol} mode="quant" initialTimeframe="1D" />
     </div>
   )
 }
@@ -793,7 +763,6 @@ function KellyModule() {
 
 const QUANT_MODULES = [
   { id: 'backtest-lab', name: 'Backtest Lab', icon: HistoryIcon, description: 'Institutional strategy simulation', component: BacktestWindow },
-  { id: 'market-canvas', name: 'Market Canvas', icon: Activity, description: 'Live replay chart with quant overlays', component: QuantMarketCanvasModule },
   { id: 'risk-metrics', name: 'Portfolio Risk', icon: ShieldAlert, description: 'Sharpe, Sortino, VaR & Drawdown', component: RiskModule },
   { id: 'garch', name: 'GARCH(1,1)', icon: Zap, description: 'Volatility clustering & forecasting', component: GarchModule },
   { id: 'kalman', name: 'Kalman Filter', icon: Waves, description: 'Adaptive trend noise reduction', component: KalmanModule },
@@ -829,10 +798,10 @@ function QuantPageContent() {
   useEffect(() => {
     const hasQuantWidgets = widgets.some(w => QUANT_MODULES.some(m => m.id === w.type))
     if (!hasQuantWidgets) {
-      addWidget('market-canvas', 'Market Canvas')
       addWidget('risk-metrics', 'Portfolio Risk')
-      addWidget('kalman', 'Kalman Filter')
       addWidget('garch', 'GARCH(1,1)')
+      addWidget('kalman', 'Kalman Filter')
+      addWidget('backtest', 'Backtest Engine')
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])

@@ -48,4 +48,12 @@ export class CausalController {
       hours ? parseInt(hours) : 24
     )
   }
-}
+
+  // POST /api/macro/seed
+  // Populates the Neo4j globe with synthetic geopolitical events
+  @Post('seed')
+  async seedGlobe() {
+    await this.causalService.seedSyntheticEvents()
+    return { success: true, message: 'Seeded events into Neo4j globe' }
+  }
+  }

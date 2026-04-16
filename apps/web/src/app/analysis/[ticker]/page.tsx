@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
-import { ArrowLeft, ExternalLink, Loader2, Play } from 'lucide-react'
+import { ArrowLeft, ExternalLink } from 'lucide-react'
 import {
   getAnalysis,
   getFmpAnalystEstimates,
@@ -15,19 +15,13 @@ import {
   getFmpStockNews,
   getFmpUpgradesDowngrades,
   getGarch,
-  getKalman,
-  getMonteCarloStock,
   getNews,
   getOptionChain,
-  getRegressionForecast,
   type AnalysisData,
   type Article,
-  type GarchResult,
-  type KalmanResult,
-  type MonteCarloStockResult,
-  type RegressionForecastResult,
 } from '@/lib/api'
 import { PriceChart } from '@/components/analysis/price-chart'
+import { ProMarketChart } from '@/components/chart/pro-market-chart'
 import { FactorBreakdown } from '@/components/analysis/factor-breakdown'
 import { TechnicalChart } from '@/components/analysis/technical-chart'
 import { TechnicalPanel } from '@/components/analysis/technical-panel'
@@ -61,15 +55,7 @@ type SupplementalData = {
   financialGrowth: any[]
 }
 
-type QuantState = {
-  activeModel: string | null
-  loading: boolean
-  error: string | null
-  monte: MonteCarloStockResult | null
-  regression: RegressionForecastResult | null
-  garch: GarchResult | null
-  kalman: KalmanResult | null
-}
+
 
 const TABS: Array<{ id: TabId; label: string }> = [
   { id: 'overview', label: 'Overview' },
@@ -94,15 +80,7 @@ const EMPTY_SUPPLEMENTAL: SupplementalData = {
   financialGrowth: [],
 }
 
-const EMPTY_QUANT: QuantState = {
-  activeModel: null,
-  loading: false,
-  error: null,
-  monte: null,
-  regression: null,
-  garch: null,
-  kalman: null,
-}
+
 
 function SkeletonBlock({ className }: { className: string }) {
   return <div className={cn('animate-pulse rounded-2xl bg-white/6', className)} />
@@ -497,93 +475,86 @@ function InsiderTab({ data }: { data: AnalysisData }) {
 }
 
 const QUANT_MODELS = [
-  { id: 'monte', label: 'Monte Carlo', description: 'Stochastic path projection' },
-  { id: 'regression', label: 'Regression', description: 'Linear drift with confidence band' },
-  { id: 'garch', label: 'GARCH', description: 'Volatility regime and next-day risk' },
-  { id: 'kalman', label: 'Kalman', description: 'Filtered price and signal-to-noise' },
+  { id: 'monte', label: 'Monte Carlo', description: 'Stochastic path simulation with confidence bands', color: '#38bdf8' },
+  { id: 'regression', label: 'Regression', description: 'Linear drift forecast with 95% confidence interval', color: '#f59e0b' },
+  { id: 'garch', label: 'GARCH Vol', description: 'Conditional volatility regime detection', color: '#e879f9' },
+  { id: 'kalman', label: 'Kalman Filter', description: 'Adaptive filtered price tracking with trend', color: '#f97316' },
+  { id: 'timesfm', label: 'TimesFM', description: 'Google foundation model 30-day forecast', color: '#a78bfa' },
 ]
 
 function QuantTab({
   ticker,
   data,
-  quant,
-  runModel,
 }: {
   ticker: string
   data: AnalysisData
-  quant: QuantState
-  runModel: (model: string) => void
 }) {
+  const [params, setParams] = useState({
+    monte: { days: 30, sims: 2000 },
+    regression: { lookback: 120, forecast: 20 },
+  })
+
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-        {QUANT_MODELS.map((model) => (
-          <button
-            key={model.id}
-            onClick={() => runModel(model.id)}
-            disabled={quant.loading}
-            className={cn(
-              'rounded-[24px] border p-4 text-left transition-colors',
-              quant.activeModel === model.id ? 'border-accent bg-accent/10' : 'border-white/10 bg-white/[0.03] hover:border-accent/30',
-              quant.loading ? 'opacity-70' : '',
-            )}
-          >
-            <div className="flex items-center justify-between">
-              <div className="text-sm font-semibold text-white">{model.label}</div>
-              {quant.loading && quant.activeModel === model.id ? <Loader2 className="h-4 w-4 animate-spin text-accent" /> : <Play className="h-4 w-4 text-text-muted" />}
+      <ProMarketChart
+        ticker={ticker}
+        history={data.priceHistory ?? []}
+        analysis={data}
+        mode="quant"
+        className="min-h-[520px]"
+      />
+
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Panel title="Model parameters">
+          <div className="space-y-3">
+            <div>
+              <div className="mb-1 flex items-center justify-between text-[10px] uppercase tracking-[0.2em] text-text-muted">
+                <span>Monte Carlo simulation days</span>
+                <span className="font-mono text-white">{params.monte.days}</span>
+              </div>
+              <input type="range" min="5" max="90" value={params.monte.days} onChange={(e) => setParams((p) => ({ ...p, monte: { ...p.monte, days: Number(e.target.value) } }))} className="w-full accent-[#38bdf8]" />
             </div>
-            <div className="mt-2 text-sm text-text-muted">{model.description}</div>
-          </button>
-        ))}
+            <div>
+              <div className="mb-1 flex items-center justify-between text-[10px] uppercase tracking-[0.2em] text-text-muted">
+                <span>Monte Carlo paths</span>
+                <span className="font-mono text-white">{params.monte.sims}</span>
+              </div>
+              <input type="range" min="500" max="10000" step="500" value={params.monte.sims} onChange={(e) => setParams((p) => ({ ...p, monte: { ...p.monte, sims: Number(e.target.value) } }))} className="w-full accent-[#38bdf8]" />
+            </div>
+            <div>
+              <div className="mb-1 flex items-center justify-between text-[10px] uppercase tracking-[0.2em] text-text-muted">
+                <span>Regression lookback</span>
+                <span className="font-mono text-white">{params.regression.lookback}d</span>
+              </div>
+              <input type="range" min="30" max="365" value={params.regression.lookback} onChange={(e) => setParams((p) => ({ ...p, regression: { ...p.regression, lookback: Number(e.target.value) } }))} className="w-full accent-[#f59e0b]" />
+            </div>
+            <div>
+              <div className="mb-1 flex items-center justify-between text-[10px] uppercase tracking-[0.2em] text-text-muted">
+                <span>Regression forecast days</span>
+                <span className="font-mono text-white">{params.regression.forecast}d</span>
+              </div>
+              <input type="range" min="5" max="60" value={params.regression.forecast} onChange={(e) => setParams((p) => ({ ...p, regression: { ...p.regression, forecast: Number(e.target.value) } }))} className="w-full accent-[#f59e0b]" />
+            </div>
+          </div>
+        </Panel>
+
+        <Panel title="Active overlays">
+          <div className="space-y-2">
+            {QUANT_MODELS.map((model) => (
+              <div key={model.id} className="flex items-center gap-3 rounded-2xl border border-white/10 bg-black/20 px-3 py-2">
+                <div className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: model.color }} />
+                <div className="flex-1">
+                  <div className="text-xs font-semibold text-white">{model.label}</div>
+                  <div className="text-[10px] text-text-muted">{model.description}</div>
+                </div>
+              </div>
+            ))}
+            <div className="pt-2 text-[10px] text-text-muted">
+              Toggle overlays in the chart Indicators drawer above. All models load automatically.
+            </div>
+          </div>
+        </Panel>
       </div>
-
-      {quant.error ? <div className="rounded-2xl border border-bearish/20 bg-bearish/10 px-4 py-3 text-sm text-bearish">{quant.error}</div> : null}
-
-      {quant.activeModel === 'monte' && quant.monte ? (
-        <Panel title="Monte Carlo result">
-          <div className="grid gap-3 md:grid-cols-4">
-            <MetricTile label="Expected" value={formatPrice(quant.monte.expectedEndPrice)} />
-            <MetricTile label="P50" value={formatPrice(quant.monte.endPricePercentiles?.p50)} />
-            <MetricTile label="P90" value={formatPrice(quant.monte.endPricePercentiles?.p90)} tone="text-bullish" />
-            <MetricTile label="P10" value={formatPrice(quant.monte.endPricePercentiles?.p10)} tone="text-bearish" />
-          </div>
-        </Panel>
-      ) : null}
-
-      {quant.activeModel === 'regression' && quant.regression ? (
-        <Panel title="Regression result">
-          <div className="grid gap-3 md:grid-cols-4">
-            <MetricTile label="Trend" value={quant.regression.trendDirection ?? '--'} tone="text-accent" />
-            <MetricTile label="Current" value={formatPrice(quant.regression.currentPrice)} />
-            <MetricTile label="Drift / day" value={`${quant.regression.dailyDriftPct?.toFixed(3) ?? '--'}%`} />
-            <MetricTile label="R²" value={quant.regression.rSquared?.toFixed(3) ?? '--'} />
-          </div>
-        </Panel>
-      ) : null}
-
-      {quant.activeModel === 'garch' && quant.garch ? (
-        <Panel title="GARCH result">
-          <div className="grid gap-3 md:grid-cols-4">
-            <MetricTile label="Annualized" value={`${((quant.garch.annualizedVol ?? 0) * 100).toFixed(1)}%`} />
-            <MetricTile label="Long-run" value={`${((quant.garch.longRunVol ?? 0) * 100).toFixed(1)}%`} />
-            <MetricTile label="Regime" value={quant.garch.regime ?? '--'} tone="text-caution" />
-            <MetricTile label="Next day" value={`${((quant.garch.forecastNextDay ?? 0) * 100).toFixed(2)}%`} />
-          </div>
-        </Panel>
-      ) : null}
-
-      {quant.activeModel === 'kalman' && quant.kalman ? (
-        <Panel title="Kalman result">
-          <div className="grid gap-3 md:grid-cols-4">
-            <MetricTile label="Filtered" value={formatPrice(quant.kalman.filteredPrice)} />
-            <MetricTile label="Last" value={formatPrice(quant.kalman.lastPrice)} />
-            <MetricTile label="Trend" value={quant.kalman.trend ?? '--'} tone="text-accent" />
-            <MetricTile label="S/N" value={quant.kalman.signalToNoise?.toFixed(2) ?? '--'} />
-          </div>
-        </Panel>
-      ) : null}
-
-      {!quant.activeModel ? <EmptyState title="Select a quant model" body={`Run a model for ${ticker} to layer numerical output over the chart workspace.`} /> : null}
 
       <Panel title="Python coder" right={<div className="text-[11px] text-text-muted">Interactive research scratchpad</div>}>
         <PythonTerminal ticker={ticker} prices={data.priceHistory} />
@@ -600,7 +571,6 @@ export default function AnalysisPage() {
   const [loading, setLoading] = useState(true)
   const [data, setData] = useState<AnalysisData | null>(null)
   const [supplemental, setSupplemental] = useState<SupplementalData>(EMPTY_SUPPLEMENTAL)
-  const [quant, setQuant] = useState<QuantState>(EMPTY_QUANT)
 
   useEffect(() => {
     if (!ticker) {
@@ -671,42 +641,6 @@ export default function AnalysisPage() {
     void loadAll()
     return () => {
       cancelled = true
-    }
-  }, [ticker])
-
-  const runQuantModel = useCallback(async (model: string) => {
-    setQuant((current) => ({ ...current, activeModel: model, loading: true, error: null }))
-
-    try {
-      if (model === 'monte') {
-        const monte = await getMonteCarloStock({ ticker, days: 30, numSimulations: 1000 })
-        setQuant((current) => ({ ...current, activeModel: model, loading: false, monte }))
-        return
-      }
-
-      if (model === 'regression') {
-        const regression = await getRegressionForecast({ ticker, forecastDays: 30 })
-        setQuant((current) => ({ ...current, activeModel: model, loading: false, regression }))
-        return
-      }
-
-      if (model === 'garch') {
-        const garch = await getGarch(ticker)
-        setQuant((current) => ({ ...current, activeModel: model, loading: false, garch }))
-        return
-      }
-
-      if (model === 'kalman') {
-        const kalman = await getKalman(ticker)
-        setQuant((current) => ({ ...current, activeModel: model, loading: false, kalman }))
-      }
-    } catch (caught) {
-      setQuant((current) => ({
-        ...current,
-        activeModel: model,
-        loading: false,
-        error: caught instanceof Error ? caught.message : 'Quant request failed',
-      }))
     }
   }, [ticker])
 
@@ -786,7 +720,7 @@ export default function AnalysisPage() {
         {activeTab === 'options' ? <OptionsTab optionsChain={supplemental.optionsChain} /> : null}
         {activeTab === 'insider' ? <InsiderTab data={data} /> : null}
         {activeTab === 'signals' ? <SignalHistory signals={data.signals} /> : null}
-        {activeTab === 'quant' ? <QuantTab ticker={ticker} data={data} quant={quant} runModel={runQuantModel} /> : null}
+        {activeTab === 'quant' ? <QuantTab ticker={ticker} data={data} /> : null}
       </div>
     </div>
   )

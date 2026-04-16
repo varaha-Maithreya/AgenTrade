@@ -142,7 +142,7 @@ export class FmpService {
 
   async getStockNews(symbol: string, limit = 20) {
     try {
-      const data = await this.requestStable('stock-news', { symbol: symbol.toUpperCase(), limit })
+      const data = await this.requestStable('news/stock', { symbol: symbol.toUpperCase(), limit })
       return Array.isArray(data) ? data : []
     } catch {
       return []

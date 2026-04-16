@@ -45,7 +45,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
                         <MarketStrip />
                         <div className="flex-1 flex overflow-hidden">
-                          <main className="flex-1 overflow-hidden relative">
+                          <main className="flex-1 overflow-y-auto relative">
                             {children}
                           </main>
                           <ChatPanel />

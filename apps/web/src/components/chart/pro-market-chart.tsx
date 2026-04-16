@@ -52,6 +52,7 @@ type QuantOverlayState = {
   regression: boolean
   timesfm: boolean
   kalman: boolean
+  garch: boolean
 }
 
 type ChartSettings = {
@@ -135,6 +136,7 @@ const DEFAULT_QUANT: QuantOverlayState = {
   regression: true,
   timesfm: true,
   kalman: true,
+  garch: false,
 }
 
 const DEFAULT_SETTINGS: ChartSettings = {
@@ -452,9 +454,9 @@ export function ProMarketChart({
           setBars(mapIntradayBars(intradayBars))
           setLastUpdated(new Date().toISOString())
         })
-      } else if (history && history.length >= Math.min(timeframeConfig.analysisDays, history.length)) {
+      } else if (history && history.length > 0) {
         startTransition(() => {
-          setBars(history.slice(-Math.min(timeframeConfig.analysisDays, history.length)))
+          setBars(history.slice(-timeframeConfig.analysisDays))
           setLastUpdated(new Date().toISOString())
         })
       } else {
@@ -680,12 +682,42 @@ export function ProMarketChart({
         timesfmSeries.setData([{ time: toUtcTimestamp(anchor.date), value: anchor.close }, ...overlayState.timesfm.forecast.map((point) => ({ time: toUtcTimestamp(shiftIsoDays(anchor.date, point.step)), value: Number(point.price) }))])
       }
 
-      if (quantOverlays.kalman && overlayState.kalman?.filteredPrice != null) {
+      if (quantOverlays.kalman && overlayState.kalman) {
         const kalmanSeries = chart.addLineSeries({ color: '#f97316', lineWidth: 2, priceLineVisible: false, lastValueVisible: true, lineStyle: 2 })
-        kalmanSeries.setData([
-          { time: toUtcTimestamp(hydratedBars[Math.max(0, hydratedBars.length - 20)].date), value: overlayState.kalman.filteredPrice },
-          { time: toUtcTimestamp(shiftIsoDays(anchor.date, 10)), value: overlayState.kalman.filteredPrice },
-        ])
+        const kalmanHistory = overlayState.kalman.history
+        if (kalmanHistory && kalmanHistory.length > 0) {
+          kalmanSeries.setData(
+            kalmanHistory.map((point: any) => ({
+              time: toUtcTimestamp(point.date.includes('T') ? point.date : `${point.date}T00:00:00.000Z`),
+              value: Number(point.filtered),
+            })),
+          )
+        } else if (overlayState.kalman.filteredPrice != null) {
+          kalmanSeries.setData([
+            { time: toUtcTimestamp(hydratedBars[Math.max(0, hydratedBars.length - 20)].date), value: overlayState.kalman.filteredPrice },
+            { time: toUtcTimestamp(anchor.date), value: overlayState.kalman.filteredPrice },
+          ])
+        }
+      }
+
+      if (quantOverlays.garch && overlayState.garch?.conditionalVolatility?.length && overlayState.garch.conditionalVolatility.length > 1) {
+        const garchVolSeries = chart.addLineSeries({
+          color: '#e879f9',
+          lineWidth: 1,
+          priceLineVisible: false,
+          lastValueVisible: true,
+          lineStyle: 0,
+          priceScaleId: 'garch-vol',
+        })
+        chart.priceScale('garch-vol').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 }, visible: false })
+        const volData = overlayState.garch.conditionalVolatility
+        const startIdx = Math.max(0, hydratedBars.length - volData.length)
+        garchVolSeries.setData(
+          volData.map((vol: number, index: number) => ({
+            time: toUtcTimestamp(hydratedBars[startIdx + index]?.date ?? anchor.date),
+            value: vol * 100,
+          })).filter((point: any) => Number.isFinite(point.value)),
+        )
       }
 
       chart.timeScale().fitContent()
@@ -947,6 +979,7 @@ export function ProMarketChart({
                     <ToggleRow label="Regression path" value={quantOverlays.regression} onChange={(next) => setQuantOverlays((current) => ({ ...current, regression: next }))} />
                     <ToggleRow label="TimesFM path" value={quantOverlays.timesfm} onChange={(next) => setQuantOverlays((current) => ({ ...current, timesfm: next }))} />
                     <ToggleRow label="Kalman rail" value={quantOverlays.kalman} onChange={(next) => setQuantOverlays((current) => ({ ...current, kalman: next }))} />
+                    <ToggleRow label="GARCH volatility" value={quantOverlays.garch} onChange={(next) => setQuantOverlays((current) => ({ ...current, garch: next }))} />
                   </DrawerSection>
                 </div>
               ) : (

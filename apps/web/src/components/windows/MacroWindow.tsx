@@ -85,7 +85,7 @@ export function MacroWindow() {
         {/* Left Side: Globe + Causal Graph */}
         <div className="flex-1 flex flex-col border-r border-white/5">
           <div className="flex-[2] relative overflow-hidden bg-black/40">
-            <MacroGlobe 
+            <MacroMap 
               analyses={geoNodes} 
               onEventClick={setActiveEvent} 
               activeEvent={activeEvent} 

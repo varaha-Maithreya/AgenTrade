@@ -1,0 +1,39 @@
+{
+  "mcpServers": {
+    "agentrade": {
+      "type": "streamable-http",
+      "url": "http://localhost:3001/api/mcp"
+    },
+    "agentrade-stdio": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["ts-node", "apps/api/src/mcp-server.ts"],
+      "env": {
+        "NODE_ENV": "development"
+      }
+    },
+    "github": {
+      "type": "stdio",
+      "command": "docker",
+      "args": [
+        "run", "-i", "--rm",
+        "-e", "GITHUB_PERSONAL_ACCESS_TOKEN",
+        "ghcr.io/github/github-mcp-server"
+      ],
+      "env": {
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "${env:GITHUB_TOKEN}"
+      }
+    },
+    "webull": {
+      "command": "uvx",
+      "args": ["webull-openapi-mcp", "serve"],
+      "env": {
+        "WEBULL_APP_KEY": "${env:WEBULL_APP_KEY}",
+        "WEBULL_APP_SECRET": "${env:WEBULL_APP_SECRET}",
+        "WEBULL_REGION_ID": "us",
+        "WEBULL_ENVIRONMENT": "prod",
+        "WEBULL_TOOLSETS": "account,market-data"
+      }
+    }
+  }
+}

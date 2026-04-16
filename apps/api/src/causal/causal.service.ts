@@ -339,4 +339,60 @@ Rules: Use real ticker symbols. Every claim must be tied to the event. No vague 
       return []
     }
   }
+
+  async seedSyntheticEvents() {
+    if (!this.neo4j.isConfigured) return
+
+    const { randomUUID } = require('crypto')
+    const SYNTHETIC_EVENTS = [
+      { city: 'Tokyo', lat: 35.6762, lon: 139.6503, country: 'Japan', type: 'monetary_policy', severity: 'high', title: 'BoJ Unexpectedly Hikes Interest Rates' },
+      { city: 'London', lat: 51.5074, lon: -0.1278, country: 'UK', type: 'regulatory_change', severity: 'medium', title: 'FCA Proposes Sweeping AI Trading Regulations' },
+      { city: 'New York', lat: 40.7128, lon: -74.0060, country: 'USA', type: 'earnings_beat', severity: 'medium', title: 'Major Investment Banks Report Record Q1 Profits' },
+      { city: 'Beijing', lat: 39.9042, lon: 116.4074, country: 'China', type: 'geopolitical_tension', severity: 'critical', title: 'New Export Controls Imposed on Rare Earth Metals' },
+      { city: 'Taipei', lat: 25.0330, lon: 121.5654, country: 'Taiwan', type: 'supply_shock', severity: 'critical', title: 'Power Grid Failure Disrupts Major Semiconductor Fabs' },
+      { city: 'Frankfurt', lat: 50.1109, lon: 8.6821, country: 'Germany', type: 'economic_data', severity: 'medium', title: 'Eurozone Industrial Output Shrinks For 3rd Consecutive Month' },
+      { city: 'Mumbai', lat: 19.0760, lon: 72.8777, country: 'India', type: 'merger_acquisition', severity: 'high', title: 'Tech Conglomerate Announces $40B Foundry Acquisition' },
+      { city: 'Riyadh', lat: 24.7136, lon: 46.6753, country: 'UAE', type: 'commodity_shock', severity: 'high', title: 'OPEC+ Agrees to Deepen Production Cuts' },
+      { city: 'San Francisco', lat: 37.7749, lon: -122.4194, country: 'USA', type: 'tech_breakthrough', severity: 'critical', title: 'AGI Benchmark Surpassed by New Foundation Model' },
+      { city: 'Washington DC', lat: 38.9072, lon: -77.0369, country: 'USA', type: 'regulatory_change', severity: 'critical', title: 'DOJ Initiates Antitrust Sweep Across Big Tech' },
+      { city: 'Singapore', lat: 1.3521, lon: 103.8198, country: 'Singapore', type: 'currency_crisis', severity: 'medium', title: 'MAS Widens Exchange Rate Band Amid Volatility' }
+    ]
+
+    const totalEvents = 400
+    const now = new Date()
+
+    for (let i = 0; i < totalEvents; i++) {
+      const base = SYNTHETIC_EVENTS[Math.floor(Math.random() * SYNTHETIC_EVENTS.length)]
+      
+      const r = 2.5 * Math.sqrt(Math.random())
+      const theta = Math.random() * 2 * Math.PI
+      const lat = base.lat + r * Math.cos(theta)
+      const lon = base.lon + r * Math.sin(theta) / Math.cos(base.lat * Math.PI / 180)
+      
+      const eventTime = new Date(now.getTime() - Math.random() * 48 * 60 * 60 * 1000)
+      const baseSentiment = base.severity === 'critical' ? -0.8 : base.severity === 'high' ? -0.4 : 0.2
+      const sentiment = Math.max(-1, Math.min(1, baseSentiment + (Math.random() * 0.4 - 0.2)))
+      const articleId = `syn-${randomUUID()}`
+
+      await this.neo4j.write(
+        `MERGE (a:Article {id: $id}) 
+         SET a.title = $title, a.sentiment = $sentiment, a.eventType = $eventType, a.severity = $severity, a.publishedAt = datetime($publishedAt)
+         MERGE (l:Location {name: $locName})
+         SET l.country = $country, l.lat = $lat, l.lon = $lon
+         MERGE (a)-[:LOCATED_IN]->(l)`,
+        {
+          id: articleId,
+          title: `[INTEL] ${base.title} - Sector Update`,
+          sentiment,
+          eventType: base.type,
+          severity: base.severity,
+          publishedAt: eventTime.toISOString(),
+          locName: `${base.city} Zone ${Math.floor(Math.random() * 100)}`,
+          country: base.country,
+          lat,
+          lon
+        }
+      )
+    }
+  }
 }

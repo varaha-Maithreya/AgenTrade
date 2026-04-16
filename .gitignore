@@ -32,10 +32,12 @@ Thumbs.db
 npm-debug.log*
 yarn-debug.log*
 
-# IDE
-.vscode/
+# IDE — ignore settings but KEEP mcp.json for MCP server config
 .idea/
 *.suo
+.vscode/*
+!.vscode/mcp.json
+!.vscode/settings.json
 
 # Docker volumes (if any local)
 postgres_data/
@@ -63,6 +65,9 @@ tmp/
 temp/
 .tmp/
 
+# Swarm output (generated data, may contain API responses)
+swarm-output/
+scripts/swarm/swarm-output/
+
 # OS-specific
 .env.*.json
-.vscode/settings.json
