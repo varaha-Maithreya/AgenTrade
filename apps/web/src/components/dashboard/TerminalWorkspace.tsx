@@ -207,8 +207,8 @@ export function TerminalWorkspace({ data }: Props) {
             className={cn(
               'flex items-center gap-2 px-4 py-1.5 rounded-sm text-[10px] font-black uppercase tracking-widest transition-all active:scale-95',
               showAddMenu
-                ? 'bg-white text-bg-base'
-                : 'bg-accent/20 border border-accent/40 text-accent hover:bg-accent hover:text-white'
+                ? 'bg-white text-black border border-white shadow-[0_0_0_1px_rgba(255,255,255,0.45)]'
+                : 'bg-accent border border-accent/90 text-white shadow-[0_6px_20px_rgba(79,110,247,0.35)] hover:brightness-110'
             )}
           >
             {showAddMenu ? 'Select Module' : '+ Add Widget'}

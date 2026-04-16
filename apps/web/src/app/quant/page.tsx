@@ -833,16 +833,17 @@ function QuantPageContent() {
         <div className="p-4 border-b border-white/10 bg-bg-header/50">
           <h2 className="text-[11px] font-black text-white uppercase tracking-[0.2em] mb-1">Quant Command</h2>
           <p className="text-[8px] text-text-muted uppercase tracking-widest font-bold">{QUANT_MODULES.length} Active Analytical Vectors</p>
+          <p className="mt-2 text-[9px] font-black uppercase tracking-[0.16em] text-accent">Add Widget</p>
         </div>
         <div className="flex-1 overflow-y-auto custom-scrollbar p-2 space-y-1">
           {QUANT_MODULES.map(module => (
-            <button key={module.id} onClick={() => addWidget(module.id, module.name)} className="w-full group flex items-start gap-3 p-3 hover:bg-white/5 border border-transparent hover:border-white/5 transition-all text-left">
-              <div className="mt-0.5 p-1.5 bg-bg-tertiary border border-white/5 rounded-sm group-hover:border-accent/50 transition-colors">
-                <module.icon size={14} className="text-text-muted group-hover:text-accent" />
+            <button key={module.id} onClick={() => addWidget(module.id, module.name)} className="w-full group flex items-start gap-3 p-3 bg-white/[0.03] hover:bg-white/10 border border-white/10 hover:border-accent/40 transition-all text-left">
+              <div className="mt-0.5 p-1.5 bg-bg-tertiary border border-white/15 rounded-sm group-hover:border-accent/60 transition-colors">
+                <module.icon size={14} className="text-white/75 group-hover:text-accent" />
               </div>
               <div className="min-w-0">
-                <h3 className="text-[10px] font-black text-text-primary uppercase tracking-tighter truncate group-hover:text-white">{module.name}</h3>
-                <p className="text-[8px] text-text-muted uppercase truncate mt-0.5">{module.description}</p>
+                <h3 className="text-[10px] font-black text-white uppercase tracking-tighter truncate group-hover:text-accent">{module.name}</h3>
+                <p className="text-[8px] text-white/60 uppercase truncate mt-0.5">{module.description}</p>
               </div>
             </button>
           ))}

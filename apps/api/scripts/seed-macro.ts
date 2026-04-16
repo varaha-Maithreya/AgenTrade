@@ -1,7 +1,6 @@
 import { NestFactory } from '@nestjs/core'
-import { AppModule } from './src/app.module'
-import { Neo4jService } from './src/neo4j/neo4j.service'
-import { PrismaService } from './src/prisma/prisma.service'
+import { AppModule } from '../src/app.module'
+import { Neo4jService } from '../src/neo4j/neo4j.service'
 import { Logger } from '@nestjs/common'
 import { randomUUID } from 'crypto'
 

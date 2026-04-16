@@ -234,7 +234,17 @@ export class OverviewService {
 
     if (!sector) return null
 
-    const companies = sector.companies.map((company) => ({
+    const companies = sector.companies.map((company) => {
+      const quote = company.quotes[0]
+      const price = quote?.price ?? null
+      const prevClose = quote?.prevClose ?? null
+      const storedChangePct = quote?.changePct ?? null
+      const changePct = (storedChangePct !== null && storedChangePct !== 0)
+        ? storedChangePct
+        : (price != null && prevClose != null && prevClose !== 0
+          ? ((price - prevClose) / prevClose) * 100
+          : storedChangePct)
+      return {
       ticker: company.ticker,
       name: company.name,
       score: company.signals[0]?.score ?? 50,
@@ -242,11 +252,12 @@ export class OverviewService {
       signalSummary:
         company.signals[0]?.explanation ||
         'No recent signals',
-      price: company.quotes[0]?.price ?? null,
-      changePct: company.quotes[0]?.changePct ?? null,
+      price,
+      changePct,
       finalScore: company.multiFactorScores[0]?.finalScore ?? 50,
       finalLabel: company.multiFactorScores[0]?.finalLabel ?? 'WATCH',
-    }))
+    }
+    })
 
     return {
       sector: {
