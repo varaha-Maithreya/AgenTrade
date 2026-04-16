@@ -202,10 +202,20 @@ export class OverviewService {
     }
   }
 
-  async getSectorCompanies(slug: string) {
+  async getSectorCompanies(slug: string, mode: 'static' | 'dynamic' = 'static', limit = 20) {
     if (slug === 'miscellaneous') {
       return this.getMiscellaneousMarketMovers()
     }
+
+    if (mode === 'dynamic') {
+      const dynamic = await this.getSectorCompaniesDynamic(slug, limit)
+      if (dynamic) return dynamic
+    }
+
+    return this.getSectorCompaniesStatic(slug)
+  }
+
+  private async getSectorCompaniesStatic(slug: string) {
 
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000)
 
@@ -271,6 +281,166 @@ export class OverviewService {
         description: sector.description,
       },
       companies,
+    }
+  }
+
+  private async getSectorCompaniesDynamic(slug: string, limit: number) {
+    const sector = await this.prisma.sector.findUnique({
+      where: { slug },
+      select: { id: true, name: true, slug: true, description: true },
+    })
+    if (!sector) return null
+
+    const raw = await this.fmpService.getStockScreener({
+      sector: sector.name,
+      isEtf: false,
+      isFund: false,
+      limit: Math.max(limit * 4, 60),
+    }).catch(() => [])
+
+    const rows = Array.isArray(raw) ? raw : []
+    const candidates = rows
+      .map((r: any) => ({
+        ticker: String(r.symbol ?? r.ticker ?? '').toUpperCase(),
+        name: r.companyName ?? r.name ?? '',
+        price: Number(r.price ?? 0),
+        changePct: Number(r.changesPercentage ?? r.changePercent ?? r.changePct ?? 0),
+        marketCap: Number(r.marketCap ?? 0),
+      }))
+      .filter((r) => r.ticker.length > 0)
+
+    if (candidates.length === 0) {
+      const localSince = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
+      const localCompanies = await this.prisma.company.findMany({
+        where: { isActive: true, sector: { slug } },
+        include: {
+          quotes: {
+            orderBy: { fetchedAt: 'desc' },
+            take: 1,
+          },
+          signals: {
+            where: { generatedAt: { gte: localSince } },
+            orderBy: { generatedAt: 'desc' },
+            take: 1,
+          },
+          multiFactorScores: {
+            orderBy: { computedAt: 'desc' },
+            take: 1,
+          },
+        },
+      })
+
+      const rankedLocal = localCompanies.map((company) => {
+        const quote = company.quotes[0]
+        const price = quote?.price ?? null
+        const prevClose = quote?.prevClose ?? null
+        const storedChangePct = quote?.changePct ?? 0
+        const changePct = (storedChangePct !== 0)
+          ? storedChangePct
+          : (price != null && prevClose != null && prevClose !== 0
+            ? ((price - prevClose) / prevClose) * 100
+            : 0)
+        const mf = company.multiFactorScores[0]
+        const signal = company.signals[0]
+        const mfScore = mf?.finalScore ?? 50
+        const signalScore = signal?.score ?? 50
+        const momentum = Math.max(-12, Math.min(12, changePct))
+        const rankScore = mfScore * 0.65 + signalScore * 0.25 + (50 + momentum * 2) * 0.1
+        return {
+          ticker: company.ticker,
+          name: company.name,
+          score: signalScore,
+          label: signal?.label ?? (changePct > 0 ? 'BUY' : changePct < 0 ? 'SELL' : 'WATCH'),
+          signalSummary: signal?.explanation ?? `Dynamic sector selection (${sector.name})`,
+          price,
+          changePct,
+          finalScore: Math.max(0, Math.min(100, Number(rankScore.toFixed(2)))),
+          finalLabel:
+            rankScore >= 75 ? 'STRONG BUY' :
+            rankScore >= 60 ? 'BUY' :
+            rankScore <= 30 ? 'STRONG SELL' :
+            rankScore <= 40 ? 'SELL' :
+            'WATCH',
+          _rankScore: rankScore,
+          _marketCap: quote?.marketCap ?? 0,
+        }
+      })
+
+      rankedLocal.sort((a, b) => {
+        if (b._rankScore !== a._rankScore) return b._rankScore - a._rankScore
+        return b._marketCap - a._marketCap
+      })
+
+      return {
+        sector: {
+          id: sector.id,
+          name: sector.name,
+          slug: sector.slug,
+          description: `${sector.description} (dynamic mode)`,
+        },
+        companies: rankedLocal.slice(0, limit).map(({ _rankScore, _marketCap, ...item }) => item),
+      }
+    }
+
+    const tickers = [...new Set(candidates.map((c) => c.ticker))]
+    const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
+    const companies = await this.prisma.company.findMany({
+      where: { ticker: { in: tickers } },
+      include: {
+        signals: {
+          where: { generatedAt: { gte: since } },
+          orderBy: { generatedAt: 'desc' },
+          take: 1,
+        },
+        multiFactorScores: {
+          orderBy: { computedAt: 'desc' },
+          take: 1,
+        },
+      },
+    })
+    const companyMap = new Map(companies.map((c) => [c.ticker, c]))
+
+    const ranked = candidates.map((c) => {
+      const existing = companyMap.get(c.ticker)
+      const mf = existing?.multiFactorScores?.[0]
+      const signal = existing?.signals?.[0]
+      const mfScore = mf?.finalScore ?? 50
+      const signalScore = signal?.score ?? 50
+      const momentum = Math.max(-12, Math.min(12, c.changePct))
+      const rankScore = mfScore * 0.65 + signalScore * 0.25 + (50 + momentum * 2) * 0.1
+      return {
+        ticker: c.ticker,
+        name: existing?.name ?? c.name ?? c.ticker,
+        score: signalScore,
+        label: signal?.label ?? (c.changePct > 0 ? 'BUY' : c.changePct < 0 ? 'SELL' : 'WATCH'),
+        signalSummary: signal?.explanation ?? `Dynamic sector selection (${sector.name})`,
+        price: c.price || null,
+        changePct: c.changePct,
+        finalScore: Math.max(0, Math.min(100, Number(rankScore.toFixed(2)))),
+        finalLabel:
+          rankScore >= 75 ? 'STRONG BUY' :
+          rankScore >= 60 ? 'BUY' :
+          rankScore <= 30 ? 'STRONG SELL' :
+          rankScore <= 40 ? 'SELL' :
+          'WATCH',
+        _rankScore: rankScore,
+        _marketCap: c.marketCap,
+      }
+    })
+
+    ranked.sort((a, b) => {
+      if (b._rankScore !== a._rankScore) return b._rankScore - a._rankScore
+      return b._marketCap - a._marketCap
+    })
+
+    return {
+      sector: {
+        id: sector.id,
+        name: sector.name,
+        slug: sector.slug,
+        description: `${sector.description} (dynamic mode)`,
+      },
+      companies: ranked.slice(0, limit).map(({ _rankScore, _marketCap, ...item }) => item),
     }
   }
 

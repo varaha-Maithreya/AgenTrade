@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { TrendingUp, TrendingDown, BarChart2, Search, RefreshCw, ChevronRight, Star, Zap, Activity, Target, DollarSign, Calendar, Flame, ArrowUpRight, ArrowDownRight } from 'lucide-react'
 import Link from 'next/link'
 import { cn, formatPrice, formatScore, scoreColor, scoreBgColor, changeColor } from '@/lib/utils'
+import { swrFetcher } from '@/lib/api'
 import type { MultiFactorEntry } from '@/lib/api'
 
 interface ScreenerRow {
@@ -129,8 +130,8 @@ function SectionCard({
   const [expanded, setExpanded] = useState(false)
 
   useEffect(() => {
-    fetch(section.endpoint + '?limit=10')
-      .then(r => r.json())
+    const endpoint = section.endpoint.replace(/^\/api/, '')
+    swrFetcher(endpoint + '?limit=10')
       .then(d => { setRows(Array.isArray(d) ? d : []); setLoading(false) })
       .catch(() => { setError(true); setLoading(false) })
   }, [section.endpoint])
@@ -211,8 +212,7 @@ function MultiFactorScreener({ onTickerClick }: { onTickerClick: (ticker: string
   const [search, setSearch]   = useState('')
 
   useEffect(() => {
-    fetch('/api/analysis/top/multifactor')
-      .then(r => r.json())
+    swrFetcher('/analysis/top/multifactor')
       .then(d => { setEntries(Array.isArray(d) ? d : []); setLoading(false) })
       .catch(() => setLoading(false))
   }, [])

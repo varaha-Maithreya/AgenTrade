@@ -91,35 +91,35 @@ export default function MacroMap({ analyses, onEventClick, activeEvent }: Props)
       data: geoData,
       pickable: true,
       extruded: true,
-      radius: viewState.zoom < 3 ? 100000 : viewState.zoom < 5 ? 50000 : 10000,
-      elevationScale: 50,
+      radius: viewState.zoom < 2 ? 150000 : viewState.zoom < 4 ? 80000 : 20000,
+      elevationScale: 100,
       getPosition: (d: any) => d.coordinates,
       getColorWeight: (d: any) => d.weight,
       getElevationWeight: (d: any) => d.weight,
       colorRange: COLOR_RANGE as any,
-      opacity: viewState.zoom < 4 ? 0.8 : 0.3, // fade out hexes when zooming in
+      opacity: viewState.zoom < 5 ? 0.8 : 0.2, // Keep clusters visible longer
       transitions: {
         elevationScale: 1000
       },
       onHover: (info) => setHoverInfo(info)
     }),
     
-    // 2. Scatterplot layer for individual events (visible when zoomed in)
+    // 2. Scatterplot layer for individual events (visible when zooming in)
     new ScatterplotLayer({
       id: 'scatter-layer',
       data: geoData,
       pickable: true,
-      opacity: viewState.zoom >= 4 ? 0.8 : 0.1, // fade in points when zooming in
+      opacity: viewState.zoom >= 3 ? 0.9 : 0.0, // Points appear at zoom 3 instead of 4
       stroked: true,
       filled: true,
-      radiusScale: 10,
-      radiusMinPixels: 3,
-      radiusMaxPixels: 15,
+      radiusScale: 15, // Slightly larger points
+      radiusMinPixels: 4,
+      radiusMaxPixels: 20,
       lineWidthMinPixels: 1,
       getPosition: (d: any) => d.coordinates,
-      getFillColor: (d: any) => [...d.color, 200] as [number,number,number,number],
-      getLineColor: [255, 255, 255, 100],
-      getRadius: (d: any) => d.weight * 1000,
+      getFillColor: (d: any) => [...d.color, 220] as [number,number,number,number],
+      getLineColor: [255, 255, 255, 150],
+      getRadius: (d: any) => d.weight * 1200,
       onClick: (info) => {
         if (info.object) onEventClick(info.object as MacroAnalysis)
       },

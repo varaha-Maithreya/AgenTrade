@@ -23,15 +23,66 @@ except Exception as e:
     print(f"Geocoder initialization failed: {e}")
     geolocator = None
 
+# Common location coordinates to avoid external API rate limits (Nominatim is 1 req/sec)
+LOCATION_CACHE: dict[str, dict] = {
+    "usa": {"name": "USA", "lat": 38.89, "lon": -77.03, "country": "USA"},
+    "us": {"name": "USA", "lat": 38.89, "lon": -77.03, "country": "USA"},
+    "united states": {"name": "USA", "lat": 38.89, "lon": -77.03, "country": "USA"},
+    "china": {"name": "China", "lat": 39.90, "lon": 116.40, "country": "China"},
+    "beijing": {"name": "Beijing, China", "lat": 39.90, "lon": 116.40, "country": "China"},
+    "shanghai": {"name": "Shanghai, China", "lat": 31.23, "lon": 121.47, "country": "China"},
+    "uk": {"name": "United Kingdom", "lat": 51.50, "lon": -0.12, "country": "UK"},
+    "london": {"name": "London, UK", "lat": 51.50, "lon": -0.12, "country": "UK"},
+    "japan": {"name": "Japan", "lat": 35.67, "lon": 139.65, "country": "Japan"},
+    "tokyo": {"name": "Tokyo, Japan", "lat": 35.67, "lon": 139.65, "country": "Japan"},
+    "germany": {"name": "Germany", "lat": 52.52, "lon": 13.40, "country": "Germany"},
+    "berlin": {"name": "Berlin, Germany", "lat": 52.52, "lon": 13.40, "country": "Germany"},
+    "frankfurt": {"name": "Frankfurt, Germany", "lat": 50.11, "lon": 8.68, "country": "Germany"},
+    "france": {"name": "France", "lat": 48.85, "lon": 2.35, "country": "France"},
+    "paris": {"name": "Paris, France", "lat": 48.85, "lon": 2.35, "country": "France"},
+    "russia": {"name": "Russia", "lat": 55.75, "lon": 37.61, "country": "Russia"},
+    "moscow": {"name": "Moscow, Russia", "lat": 55.75, "lon": 37.61, "country": "Russia"},
+    "india": {"name": "India", "lat": 28.61, "lon": 77.20, "country": "India"},
+    "mumbai": {"name": "Mumbai, India", "lat": 19.07, "lon": 72.87, "country": "India"},
+    "taiwan": {"name": "Taiwan", "lat": 25.03, "lon": 121.56, "country": "Taiwan"},
+    "taipei": {"name": "Taipei, Taiwan", "lat": 25.03, "lon": 121.56, "country": "Taiwan"},
+    "israel": {"name": "Israel", "lat": 31.76, "lon": 35.21, "country": "Israel"},
+    "iran": {"name": "Iran", "lat": 35.68, "lon": 51.38, "country": "Iran"},
+    "ukraine": {"name": "Ukraine", "lat": 50.45, "lon": 30.52, "country": "Ukraine"},
+    "kyiv": {"name": "Kyiv, Ukraine", "lat": 50.45, "lon": 30.52, "country": "Ukraine"},
+    "saudi arabia": {"name": "Saudi Arabia", "lat": 24.71, "lon": 46.67, "country": "Saudi Arabia"},
+    "riyadh": {"name": "Riyadh, Saudi Arabia", "lat": 24.71, "lon": 46.67, "country": "Saudi Arabia"},
+    "uae": {"name": "UAE", "lat": 25.20, "lon": 55.27, "country": "UAE"},
+    "dubai": {"name": "Dubai, UAE", "lat": 25.20, "lon": 55.27, "country": "UAE"},
+    "singapore": {"name": "Singapore", "lat": 1.35, "lon": 103.81, "country": "Singapore"},
+    "south korea": {"name": "South Korea", "lat": 37.56, "lon": 126.97, "country": "South Korea"},
+    "seoul": {"name": "Seoul, South Korea", "lat": 37.56, "lon": 126.97, "country": "South Korea"},
+    "brazil": {"name": "Brazil", "lat": -23.55, "lon": -46.63, "country": "Brazil"},
+    "australia": {"name": "Australia", "lat": -33.86, "lon": 151.20, "country": "Australia"},
+    "sydney": {"name": "Sydney, Australia", "lat": -33.86, "lon": 151.20, "country": "Australia"},
+    "canada": {"name": "Canada", "lat": 45.42, "lon": -75.69, "country": "Canada"},
+    "toronto": {"name": "Toronto, Canada", "lat": 43.65, "lon": -79.38, "country": "Canada"},
+    "new york": {"name": "New York, USA", "lat": 40.71, "lon": -74.00, "country": "USA"},
+    "washington": {"name": "Washington DC, USA", "lat": 38.90, "lon": -77.03, "country": "USA"},
+    "silicon valley": {"name": "California, USA", "lat": 37.38, "lon": -122.08, "country": "USA"},
+}
+
 @lru_cache(maxsize=1000)
 def get_lat_lon(location_name: str):
     """Cache the coordinates to avoid spamming the free Nominatim API."""
+    # Check local cache first
+    loc_lower = location_name.lower().strip()
+    if loc_lower in LOCATION_CACHE:
+        return LOCATION_CACHE[loc_lower]
+
     if not geolocator:
         return None
     try:
-        location = geolocator.geocode(location_name, timeout=2)
+        # Rate limit protection: Nominatim requires 1 request per second
+        # The ingestion process is queued, but multiple workers could hit this.
+        # However, for a single article, we only geocode a few.
+        location = geolocator.geocode(location_name, timeout=3)
         if location:
-            # We can also get country/city info from raw, but this is a start
             return {
                 "name": location.address,
                 "lat": location.latitude,
