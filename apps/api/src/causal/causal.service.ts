@@ -161,17 +161,24 @@ export class CausalService {
       return result.records.map(r => {
         const a = r.get('a').properties
         const l = r.get('l').properties
+        
+        // Convert Neo4j DateTime object to ISO string
+        let publishedAt = a.publishedAt
+        if (publishedAt && typeof publishedAt.toString === 'function') {
+          publishedAt = publishedAt.toString()
+        }
+
         return {
           id: r.get('a').elementId,
           title: a.title,
           sentiment: a.sentiment,
           eventType: a.eventType,
           severity: a.severity,
-          publishedAt: a.publishedAt,
+          publishedAt: publishedAt,
           location: {
             name: l.name,
-            lat: l.lat,
-            lon: l.lon
+            lat: typeof l.lat === 'number' ? l.lat : (l.lat?.toNumber ? l.lat.toNumber() : l.lat),
+            lon: typeof l.lon === 'number' ? l.lon : (l.lon?.toNumber ? l.lon.toNumber() : l.lon)
           }
         }
       })

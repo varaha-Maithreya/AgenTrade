@@ -15,8 +15,8 @@ import {
 import {
   getAnalysis,
   getFmpRealtimeChart,
-  getGarch,
   getKalman,
+  getKalmanCompute,
   getMonteCarloStock,
   getRegressionForecast,
   getTimesFMForecast,
@@ -30,9 +30,10 @@ import {
   type TimesFMForecastResult,
 } from '@/lib/api'
 import { cn, formatPrice, formatRelativeTime } from '@/lib/utils'
+import { KalmanChartOverlay } from '@/components/chart/KalmanChartOverlay'
 
 type MainSeriesApi = ISeriesApi<'Candlestick'> | ISeriesApi<'Line'>
-type MarketTimeframe = '1D' | '5D' | '1M' | '3M' | '6M' | '1Y' | 'ALL'
+type MarketTimeframe = '1D' | '3D' | '5D' | '1M' | '3M' | '6M' | '1Y' | 'ALL'
 type ChartStyle = 'candles' | 'line'
 type DrawerPanel = 'indicators' | 'settings' | null
 type DrawingTool = 'none' | 'horizontal' | 'trend'
@@ -95,6 +96,29 @@ type IndicatorSnapshot = {
   bollingerWidthPct: number | null
 }
 
+type QuantModelParams = {
+  monteDays: number
+  monteSimulations: number
+  regressionLookbackDays: number
+  regressionForecastDays: number
+  regressionConfidenceLevel: number
+  timesfmHorizon: number
+  kalmanSyncToChart: boolean
+  kalmanDateRange: '1D' | '5D' | '1M' | '3M' | '6M' | '1Y' | 'ALL'
+  kalmanProcessNoise: number
+  kalmanMeasurementNoise: number
+  garchRangeMode: 'chart' | 'custom'
+  garchLookbackBars: number
+  garchOmega: number
+  garchAlpha: number
+  garchBeta: number
+}
+
+type LocalGarchOverlay = {
+  annualizedVolPct: number | null
+  regime: 'LOW' | 'NORMAL' | 'HIGH' | null
+  series: Array<{ time: UTCTimestamp; value: number }>
+}
 interface ProMarketChartProps {
   ticker: string
   history?: PricePoint[]
@@ -102,6 +126,10 @@ interface ProMarketChartProps {
   initialTimeframe?: MarketTimeframe
   className?: string
   mode?: 'analysis' | 'quant'
+  liveSimulation?: boolean
+  historicalRange?: { start: string; end: string }
+  quantParams?: Partial<QuantModelParams>
+  quantOverlayPreset?: Partial<QuantOverlayState>
 }
 
 const TIMEFRAME_CONFIG: Record<MarketTimeframe, {
@@ -113,6 +141,7 @@ const TIMEFRAME_CONFIG: Record<MarketTimeframe, {
   pollMs: number
 }> = {
   '1D': { label: '1D', kind: 'intraday', interval: '1min', limit: 390, analysisDays: 30, pollMs: 45000 },
+  '3D': { label: '3D', kind: 'intraday', interval: '5min', limit: 234, analysisDays: 30, pollMs: 60000 },
   '5D': { label: '5D', kind: 'intraday', interval: '5min', limit: 390, analysisDays: 45, pollMs: 60000 },
   '1M': { label: '1M', kind: 'daily', analysisDays: 30, pollMs: 180000 },
   '3M': { label: '3M', kind: 'daily', analysisDays: 90, pollMs: 300000 },
@@ -139,6 +168,24 @@ const DEFAULT_QUANT: QuantOverlayState = {
   garch: false,
 }
 
+const DEFAULT_QUANT_PARAMS: QuantModelParams = {
+  monteDays: 30,
+  monteSimulations: 2000,
+  regressionLookbackDays: 120,
+  regressionForecastDays: 20,
+  regressionConfidenceLevel: 95,
+  timesfmHorizon: 20,
+  kalmanSyncToChart: true,
+  kalmanDateRange: '3M',
+  kalmanProcessNoise: 0.05,
+  kalmanMeasurementNoise: 2.0,
+  garchRangeMode: 'chart',
+  garchLookbackBars: 120,
+  garchOmega: 0.000002,
+  garchAlpha: 0.1,
+  garchBeta: 0.85,
+}
+
 const DEFAULT_SETTINGS: ChartSettings = {
   autoScale: true,
   logScale: false,
@@ -156,6 +203,83 @@ function shiftIsoDays(rawDate: string, days: number): string {
   const shifted = new Date(base)
   shifted.setUTCDate(shifted.getUTCDate() + days)
   return shifted.toISOString()
+}
+
+function alignForecastDateToAnchorTime(anchorRawDate: string, forecastRawDate: string): UTCTimestamp {
+  const anchor = new Date(anchorRawDate.includes('T') ? anchorRawDate : `${anchorRawDate}T00:00:00.000Z`)
+  const forecastDateOnly = forecastRawDate.slice(0, 10)
+  const forecastAtAnchorTime = new Date(Date.UTC(
+    Number(forecastDateOnly.slice(0, 4)),
+    Number(forecastDateOnly.slice(5, 7)) - 1,
+    Number(forecastDateOnly.slice(8, 10)),
+    anchor.getUTCHours(),
+    anchor.getUTCMinutes(),
+    anchor.getUTCSeconds(),
+    anchor.getUTCMilliseconds(),
+  ))
+  return Math.floor(forecastAtAnchorTime.getTime() / 1000) as UTCTimestamp
+}
+
+function computeLocalGarchOverlay(
+  bars: PricePoint[],
+  params: QuantModelParams,
+  rangeMode: 'chart' | 'custom',
+): LocalGarchOverlay {
+  const sourceBars = rangeMode === 'custom'
+    ? bars.slice(-Math.max(20, Math.min(params.garchLookbackBars, bars.length)))
+    : bars
+
+  if (sourceBars.length < 30) {
+    return { annualizedVolPct: null, regime: null, series: [] }
+  }
+
+  const closes = sourceBars.map((bar) => Number(bar.close || bar.price || 0)).filter((value) => Number.isFinite(value) && value > 0)
+  if (closes.length < 30) {
+    return { annualizedVolPct: null, regime: null, series: [] }
+  }
+
+  const returns: number[] = []
+  for (let index = 1; index < closes.length; index += 1) {
+    returns.push(Math.log(closes[index] / closes[index - 1]))
+  }
+
+  if (returns.length < 20) {
+    return { annualizedVolPct: null, regime: null, series: [] }
+  }
+
+  const squaredReturns = returns.map((value) => value * value)
+  const sampleVariance = squaredReturns.reduce((sum, value) => sum + value, 0) / squaredReturns.length
+
+  const omega = Math.max(1e-8, Math.min(params.garchOmega, 0.01))
+  const alpha = Math.max(0.01, Math.min(params.garchAlpha, 0.4))
+  const betaCap = Math.max(0.5, 0.995 - alpha)
+  const beta = Math.max(0.5, Math.min(params.garchBeta, betaCap))
+
+  const variance: number[] = new Array(returns.length).fill(sampleVariance)
+  variance[0] = sampleVariance
+  for (let index = 1; index < returns.length; index += 1) {
+    variance[index] = omega + alpha * (returns[index - 1] ** 2) + beta * variance[index - 1]
+  }
+
+  const series = variance
+    .map((pointVariance, index) => ({
+      time: toUtcTimestamp(sourceBars[index + 1]?.date ?? sourceBars[sourceBars.length - 1].date),
+      value: Math.sqrt(Math.max(pointVariance, 0)) * Math.sqrt(252) * 100,
+    }))
+    .filter((point) => Number.isFinite(point.value))
+
+  const annualizedVolPct = series[series.length - 1]?.value ?? null
+  const longRunVariance = omega / Math.max(1e-6, 1 - alpha - beta)
+  const longRunAnnualizedPct = Math.sqrt(Math.max(longRunVariance, 0)) * Math.sqrt(252) * 100
+  const regime: 'LOW' | 'NORMAL' | 'HIGH' | null = annualizedVolPct == null
+    ? null
+    : annualizedVolPct < longRunAnnualizedPct * 0.7
+      ? 'LOW'
+      : annualizedVolPct > longRunAnnualizedPct * 1.5
+        ? 'HIGH'
+        : 'NORMAL'
+
+  return { annualizedVolPct, regime, series }
 }
 
 function mapIntradayBars(bars: FmpIntradayBar[]): PricePoint[] {
@@ -357,6 +481,9 @@ export function ProMarketChart({
   initialTimeframe = '3M',
   className,
   mode = 'analysis',
+  liveSimulation = false,
+  quantParams,
+  quantOverlayPreset,
 }: ProMarketChartProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
@@ -370,7 +497,10 @@ export function ProMarketChart({
   const [pendingTrendPoint, setPendingTrendPoint] = useState<{ xPercent: number; yPercent: number } | null>(null)
   const [overlaySize, setOverlaySize] = useState({ width: 0, height: 0 })
   const [indicators, setIndicators] = useState<IndicatorState>(DEFAULT_INDICATORS)
-  const [quantOverlays, setQuantOverlays] = useState<QuantOverlayState>(DEFAULT_QUANT)
+  const [quantOverlays, setQuantOverlays] = useState<QuantOverlayState>({
+    ...DEFAULT_QUANT,
+    ...quantOverlayPreset,
+  })
   const [settings, setSettings] = useState<ChartSettings>(DEFAULT_SETTINGS)
   const [bars, setBars] = useState<PricePoint[]>(history ?? analysis?.priceHistory ?? [])
   const [summary, setSummary] = useState<Partial<AnalysisData> | null>(analysis ?? null)
@@ -380,9 +510,17 @@ export function ProMarketChart({
   const [error, setError] = useState<string | null>(null)
   const [lastUpdated, setLastUpdated] = useState<string | null>(null)
   const [chartVersion, setChartVersion] = useState(0)
+  const [visibleTimeRange, setVisibleTimeRange] = useState<{ from: number; to: number } | null>(null)
 
   const timeframeConfig = TIMEFRAME_CONFIG[timeframe]
   const normalizedTicker = ticker.toUpperCase()
+  const resolvedQuantParams = useMemo<QuantModelParams>(() => ({
+    ...DEFAULT_QUANT_PARAMS,
+    ...quantParams,
+  }), [quantParams])
+  const kalmanDateRange = resolvedQuantParams.kalmanSyncToChart
+    ? (timeframe === '1D' || timeframe === '3D' || timeframe === '5D' ? '1M' : timeframe)
+    : resolvedQuantParams.kalmanDateRange
 
   const hydratedBars = useMemo(() => {
     const closes = bars.map((bar) => Number(bar.close || bar.price || 0))
@@ -415,6 +553,31 @@ export function ProMarketChart({
     return enriched
   }, [bars])
 
+  const chartRangeBars = useMemo(() => {
+    if (!visibleTimeRange) {
+      return hydratedBars
+    }
+
+    const filtered = hydratedBars.filter((bar) => {
+      const timestamp = toUtcTimestamp(bar.date)
+      return timestamp >= visibleTimeRange.from && timestamp <= visibleTimeRange.to
+    })
+
+    return filtered.length > 0 ? filtered : hydratedBars
+  }, [hydratedBars, visibleTimeRange])
+
+  const garchSourceBars = useMemo(
+    () => (resolvedQuantParams.garchRangeMode === 'chart' ? chartRangeBars : hydratedBars),
+    [chartRangeBars, hydratedBars, resolvedQuantParams.garchRangeMode],
+  )
+
+  const garchOverlay = useMemo(
+    () => computeLocalGarchOverlay(garchSourceBars, resolvedQuantParams, resolvedQuantParams.garchRangeMode),
+    [garchSourceBars, resolvedQuantParams],
+  )
+
+  const overlayAnchor = chartRangeBars[chartRangeBars.length - 1] ?? hydratedBars[hydratedBars.length - 1] ?? null
+
   const latestBar = hydratedBars[hydratedBars.length - 1] ?? null
   const previousBar = hydratedBars[hydratedBars.length - 2] ?? null
   const visibleChangePct = latestBar && previousBar && previousBar.close > 0
@@ -444,23 +607,29 @@ export function ProMarketChart({
     }
   }, [latestBar])
 
-  const loadBars = useCallback(async () => {
+  const loadBars = useCallback(async (targetTimeframe?: MarketTimeframe) => {
+    const activeTimeframe = targetTimeframe ?? timeframe
+    const activeConfig = TIMEFRAME_CONFIG[activeTimeframe]
     setLoadingBars(true)
     setError(null)
     try {
-      if (timeframeConfig.kind === 'intraday' && timeframeConfig.interval && timeframeConfig.limit) {
-        const intradayBars = await getFmpRealtimeChart(normalizedTicker, timeframeConfig.interval, timeframeConfig.limit)
+      if (activeConfig.kind === 'intraday' && activeConfig.interval && activeConfig.limit) {
+        const intradayBars = await getFmpRealtimeChart(normalizedTicker, activeConfig.interval, activeConfig.limit)
         startTransition(() => {
           setBars(mapIntradayBars(intradayBars))
           setLastUpdated(new Date().toISOString())
         })
-      } else if (history && history.length > 0) {
+      } else if (history && history.length > 0 && history.length >= activeConfig.analysisDays) {
         startTransition(() => {
-          setBars(history.slice(-timeframeConfig.analysisDays))
+          setBars(history.slice(-activeConfig.analysisDays))
           setLastUpdated(new Date().toISOString())
         })
       } else {
-        const payload = await getAnalysis(normalizedTicker, timeframeConfig.analysisDays)
+        const payload = await getAnalysis(
+          normalizedTicker, 
+          activeConfig.analysisDays,
+          historicalRange ? { start: historicalRange.start, end: historicalRange.end } : undefined
+        )
         startTransition(() => {
           setBars(payload.priceHistory ?? [])
           setSummary(payload)
@@ -472,18 +641,37 @@ export function ProMarketChart({
     } finally {
       setLoadingBars(false)
     }
-  }, [history, normalizedTicker, timeframeConfig])
+  }, [history, normalizedTicker, timeframe])
 
   const loadOverlays = useCallback(async (spotHint?: number) => {
     setLoadingOverlays(true)
     try {
       const currentSpot = spotHint ?? latestBar?.close ?? summary?.quote?.price ?? 0
-      const [monte, regression, timesfm, garch, kalman] = await Promise.allSettled([
-        getMonteCarloStock({ ticker: normalizedTicker, days: 30, numSimulations: 2000, currentPrice: currentSpot > 0 ? currentSpot : undefined }),
-        getRegressionForecast({ ticker: normalizedTicker, lookbackDays: 120, forecastDays: 20 }),
-        getTimesFMForecast(normalizedTicker, 20),
-        getGarch(normalizedTicker),
-        getKalman(normalizedTicker),
+      const [monte, regression, timesfm, kalman] = await Promise.allSettled([
+        quantOverlays.monte
+          ? getMonteCarloStock({
+              ticker: normalizedTicker,
+              days: resolvedQuantParams.monteDays,
+              numSimulations: resolvedQuantParams.monteSimulations,
+              currentPrice: currentSpot > 0 ? currentSpot : undefined,
+            })
+          : Promise.resolve(null),
+        quantOverlays.regression
+          ? getRegressionForecast({
+              ticker: normalizedTicker,
+              lookbackDays: resolvedQuantParams.regressionLookbackDays,
+              forecastDays: resolvedQuantParams.regressionForecastDays,
+              confidenceLevel: resolvedQuantParams.regressionConfidenceLevel,
+            })
+          : Promise.resolve(null),
+        quantOverlays.timesfm ? getTimesFMForecast(normalizedTicker, resolvedQuantParams.timesfmHorizon) : Promise.resolve(null),
+        quantOverlays.kalman
+          ? getKalmanCompute(normalizedTicker, {
+              dateRange: kalmanDateRange,
+              processNoise: resolvedQuantParams.kalmanProcessNoise,
+              measurementNoise: resolvedQuantParams.kalmanMeasurementNoise,
+            })
+          : Promise.resolve(null),
       ])
 
       startTransition(() => {
@@ -491,14 +679,32 @@ export function ProMarketChart({
           monte: monte.status === 'fulfilled' ? monte.value : null,
           regression: regression.status === 'fulfilled' ? regression.value : null,
           timesfm: timesfm.status === 'fulfilled' ? timesfm.value : null,
-          garch: garch.status === 'fulfilled' ? garch.value : null,
+          garch: null,
           kalman: kalman.status === 'fulfilled' ? kalman.value : null,
         })
       })
     } finally {
       setLoadingOverlays(false)
     }
-  }, [latestBar?.close, normalizedTicker, summary?.quote?.price])
+  }, [
+    latestBar?.close,
+    normalizedTicker,
+    quantOverlays.kalman,
+    quantOverlays.monte,
+    quantOverlays.regression,
+    quantOverlays.timesfm,
+    resolvedQuantParams.monteDays,
+    resolvedQuantParams.monteSimulations,
+    resolvedQuantParams.kalmanMeasurementNoise,
+    resolvedQuantParams.kalmanProcessNoise,
+    resolvedQuantParams.kalmanSyncToChart,
+    resolvedQuantParams.regressionConfidenceLevel,
+    resolvedQuantParams.regressionForecastDays,
+    resolvedQuantParams.regressionLookbackDays,
+    resolvedQuantParams.timesfmHorizon,
+    summary?.quote?.price,
+    kalmanDateRange,
+  ])
 
   const refreshAll = useCallback(async () => {
     await loadBars()
@@ -506,18 +712,29 @@ export function ProMarketChart({
   }, [latestBar?.close, loadBars, loadOverlays, summary?.quote?.price])
 
   useEffect(() => {
-    void refreshAll()
-  }, [refreshAll])
+    void loadBars()
+  }, [loadBars, timeframe])
+
+  useEffect(() => {
+    if (hydratedBars.length === 0) {
+      return
+    }
+    void loadOverlays(latestBar?.close ?? summary?.quote?.price)
+  }, [hydratedBars.length, latestBar?.close, loadOverlays, summary?.quote?.price])
 
   useEffect(() => {
     if (timeframeConfig.kind !== 'intraday') {
       return undefined
     }
     const intervalId = window.setInterval(() => {
-      void loadBars()
+      void loadBars().then(() => {
+        if (liveSimulation) {
+          void loadOverlays()
+        }
+      })
     }, timeframeConfig.pollMs)
     return () => window.clearInterval(intervalId)
-  }, [loadBars, timeframeConfig])
+  }, [loadBars, loadOverlays, timeframeConfig, liveSimulation])
 
   useEffect(() => {
     const container = containerRef.current
@@ -654,74 +871,118 @@ export function ProMarketChart({
       addIndicatorLine(indicators.bollinger, (bar) => bar.bollingerMiddle, 'rgba(148,163,184,0.8)', 1)
       addIndicatorLine(indicators.bollinger, (bar) => bar.bollingerLower, 'rgba(125,211,252,0.6)', 1, 2)
 
-      const anchor = hydratedBars[hydratedBars.length - 1]
+      const anchor = overlayAnchor ?? hydratedBars[hydratedBars.length - 1]
+
+      if (!anchor) {
+        return
+      }
 
       if (quantOverlays.monte && overlayState.monte?.confidenceBands?.length) {
-        const monteBands = overlayState.monte.confidenceBands.slice(1, 16)
-        const p10Series = chart.addLineSeries({ color: '#ef4444', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false })
+        const monteBands = overlayState.monte.confidenceBands.slice(1) // Removed hardcoded .slice(1, 16)
+        
+        // Confidence Bands
+        const p10Series = chart.addLineSeries({ color: 'rgba(239, 68, 68, 0.4)', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false })
         const p50Series = chart.addLineSeries({ color: '#38bdf8', lineWidth: 2, priceLineVisible: false, lastValueVisible: true })
-        const p90Series = chart.addLineSeries({ color: '#22c55e', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false })
+        const p90Series = chart.addLineSeries({ color: 'rgba(34, 197, 94, 0.4)', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false })
 
         p10Series.setData([{ time: toUtcTimestamp(anchor.date), value: anchor.close }, ...monteBands.map((point) => ({ time: toUtcTimestamp(shiftIsoDays(anchor.date, point.day)), value: anchor.close * (1 + point.p10) }))])
         p50Series.setData([{ time: toUtcTimestamp(anchor.date), value: anchor.close }, ...monteBands.map((point) => ({ time: toUtcTimestamp(shiftIsoDays(anchor.date, point.day)), value: anchor.close * (1 + point.p50) }))])
         p90Series.setData([{ time: toUtcTimestamp(anchor.date), value: anchor.close }, ...monteBands.map((point) => ({ time: toUtcTimestamp(shiftIsoDays(anchor.date, point.day)), value: anchor.close * (1 + point.p90) }))])
+
+        // Multi-Path Simulation (Individual Paths)
+        if (overlayState.monte.paths && overlayState.monte.paths.length > 0) {
+          overlayState.monte.paths.forEach((path, i) => {
+            const pathSeries = chart.addLineSeries({
+              color: i % 2 === 0 ? 'rgba(56, 189, 248, 0.15)' : 'rgba(167, 139, 250, 0.15)',
+              lineWidth: 1,
+              priceLineVisible: false,
+              lastValueVisible: false,
+            })
+            pathSeries.setData([
+              { time: toUtcTimestamp(anchor.date), value: anchor.close },
+              ...path.slice(1).map((val, d) => ({
+                time: toUtcTimestamp(shiftIsoDays(anchor.date, d + 1)),
+                value: anchor.close * (1 + val)
+              }))
+            ])
+          })
+        }
       }
 
       if (quantOverlays.regression && overlayState.regression?.forecast?.length) {
         const regressionSeries = chart.addLineSeries({ color: '#f59e0b', lineWidth: 2, priceLineVisible: false, lastValueVisible: true })
-        const upperSeries = chart.addLineSeries({ color: 'rgba(245,158,11,0.55)', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false })
-        const lowerSeries = chart.addLineSeries({ color: 'rgba(245,158,11,0.55)', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false })
+        const upperSeries = chart.addLineSeries({ color: 'rgba(245,158,11,0.25)', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false })
+        const lowerSeries = chart.addLineSeries({ color: 'rgba(245,158,11,0.25)', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false })
 
-        regressionSeries.setData([{ time: toUtcTimestamp(anchor.date), value: anchor.close }, ...overlayState.regression.forecast.map((point) => ({ time: toUtcTimestamp(`${point.date}T00:00:00.000Z`), value: point.price }))])
-        upperSeries.setData([{ time: toUtcTimestamp(anchor.date), value: anchor.close }, ...overlayState.regression.forecast.map((point) => ({ time: toUtcTimestamp(`${point.date}T00:00:00.000Z`), value: point.upper95 }))])
-        lowerSeries.setData([{ time: toUtcTimestamp(anchor.date), value: anchor.close }, ...overlayState.regression.forecast.map((point) => ({ time: toUtcTimestamp(`${point.date}T00:00:00.000Z`), value: point.lower95 }))])
+        const forecastData = overlayState.regression.forecast.map((point) => ({ 
+          time: alignForecastDateToAnchorTime(anchor.date, point.date), 
+          value: point.price 
+        }))
+        const upperData = overlayState.regression.forecast.map((point) => ({ 
+          time: alignForecastDateToAnchorTime(anchor.date, point.date), 
+          value: point.upper95 
+        }))
+        const lowerData = overlayState.regression.forecast.map((point) => ({ 
+          time: alignForecastDateToAnchorTime(anchor.date, point.date), 
+          value: point.lower95 
+        }))
+
+        regressionSeries.setData([{ time: toUtcTimestamp(anchor.date), value: anchor.close }, ...forecastData])
+        upperSeries.setData([{ time: toUtcTimestamp(anchor.date), value: anchor.close }, ...upperData])
+        lowerSeries.setData([{ time: toUtcTimestamp(anchor.date), value: anchor.close }, ...lowerData])
       }
 
       if (quantOverlays.timesfm && overlayState.timesfm?.forecast?.length) {
         const timesfmSeries = chart.addLineSeries({ color: '#a78bfa', lineWidth: 2, priceLineVisible: false, lastValueVisible: true })
-        timesfmSeries.setData([{ time: toUtcTimestamp(anchor.date), value: anchor.close }, ...overlayState.timesfm.forecast.map((point) => ({ time: toUtcTimestamp(shiftIsoDays(anchor.date, point.step)), value: Number(point.price) }))])
+        timesfmSeries.setData([
+          { time: toUtcTimestamp(anchor.date), value: anchor.close },
+          ...overlayState.timesfm.forecast.map((point) => {
+            const explicitDate = (point as { date?: string }).date
+            return {
+              time: explicitDate ? alignForecastDateToAnchorTime(anchor.date, explicitDate) : toUtcTimestamp(shiftIsoDays(anchor.date, point.step)),
+              value: Number(point.price),
+            }
+          }),
+        ])
       }
 
-      if (quantOverlays.kalman && overlayState.kalman) {
-        const kalmanSeries = chart.addLineSeries({ color: '#f97316', lineWidth: 2, priceLineVisible: false, lastValueVisible: true, lineStyle: 2 })
-        const kalmanHistory = overlayState.kalman.history
-        if (kalmanHistory && kalmanHistory.length > 0) {
-          kalmanSeries.setData(
-            kalmanHistory.map((point: any) => ({
-              time: toUtcTimestamp(point.date.includes('T') ? point.date : `${point.date}T00:00:00.000Z`),
-              value: Number(point.filtered),
-            })),
-          )
-        } else if (overlayState.kalman.filteredPrice != null) {
-          kalmanSeries.setData([
-            { time: toUtcTimestamp(hydratedBars[Math.max(0, hydratedBars.length - 20)].date), value: overlayState.kalman.filteredPrice },
-            { time: toUtcTimestamp(anchor.date), value: overlayState.kalman.filteredPrice },
-          ])
-        }
-      }
-
-      if (quantOverlays.garch && overlayState.garch?.conditionalVolatility?.length && overlayState.garch.conditionalVolatility.length > 1) {
+      if (quantOverlays.garch && garchOverlay.series.length > 1) {
         const garchVolSeries = chart.addLineSeries({
           color: '#e879f9',
-          lineWidth: 1,
+          lineWidth: 2,
           priceLineVisible: false,
-          lastValueVisible: true,
-          lineStyle: 0,
+          lastValueVisible: false,
+          lineStyle: 2,
           priceScaleId: 'garch-vol',
         })
-        chart.priceScale('garch-vol').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 }, visible: false })
-        const volData = overlayState.garch.conditionalVolatility
-        const startIdx = Math.max(0, hydratedBars.length - volData.length)
-        garchVolSeries.setData(
-          volData.map((vol: number, index: number) => ({
-            time: toUtcTimestamp(hydratedBars[startIdx + index]?.date ?? anchor.date),
-            value: vol * 100,
-          })).filter((point: any) => Number.isFinite(point.value)),
-        )
+        chart.priceScale('garch-vol').applyOptions({
+          scaleMargins: { top: 0.78, bottom: 0 },
+          visible: false,
+          autoScale: true,
+          alignLabels: false,
+        })
+        garchVolSeries.setData(garchOverlay.series)
+      }
+
+      const syncVisibleRange = () => {
+        const range = chart.timeScale().getVisibleRange()
+        if (!range) {
+          setVisibleTimeRange(null)
+          return
+        }
+
+        setVisibleTimeRange({
+          from: Number(range.from),
+          to: Number(range.to),
+        })
       }
 
       chart.timeScale().fitContent()
-      chart.timeScale().subscribeVisibleTimeRangeChange(() => setChartVersion((current) => current + 1))
+      syncVisibleRange()
+      chart.timeScale().subscribeVisibleTimeRangeChange(() => {
+        syncVisibleRange()
+        setChartVersion((current) => current + 1)
+      })
       chartRef.current = chart
       setChartVersion((current) => current + 1)
     }
@@ -734,7 +995,7 @@ export function ProMarketChart({
       chartRef.current = null
       mainSeriesRef.current = null
     }
-  }, [chartStyle, hydratedBars, indicators, mode, overlayState, quantOverlays, settings, timeframeConfig.kind])
+  }, [chartStyle, garchOverlay.series, hydratedBars, indicators, mode, overlayAnchor, overlayState, quantOverlays, settings, timeframeConfig.kind])
 
   const projectedDrawings = useMemo(() => {
     if (!overlaySize.width || !overlaySize.height || drawings.length === 0) {
@@ -809,12 +1070,21 @@ export function ProMarketChart({
             <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-text-muted">
               <span>Last sync {lastUpdated ? formatRelativeTime(lastUpdated) : 'pending'}</span>
               <span className={cn('font-medium', visibleChangePct >= 0 ? 'text-bullish' : 'text-bearish')}>{formatSignedPercent(visibleChangePct)}</span>
-              {overlayState.garch?.regime ? <span>Vol regime {overlayState.garch.regime}</span> : null}
+              {garchOverlay.regime ? <span>Vol regime {garchOverlay.regime}</span> : null}
+              {overlayState.timesfm?.warning ? <span className="text-[#fbbf24]">TimesFM fallback active</span> : null}
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {(['1D', '5D', '1M', '3M', '6M', '1Y', 'ALL'] as MarketTimeframe[]).map((option) => (
-              <ToggleButton key={option} active={timeframe === option} onClick={() => setTimeframe(option)}>{option}</ToggleButton>
+            {(['1D', '3D', '5D', '1M', '3M', '6M', '1Y', 'ALL'] as MarketTimeframe[]).map((option) => (
+              <ToggleButton
+                key={option}
+                active={timeframe === option}
+                onClick={() => {
+                  setTimeframe(option)
+                }}
+              >
+                {option}
+              </ToggleButton>
             ))}
           </div>
         </div>
@@ -872,6 +1142,7 @@ export function ProMarketChart({
 
           <div className="relative overflow-hidden rounded-[24px] border border-white/10 bg-[#050b14]">
             <div ref={containerRef} className="h-[480px] w-full" />
+            <KalmanChartOverlay kalmanResult={quantOverlays.kalman ? overlayState.kalman : null} hydratedBars={hydratedBars} chartApi={chartRef.current} />
 
             <div
               className={cn('absolute inset-0', drawingTool === 'none' ? 'pointer-events-none' : 'pointer-events-auto cursor-crosshair')}
@@ -955,7 +1226,7 @@ export function ProMarketChart({
               <div className="flex items-center justify-between text-text-secondary"><span>Bars loaded</span><span className="font-mono text-white">{hydratedBars.length}</span></div>
               <div className="flex items-center justify-between text-text-secondary"><span>Bollinger width</span><span className="font-mono text-white">{indicatorSnapshot.bollingerWidthPct != null ? `${indicatorSnapshot.bollingerWidthPct.toFixed(1)}%` : '--'}</span></div>
               <div className="flex items-center justify-between text-text-secondary"><span>TimesFM confidence</span><span className="font-mono text-white">{overlayState.timesfm?.metrics?.institutional_confidence != null ? `${(overlayState.timesfm.metrics.institutional_confidence * 100).toFixed(0)}%` : '--'}</span></div>
-              <div className="flex items-center justify-between text-text-secondary"><span>GARCH annualized</span><span className="font-mono text-white">{overlayState.garch?.annualizedVol != null ? `${(overlayState.garch.annualizedVol * 100).toFixed(1)}%` : '--'}</span></div>
+              <div className="flex items-center justify-between text-text-secondary"><span>GARCH annualized</span><span className="font-mono text-white">{garchOverlay.annualizedVolPct != null ? `${garchOverlay.annualizedVolPct.toFixed(1)}%` : '--'}</span></div>
             </div>
           </div>
 

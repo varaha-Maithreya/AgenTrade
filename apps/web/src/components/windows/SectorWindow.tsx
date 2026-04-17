@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useState, useEffect } from 'react'
-import { getSectorOverview, type SectorDetail } from '@/lib/api'
+import { getSectorOverview, type SectorDetail, type SectorStockListMode } from '@/lib/api'
 import { Loader2, AlertCircle, TrendingUp, TrendingDown, Activity, Globe } from 'lucide-react'
 import { formatPercent, formatPrice, changeColor, scoreColor } from '@/lib/utils'
 import { dispatchOpenWindow } from '@/lib/contexts/WorkspaceContext'
@@ -14,6 +14,7 @@ export function SectorWindow({ slug }: Props) {
   const [data, setData] = useState<SectorDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [stockListMode, setStockListMode] = useState<SectorStockListMode>('static')
   const [viewMode, setViewMode] = useState<'movers' | 'volatile'>('movers')
 
   useEffect(() => {
@@ -25,11 +26,11 @@ export function SectorWindow({ slug }: Props) {
     }
     setLoading(true)
     setError(null)
-    getSectorOverview(slug)
+    getSectorOverview(slug, { mode: stockListMode })
       .then(setData)
       .catch(err => setError(err.message))
       .finally(() => setLoading(false))
-  }, [slug])
+  }, [slug, stockListMode])
 
   if (loading) {
     return (
@@ -133,6 +134,21 @@ export function SectorWindow({ slug }: Props) {
           <div className="px-4 py-2 bg-bg-header/50 border-b border-white/5 flex justify-between items-center shrink-0">
             <span className="text-[9px] font-black text-text-muted uppercase tracking-widest">Active Constituents</span>
             <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => setStockListMode('static')}
+                  className={`px-2 py-0.5 text-[8px] font-black uppercase border ${stockListMode === 'static' ? 'border-accent text-accent bg-accent/10' : 'border-white/10 text-text-muted'}`}
+                >
+                  Static
+                </button>
+                <button
+                  onClick={() => setStockListMode('dynamic')}
+                  className={`px-2 py-0.5 text-[8px] font-black uppercase border ${stockListMode === 'dynamic' ? 'border-accent text-accent bg-accent/10' : 'border-white/10 text-text-muted'}`}
+                >
+                  Dynamic
+                </button>
+              </div>
+              <span className="h-3 w-px bg-white/10" />
               <button
                 onClick={() => setViewMode('movers')}
                 className={`px-2 py-0.5 text-[8px] font-black uppercase border ${viewMode === 'movers' ? 'border-accent text-accent bg-accent/10' : 'border-white/10 text-text-muted'}`}

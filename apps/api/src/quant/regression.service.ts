@@ -5,6 +5,7 @@ export interface RegressionResult {
   ticker:        string
   lookbackDays:  number
   forecastDays:  number
+  confidenceLevel: number
   // OLS parameters
   slope:         number  // daily drift in log-price space
   intercept:     number
@@ -33,8 +34,17 @@ export class RegressionService {
 
   constructor(private prisma: PrismaService) {}
 
-  async forecast(ticker: string, lookbackDays = 90, forecastDays = 30): Promise<RegressionResult> {
+  private confidenceToCriticalValue(confidenceLevel: number): number {
+    if (confidenceLevel >= 99) return 2.576
+    if (confidenceLevel >= 98) return 2.326
+    if (confidenceLevel >= 95) return 1.96
+    if (confidenceLevel >= 90) return 1.645
+    return 1.282
+  }
+
+  async forecast(ticker: string, lookbackDays = 90, forecastDays = 30, confidenceLevel = 95): Promise<RegressionResult> {
     const t = ticker.toUpperCase()
+    const clampedConfidenceLevel = Math.max(80, Math.min(Math.round(confidenceLevel), 99))
 
     // Fetch historical prices
     const prices = await this.prisma.priceHistory.findMany({
@@ -78,8 +88,7 @@ export class RegressionService {
 
     const currentPrice = orderedPrices[n - 1].close
 
-    // t-distribution 95% critical value (two-tailed, large df ≈ z = 1.96)
-    const tCrit = 1.96
+    const tCrit = this.confidenceToCriticalValue(clampedConfidenceLevel)
 
     // Forecast: extend the regression line forward
     const forecast: RegressionResult['forecast'] = []
@@ -108,6 +117,7 @@ export class RegressionService {
       ticker: t,
       lookbackDays: n,
       forecastDays,
+      confidenceLevel: clampedConfidenceLevel,
       slope,
       intercept,
       rSquared,

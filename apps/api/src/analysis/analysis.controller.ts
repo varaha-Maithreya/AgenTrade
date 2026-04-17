@@ -24,11 +24,25 @@ export class AnalysisController {
   // GET /api/analysis/:ticker
   // Returns all analysis layers for one stock
   @Get(':ticker')
-  async getAnalysis(@Param('ticker') ticker: string, @Query('days') days?: string) {
+  async getAnalysis(
+    @Param('ticker') ticker: string, 
+    @Query('days') days?: string,
+    @Query('start') start?: string,
+    @Query('end') end?: string
+  ) {
     const t = ticker.toUpperCase()
     const parsedDays = Number.parseInt(days ?? '365', 10)
     const historyDays = Number.isFinite(parsedDays) ? Math.min(Math.max(parsedDays, 30), 2000) : 365
-    const start = Date.now()
+    
+    // Date range filtering
+    const dateFilter: any = { ticker: t }
+    if (start || end) {
+      dateFilter.date = {}
+      if (start) dateFilter.date.gte = new Date(start)
+      if (end) dateFilter.date.lte = new Date(end)
+    }
+
+    const startTime = Date.now()
     this.logger.log(`[ANALYSIS] Starting deep scan for ${t}`)
     
     // JIT Ingestion: Ensure ticker exists and has data
@@ -73,9 +87,9 @@ export class AnalysisController {
             include: { article: { select: { title: true, url: true, sourceName: true } } },
           }),
           this.prisma.priceHistory.findMany({
-            where: { ticker: t },
+            where: dateFilter,
             orderBy: { date: 'desc' },
-            take: historyDays,
+            take: (start || end) ? undefined : historyDays,
           }),
           this.insiderService.getInsiderActivity(t).catch(err => {
             this.logger.warn(`[ANALYSIS] Insider fetch failed for ${t}: ${err.message}`)

@@ -147,6 +147,21 @@ export interface StockQuote {
   volume: number | null
 }
 
+export interface ScreenerRow {
+  ticker: string
+  name: string
+  price: number
+  change: number
+  changePct: number
+  volume?: number | null
+  marketCap?: number | null
+  week52High?: number | null
+  week52Low?: number | null
+  score?: number | null
+  label?: string | null
+  extra?: Record<string, string | number | null | undefined>
+}
+
 export interface MultiFactorEntry {
   ticker: string
   companyName: string
@@ -249,31 +264,41 @@ export interface TechnicalAnalysis {
 export interface EntryExitData {
   ticker: string
   currentPrice: number
-  entryPrice: number
-  stopLoss: number
-  takeProfit: number
-  riskRewardRatio: number
-  confidence: number
-  verdict: string
+  signal: string
   entryPoints: {
     aggressive: number
     moderate: number
     conservative: number
+    reasoning: string
   }
   exitTargets: {
     t1: number
     t2: number
     t3: number
+    stopLoss: number
+    trailingStop: number
+    reasoning: string
   }
-  trailingStop: number
-  riskReward: number
+  riskReward: {
+    ratio: number
+    riskPct: number
+    rewardPct: number
+    positionSizing: string
+  }
   keyLevels: {
     support1: number
     support2: number
     resistance1: number
     resistance2: number
+    sma20: number | null
+    sma50: number | null
+    week52High: number | null
+    week52Low: number | null
   }
+  confidence: number
+  method: string
   warnings: string[]
+  generatedAt: string
 }
 
 export interface AnalysisData {
@@ -461,8 +486,12 @@ export function getPriceHistory(ticker: string, days = 30): Promise<PricePoint[]
   )
 }
 
-export function getAnalysis(ticker: string, days = 365): Promise<AnalysisData> {
-  return fetchAPI<AnalysisData>(`/analysis/${ticker.toUpperCase()}?days=${days}`)
+export function getAnalysis(ticker: string, days = 365, range?: { start?: string; end?: string }): Promise<AnalysisData> {
+  const query = new URLSearchParams()
+  query.set('days', String(days))
+  if (range?.start) query.set('start', range.start)
+  if (range?.end) query.set('end', range.end)
+  return fetchAPI<AnalysisData>(`/analysis/${ticker.toUpperCase()}?${query.toString()}`)
 }
 
 // ── Search ──
@@ -718,6 +747,10 @@ export function calculatePositionSize(params: { ticker: string; entryPrice: numb
 
 export interface GarchResult {
   ticker: string
+  omega?: number
+  alpha?: number
+  beta?: number
+  currentVol?: number
   annualizedVol: number
   longRunVol: number
   regime: string
@@ -726,6 +759,10 @@ export interface GarchResult {
   conditionalVolatility?: number[]
   forecast5d?: number
   forecast20d?: number
+  history?: Array<{ date: string; annualizedVol: number }>
+  lastUpdated?: string
+  parameters?: { omega: number; alpha: number; beta: number }
+  computationRange?: { startDate: string; endDate: string }
 }
 
 export interface KalmanResult {
@@ -739,6 +776,9 @@ export interface KalmanResult {
   uncertainty?: number
   confidence?: number
   history?: Array<{ date: string; actual: number; filtered: number }>
+  lastUpdated?: string
+  parameters?: { q: number; r: number }
+  computationRange?: { startDate: string; endDate: string }
 }
 
 export interface MonteCarloConfidenceBand {
@@ -770,6 +810,7 @@ export interface MonteCarloStockResult {
   }
   expectedEndPrice: number
   confidenceBands: MonteCarloConfidenceBand[]
+  paths?: number[][]
 }
 
 export interface RegressionForecastPoint {
@@ -784,6 +825,7 @@ export interface RegressionForecastResult {
   ticker: string
   lookbackDays: number
   forecastDays: number
+  confidenceLevel?: number
   slope: number
   intercept: number
   rSquared: number
@@ -803,10 +845,14 @@ export interface TimesFMForecastPoint {
 
 export interface TimesFMForecastResult {
   ticker?: string
+  model?: string
+  horizon?: number
   current_price?: number
   currentPrice?: number
   lastPrice?: number
   forecast?: TimesFMForecastPoint[]
+  warning?: string
+  isFallback?: boolean
   metrics?: {
     institutional_confidence?: number
   }
@@ -893,8 +939,66 @@ export async function getGarch(ticker: string): Promise<GarchResult> {
   }
 }
 
+export async function getGarchCompute(ticker: string, options?: {
+  dateRange?: '1D' | '5D' | '1M' | '3M' | '6M' | '1Y' | 'ALL'
+  lookbackDays?: number
+  omega?: number
+  alpha?: number
+  beta?: number
+}): Promise<GarchResult> {
+  const payload = await fetchAPI<any>('/quant/garch/compute', {
+    method: 'POST',
+    body: JSON.stringify({
+      ticker: ticker.toUpperCase(),
+      dateRange: options?.dateRange ?? '3M',
+      lookbackDays: options?.lookbackDays,
+      omega: options?.omega,
+      alpha: options?.alpha,
+      beta: options?.beta,
+    }),
+  })
+
+  return {
+    ...payload,
+    currentVol: Number(payload.currentVol ?? 0),
+    annualizedVol: Number(payload.annualizedVol ?? 0),
+    longRunVol: Number(payload.longRunVol ?? 0),
+    regime: payload.regime ?? payload.volatilityRegime ?? 'NORMAL',
+    forecastNextDay: Number(payload.forecastNextDay ?? 0),
+  }
+}
+
 export async function getKalman(ticker: string): Promise<KalmanResult> {
   const payload = await fetchAPI<any>(`/quant/kalman?ticker=${ticker.toUpperCase()}`)
+  return {
+    ...payload,
+    lastPrice: Number(payload.lastPrice ?? payload.latestPrice ?? 0),
+    signalToNoise: Number(payload.signalToNoise ?? 0),
+  }
+}
+
+export async function getKalmanCompute(ticker: string, options?: {
+  dateRange?: '1D' | '5D' | '1M' | '3M' | '6M' | '1Y' | 'ALL'
+  processNoise?: number
+  measurementNoise?: number
+}): Promise<KalmanResult> {
+  const body: Record<string, any> = {
+    ticker: ticker.toUpperCase(),
+    dateRange: options?.dateRange || '1M',
+  }
+  
+  if (options?.processNoise !== undefined) {
+    body.processNoise = options.processNoise
+  }
+  if (options?.measurementNoise !== undefined) {
+    body.measurementNoise = options.measurementNoise
+  }
+
+  const payload = await fetchAPI<any>('/quant/kalman/compute', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+
   return {
     ...payload,
     lastPrice: Number(payload.lastPrice ?? payload.latestPrice ?? 0),
@@ -923,6 +1027,7 @@ export function getRegressionForecast(params: {
   ticker: string
   lookbackDays?: number
   forecastDays?: number
+  confidenceLevel?: number
 }): Promise<RegressionForecastResult> {
   return fetchAPI<RegressionForecastResult>('/quant/regression/forecast', {
     method: 'POST',
@@ -930,12 +1035,18 @@ export function getRegressionForecast(params: {
       ticker: params.ticker.toUpperCase(),
       lookbackDays: params.lookbackDays,
       forecastDays: params.forecastDays,
+      confidenceLevel: params.confidenceLevel,
     }),
   })
 }
 
 export function getTimesFMForecast(ticker: string, horizon = 32): Promise<TimesFMForecastResult> {
   return fetchAPI<TimesFMForecastResult>(`/quant/timesfm/forecast?ticker=${ticker.toUpperCase()}&horizon=${horizon}`)
+    .then((payload) => ({
+      ...payload,
+      currentPrice: Number(payload.currentPrice ?? payload.current_price ?? payload.lastPrice ?? payload.forecast?.[0]?.price ?? 0),
+      isFallback: Boolean(payload.warning) || String(payload.model ?? '').includes('fallback'),
+    }))
 }
 
 export function runQuantBacktest(params: {
@@ -1033,8 +1144,24 @@ export interface SectorDetail {
   relatedMacro?: any[]
 }
 
-export function getSectorOverview(slug: string): Promise<SectorDetail> {
-  return fetchAPI<SectorDetail>(`/overview/sector/${slug}`)
+export type SectorStockListMode = 'static' | 'dynamic'
+
+export function getSectorOverview(
+  slug: string,
+  options: { mode?: SectorStockListMode; limit?: number } = {},
+): Promise<SectorDetail> {
+  const query = new URLSearchParams()
+
+  if (options.mode) {
+    query.set('mode', options.mode)
+  }
+
+  if (typeof options.limit === 'number') {
+    query.set('limit', String(options.limit))
+  }
+
+  const suffix = query.toString()
+  return fetchAPI<SectorDetail>(`/overview/sector/${slug}${suffix ? `?${suffix}` : ''}`)
 }
 
 // ── Prices ──
@@ -1152,6 +1279,55 @@ export function getFmpFinancialGrowth(symbol: string): Promise<any[]> {
 
 export function getFmpSectorPerformance(): Promise<any[]> {
   return fetchAPI('/fmp/sector-performance')
+}
+
+// ── Screener ──
+
+export async function getScreenerGainers(limit = 10): Promise<ScreenerRow[]> {
+  return fetchAPI(`/screener/gainers?limit=${Math.min(limit, 100)}`)
+}
+
+export async function getScreenerLosers(limit = 10): Promise<ScreenerRow[]> {
+  return fetchAPI(`/screener/losers?limit=${Math.min(limit, 100)}`)
+}
+
+export async function getScreener52wHighs(limit = 10): Promise<ScreenerRow[]> {
+  return fetchAPI(`/screener/52w-highs?limit=${Math.min(limit, 100)}`)
+}
+
+export async function getScreener52wLows(limit = 10): Promise<ScreenerRow[]> {
+  return fetchAPI(`/screener/52w-lows?limit=${Math.min(limit, 100)}`)
+}
+
+export async function getScreenerEarnings(limit = 10): Promise<ScreenerRow[]> {
+  return fetchAPI(`/screener/earnings?limit=${Math.min(limit, 100)}`)
+}
+
+export async function getScreenerAnalystPicks(limit = 10): Promise<ScreenerRow[]> {
+  return fetchAPI(`/screener/analyst-picks?limit=${Math.min(limit, 100)}`)
+}
+
+export async function getScreenerHighIV(limit = 10): Promise<ScreenerRow[]> {
+  return fetchAPI(`/screener/high-iv?limit=${Math.min(limit, 100)}`)
+}
+
+export async function getScreenerOptionsVolume(limit = 10): Promise<ScreenerRow[]> {
+  return fetchAPI(`/screener/options-volume?limit=${Math.min(limit, 100)}`)
+}
+
+export async function getScreenerHighDividend(limit = 10): Promise<ScreenerRow[]> {
+  return fetchAPI(`/screener/dividend?limit=${Math.min(limit, 100)}`)
+}
+
+export async function getScreenerHighVolume(limit = 10): Promise<ScreenerRow[]> {
+  return fetchAPI(`/screener/volume?limit=${Math.min(limit, 100)}`)
+}
+
+export async function getScreenerHighestVolatility(
+  limit = 10,
+  universe: 'combined' | 'most-active' | 'gainers-losers' = 'combined'
+): Promise<ScreenerRow[]> {
+  return fetchAPI(`/screener/highest-volatility?limit=${Math.min(limit, 100)}&universe=${universe}`)
 }
 
 // ── Python Execution ──

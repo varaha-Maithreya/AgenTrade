@@ -14,6 +14,18 @@ interface Props {
 
 const DEFAULT_QUANT_WIDGETS: WidgetState[] = [
   {
+    id: 'quant-docs-init',
+    type: 'quant-docs',
+    title: 'Quant Documentation',
+    x: 680,
+    y: 24,
+    width: 340,
+    height: 480,
+    zIndex: 3,
+    isMinimized: false,
+    isMaximized: false,
+  },
+  {
     id: 'quant-risk-metrics',
     type: 'risk-metrics',
     title: 'Portfolio Risk',

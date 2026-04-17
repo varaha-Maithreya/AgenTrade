@@ -5,23 +5,21 @@ import { useRouter } from 'next/navigation'
 import { TrendingUp, TrendingDown, BarChart2, Search, RefreshCw, ChevronRight, Star, Zap, Activity, Target, DollarSign, Calendar, Flame, ArrowUpRight, ArrowDownRight } from 'lucide-react'
 import Link from 'next/link'
 import { cn, formatPrice, formatScore, scoreColor, scoreBgColor, changeColor } from '@/lib/utils'
-import { swrFetcher } from '@/lib/api'
-import type { MultiFactorEntry } from '@/lib/api'
-
-interface ScreenerRow {
-  ticker:     string
-  name:       string
-  price:      number
-  change:     number
-  changePct:  number
-  volume?:    number | null
-  marketCap?: number | null
-  week52High?: number | null
-  week52Low?:  number | null
-  score?:     number | null
-  label?:     string | null
-  extra?:     Record<string, string | number | null | undefined>
-}
+import {
+  getScreenerGainers,
+  getScreenerLosers,
+  getScreener52wHighs,
+  getScreener52wLows,
+  getScreenerEarnings,
+  getScreenerAnalystPicks,
+  getScreenerHighIV,
+  getScreenerOptionsVolume,
+  getScreenerHighDividend,
+  getScreenerHighVolume,
+  type ScreenerRow,
+  type MultiFactorEntry,
+  swrFetcher,
+} from '@/lib/api'
 
 interface Section {
   id:    string
@@ -69,17 +67,17 @@ const SECTIONS: Section[] = [
   },
   {
     id: 'picks', title: 'Analyst Picks', icon: <Star className="w-4 h-4" />,
-    description: "Top STRONG BUY signals",
+    description: "Top STRONG BUY signals (multi-factor)",
     endpoint: '/api/screener/analyst-picks',
     emptyMsg: 'No strong buy signals. Run full analysis first.',
     extraCol: { key: 'confidence', label: 'Confidence', color: () => 'text-[var(--accent)]' },
   },
   {
     id: 'iv', title: 'Highest Implied Volatility', icon: <Activity className="w-4 h-4" />,
-    description: "Options market expects big moves",
+    description: "Options market expects big moves (IV > 50%)",
     endpoint: '/api/screener/high-iv',
     emptyMsg: 'No IV data. Options flow pipeline needed.',
-    extraCol: { key: 'iv', label: 'IV', color: (v) => Number(v) > 50 ? 'text-[var(--bearish)]' : 'text-[var(--caution)]' },
+    extraCol: { key: 'iv', label: 'IV %', color: (v) => Number(v) > 50 ? 'text-[var(--bearish)]' : 'text-[var(--caution)]' },
   },
   {
     id: 'optvol', title: 'Highest Options Volume', icon: <Flame className="w-4 h-4" />,
@@ -89,15 +87,15 @@ const SECTIONS: Section[] = [
     extraCol: { key: 'optionsVolume', label: 'Opt Vol' },
   },
   {
-    id: 'dividend', title: 'Value / Low P/E', icon: <DollarSign className="w-4 h-4" />,
-    description: "Low P/E — potential value plays",
+    id: 'dividend', title: 'Fair Value Stocks (PEG < 2)', icon: <DollarSign className="w-4 h-4" />,
+    description: "Growth-adjusted P/E suggests fair or better valuation",
     endpoint: '/api/screener/dividend',
-    emptyMsg: 'No value stocks found.',
-    extraCol: { key: 'peRatio', label: 'P/E', color: () => 'text-[var(--bullish)]' },
+    emptyMsg: 'No fair value stocks found.',
+    extraCol: { key: 'pegRatio', label: 'PEG', color: (v) => Number(v) < 1 ? 'text-[var(--bullish)]' : 'text-[var(--text-secondary)]' },
   },
   {
     id: 'volume', title: 'Highest Volume Ratio', icon: <BarChart2 className="w-4 h-4" />,
-    description: "Unusually high volume vs average",
+    description: "Unusually high volume vs 20-day average",
     endpoint: '/api/screener/volume',
     emptyMsg: 'No volume data.',
     extraCol: { key: 'volumeRatio', label: 'Vol Ratio', color: (v) => Number(v) > 2 ? 'text-[var(--bullish)]' : 'text-[var(--text-muted)]' },
@@ -129,12 +127,35 @@ function SectionCard({
   const [error, setError]       = useState(false)
   const [expanded, setExpanded] = useState(false)
 
+  const getterMap: Record<string, (limit: number) => Promise<ScreenerRow[]>> = {
+    'gainers': getScreenerGainers,
+    'losers': getScreenerLosers,
+    'highs': getScreener52wHighs,
+    'lows': getScreener52wLows,
+    'earnings': getScreenerEarnings,
+    'picks': getScreenerAnalystPicks,
+    'iv': getScreenerHighIV,
+    'optvol': getScreenerOptionsVolume,
+    'dividend': getScreenerHighDividend,
+    'volume': getScreenerHighVolume,
+  }
+
   useEffect(() => {
-    const endpoint = section.endpoint.replace(/^\/api/, '')
-    swrFetcher(endpoint + '?limit=10')
+    const getter = getterMap[section.id]
+    if (!getter) {
+      setError(true)
+      setLoading(false)
+      return
+    }
+
+    getter(10)
       .then(d => { setRows(Array.isArray(d) ? d : []); setLoading(false) })
-      .catch(() => { setError(true); setLoading(false) })
-  }, [section.endpoint])
+      .catch(err => { 
+        console.error(`Failed to load ${section.id}:`, err)
+        setError(true)
+        setLoading(false) 
+      })
+  }, [section.id])
 
   const displayed = expanded ? rows : rows.slice(0, 5)
 
@@ -175,6 +196,27 @@ function SectionCard({
             {displayed.map((row, i) => {
               const extraVal = section.extraCol ? row.extra?.[section.extraCol.key] : null
               const extraColor = section.extraCol?.color ? section.extraCol.color(extraVal as string | number) : 'text-[var(--text-secondary)]'
+              
+              // Determine how to format extra value based on section type
+              let formattedExtraVal: React.ReactNode = extraVal
+              
+              if (section.extraCol?.key === 'iv' && typeof extraVal === 'number') {
+                // IV: 25.3 (number) → display as "25.3%"
+                formattedExtraVal = `${extraVal.toFixed(1)}%`
+              } else if (section.extraCol?.key === 'optionsVolume' && typeof extraVal === 'number') {
+                // Options Volume: 1234567 (number) → display as "1,234,567"
+                formattedExtraVal = Number(extraVal).toLocaleString()
+              } else if (section.extraCol?.key === 'pegRatio' && typeof extraVal === 'number') {
+                // PEG Ratio: 1.35 (number) → display as "1.35"
+                formattedExtraVal = extraVal.toFixed(2)
+              } else if (section.extraCol?.key === 'peRatio' && typeof extraVal === 'string') {
+                // P/E Ratio: "12.5" → display as is
+                formattedExtraVal = extraVal
+              } else if (section.extraCol?.key === 'volumeRatio' && typeof extraVal === 'string') {
+                // Volume Ratio: "2.45" → display as "2.45x"
+                formattedExtraVal = `${extraVal}x`
+              }
+              
               return (
                 <div
                   key={row.ticker + i}
@@ -186,9 +228,9 @@ function SectionCard({
                     <span className="text-[11px] font-bold text-[var(--accent)] group-hover:underline">{row.ticker}</span>
                     <span className="text-[10px] text-[var(--text-muted)] ml-1.5 truncate hidden sm:inline">{row.name}</span>
                   </div>
-                  {section.extraCol && extraVal != null && (
+                  {section.extraCol && formattedExtraVal != null && (
                     <span className={cn('text-[10px] font-medium num flex-shrink-0', extraColor)}>
-                      {extraVal}
+                      {formattedExtraVal}
                     </span>
                   )}
                   {row.score != null && (

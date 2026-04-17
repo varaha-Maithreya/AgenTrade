@@ -20,6 +20,7 @@ import { WebullService } from '../webull/webull.service'
 import { WebullRagService } from '../webull/webull-rag.service'
 import { DataSourceManager } from '../data-sources/data-source.manager'
 import { KnowledgeService } from '../knowledge/knowledge.service'
+import { ScreenerService, VolatilityUniverse } from '../screener/screener.service'
 import axios from 'axios'
 
 /**
@@ -83,6 +84,7 @@ export class ChatService {
     private dataSourceManager: DataSourceManager,
     private memory: MemoryService,
     private knowledgeService: KnowledgeService,
+    private screenerService: ScreenerService,
   ) {
     this.tools = this.buildToolRegistry()
   }
@@ -657,6 +659,19 @@ ${toolList}`
           strategy: p.strategy,
           limit: this.parseIntParam(p.limit, 10),
         })
+      },
+      {
+        name: 'get_highest_volatility_stocks',
+        description: 'Single-call high-volatility screener using existing market mover logic (absolute session % move).',
+        parameters: 'limit (opt), universe (opt: combined|most-active|gainers-losers)',
+        execute: async (p) => {
+          const rawUniverse = String(p.universe || 'combined')
+          const universe: VolatilityUniverse =
+            rawUniverse === 'most-active' || rawUniverse === 'gainers-losers' || rawUniverse === 'combined'
+              ? rawUniverse
+              : 'combined'
+          return this.screenerService.getHighestVolatility(this.parseIntParam(p.limit, 10), universe)
+        }
       }
     ]
   }

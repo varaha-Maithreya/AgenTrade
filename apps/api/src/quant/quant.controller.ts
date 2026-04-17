@@ -528,14 +528,15 @@ export class QuantController {
 
   @ApiOperation({ summary: 'OLS linear regression trend forecast with confidence intervals' })
   @Post('regression/forecast')
-  async regressionForecast(@Body() body: { ticker: string; lookbackDays?: number; forecastDays?: number }) {
-    const { ticker, lookbackDays, forecastDays } = body
+  async regressionForecast(@Body() body: { ticker: string; lookbackDays?: number; forecastDays?: number; confidenceLevel?: number }) {
+    const { ticker, lookbackDays, forecastDays, confidenceLevel } = body
     if (!ticker) return { error: 'Required: ticker' }
     try {
       return await this.regressionService.forecast(
         ticker.toUpperCase(),
         lookbackDays ?? 90,
         forecastDays ?? 30,
+        confidenceLevel ?? 95,
       )
     } catch (err: unknown) {
       return { error: err instanceof Error ? err.message : 'Unknown error' }
@@ -593,6 +594,106 @@ export class QuantController {
     }
   }
 
+  @ApiOperation({ summary: 'GARCH volatility with configurable parameters and date range' })
+  @ApiBody({
+    description: 'GARCH computation parameters',
+    schema: {
+      type: 'object',
+      properties: {
+        ticker: { type: 'string', description: 'Stock ticker symbol', example: 'NVDA' },
+        dateRange: {
+          type: 'string',
+          enum: ['1D', '5D', '1M', '3M', '6M', '1Y', 'ALL'],
+          description: 'Preset date range or custom dates',
+          example: '3M',
+        },
+        lookbackDays: { type: 'number', description: 'Optional explicit lookback bars for custom mode', example: 120 },
+        omega: { type: 'number', description: 'GARCH omega parameter', example: 0.000002 },
+        alpha: { type: 'number', description: 'GARCH alpha parameter', example: 0.1 },
+        beta: { type: 'number', description: 'GARCH beta parameter', example: 0.85 },
+      },
+      required: ['ticker', 'dateRange'],
+    },
+  })
+  @ApiQuery({ name: 'startDate', description: 'Custom start date (YYYY-MM-DD)', required: false })
+  @ApiQuery({ name: 'endDate', description: 'Custom end date (YYYY-MM-DD)', required: false })
+  @Post('garch/compute')
+  async garchCompute(
+    @Body() body: {
+      ticker: string
+      dateRange: '1D' | '5D' | '1M' | '3M' | '6M' | '1Y' | 'ALL'
+      lookbackDays?: number
+      omega?: number
+      alpha?: number
+      beta?: number
+    },
+    @Query('startDate') customStartDate?: string,
+    @Query('endDate') customEndDate?: string,
+  ) {
+    const { ticker, dateRange, lookbackDays, omega, alpha, beta } = body
+
+    if (!ticker || !dateRange) {
+      return { error: 'Required: ticker, dateRange' }
+    }
+
+    try {
+      const now = new Date()
+      let resolvedLookbackDays = lookbackDays ?? 252
+      let startDate = customStartDate ? new Date(customStartDate) : new Date(now)
+      const endDate = customEndDate ? new Date(customEndDate) : new Date(now)
+
+      if (!customStartDate && !customEndDate) {
+        switch (dateRange) {
+          case '1D':
+            resolvedLookbackDays = Math.max(resolvedLookbackDays, 60)
+            startDate = new Date(now.getTime() - 1 * 24 * 60 * 60 * 1000)
+            break
+          case '5D':
+            resolvedLookbackDays = Math.max(resolvedLookbackDays, 60)
+            startDate = new Date(now.getTime() - 5 * 24 * 60 * 60 * 1000)
+            break
+          case '1M':
+            resolvedLookbackDays = Math.max(resolvedLookbackDays, 60)
+            startDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000)
+            break
+          case '3M':
+            resolvedLookbackDays = Math.max(resolvedLookbackDays, 90)
+            startDate = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000)
+            break
+          case '6M':
+            resolvedLookbackDays = Math.max(resolvedLookbackDays, 180)
+            startDate = new Date(now.getTime() - 180 * 24 * 60 * 60 * 1000)
+            break
+          case '1Y':
+            resolvedLookbackDays = Math.max(resolvedLookbackDays, 365)
+            startDate = new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000)
+            break
+          case 'ALL':
+            resolvedLookbackDays = Math.max(resolvedLookbackDays, 730)
+            startDate = new Date(now.getTime() - 730 * 24 * 60 * 60 * 1000)
+            break
+        }
+      }
+
+      await this.priceService.ensurePriceData(ticker.toUpperCase(), {
+        startDate,
+        endDate,
+        interval: '1d',
+      })
+
+      return await this.garchService.analyze(ticker.toUpperCase(), {
+        lookbackDays: resolvedLookbackDays,
+        startDate: startDate.toISOString().split('T')[0],
+        endDate: endDate.toISOString().split('T')[0],
+        omega,
+        alpha,
+        beta,
+      })
+    } catch (err: unknown) {
+      return { error: err instanceof Error ? err.message : 'Unknown error' }
+    }
+  }
+
   @ApiOperation({ summary: 'Kalman filter for adaptive trend estimation with uncertainty quantification' })
   @ApiQuery({ name: 'ticker', description: 'Stock ticker symbol', example: 'NVDA' })
   @ApiQuery({ name: 'lookback', description: 'Number of days for analysis (default 90)', example: '90' })
@@ -601,10 +702,112 @@ export class QuantController {
     if (!ticker) return { error: 'Provide a ticker' }
     try {
       await this.priceService.ensurePriceData(ticker.toUpperCase())
-      return await this.kalmanService.analyze(
-        ticker.toUpperCase(),
-        lookback ? parseInt(lookback, 10) : 90,
-      )
+      return await this.kalmanService.analyze(ticker.toUpperCase(), {
+        lookbackDays: lookback ? parseInt(lookback, 10) : 90,
+      })
+    } catch (err: unknown) {
+      return { error: err instanceof Error ? err.message : 'Unknown error' }
+    }
+  }
+
+  @ApiOperation({ summary: 'Kalman filter with configurable parameters and date range' })
+  @ApiBody({
+    description: 'Kalman computation parameters',
+    schema: {
+      type: 'object',
+      properties: {
+        ticker: { type: 'string', description: 'Stock ticker symbol', example: 'NVDA' },
+        dateRange: { 
+          type: 'string', 
+          enum: ['1D', '5D', '1M', '3M', '6M', '1Y', 'ALL'],
+          description: 'Preset date range or custom dates',
+          example: '3M'
+        },
+        processNoise: { type: 'number', description: 'Kalman process noise (q)', example: 0.05 },
+        measurementNoise: { type: 'number', description: 'Kalman measurement noise (r)', example: 2.0 },
+      },
+      required: ['ticker', 'dateRange'],
+    },
+  })
+  @ApiQuery({ name: 'startDate', description: 'Custom start date (YYYY-MM-DD)', required: false })
+  @ApiQuery({ name: 'endDate', description: 'Custom end date (YYYY-MM-DD)', required: false })
+  @Post('kalman/compute')
+  async kalmanCompute(
+    @Body() body: {
+      ticker: string
+      dateRange: '1D' | '5D' | '1M' | '3M' | '6M' | '1Y' | 'ALL'
+      processNoise?: number
+      measurementNoise?: number
+    },
+    @Query('startDate') customStartDate?: string,
+    @Query('endDate') customEndDate?: string,
+  ) {
+    const { ticker, dateRange, processNoise, measurementNoise } = body
+
+    if (!ticker || !dateRange) {
+      return { error: 'Required: ticker, dateRange' }
+    }
+
+    try {
+      await this.priceService.ensurePriceData(ticker.toUpperCase())
+
+      // Resolve date range to actual dates
+      const now = new Date()
+      let startDate: Date
+      let endDate: Date = new Date()
+      let lookbackDays = 90
+
+      if (customStartDate || customEndDate) {
+        // Use custom date range if provided
+        if (customStartDate) startDate = new Date(customStartDate)
+        if (customEndDate) endDate = new Date(customEndDate)
+      } else {
+        // Use preset date range
+        switch (dateRange) {
+          case '1D':
+            lookbackDays = 1
+            startDate = new Date(now.getTime() - 1 * 24 * 60 * 60 * 1000)
+            break
+          case '5D':
+            lookbackDays = 5
+            startDate = new Date(now.getTime() - 5 * 24 * 60 * 60 * 1000)
+            break
+          case '1M':
+            lookbackDays = 30
+            startDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000)
+            break
+          case '3M':
+            lookbackDays = 90
+            startDate = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000)
+            break
+          case '6M':
+            lookbackDays = 180
+            startDate = new Date(now.getTime() - 180 * 24 * 60 * 60 * 1000)
+            break
+          case '1Y':
+            lookbackDays = 365
+            startDate = new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000)
+            break
+          case 'ALL':
+            lookbackDays = 730
+            startDate = new Date(now.getTime() - 730 * 24 * 60 * 60 * 1000)
+            break
+          default:
+            lookbackDays = 90
+            startDate = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000)
+        }
+      }
+
+      const startDateStr = startDate.toISOString().split('T')[0]
+      const endDateStr = endDate.toISOString().split('T')[0]
+
+      return await this.kalmanService.analyze(ticker.toUpperCase(), {
+        lookbackDays,
+        processNoise: processNoise ?? 0.05,
+        measurementNoise: measurementNoise ?? 2.0,
+        startDate: startDateStr,
+        endDate: endDateStr,
+      })
     } catch (err: unknown) {
       return { error: err instanceof Error ? err.message : 'Unknown error' }
     }

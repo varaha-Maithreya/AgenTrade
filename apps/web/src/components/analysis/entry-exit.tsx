@@ -15,7 +15,7 @@ export function EntryExit({ data, currentPrice }: Props) {
     )
   }
 
-  const { entryPoints, exitTargets, stopLoss, trailingStop, riskReward, keyLevels, confidence, warnings } = data
+  const { entryPoints, exitTargets, riskReward, keyLevels, confidence, warnings } = data
 
   if (!entryPoints || !exitTargets) {
     return (
@@ -24,6 +24,10 @@ export function EntryExit({ data, currentPrice }: Props) {
       </div>
     )
   }
+
+  const stopLoss = exitTargets.stopLoss
+  const trailingStop = exitTargets.trailingStop
+  const rrRatio = riskReward.ratio
 
   return (
     <div className="bg-bg-card border border-border rounded-lg p-4 h-full">
@@ -62,8 +66,8 @@ export function EntryExit({ data, currentPrice }: Props) {
           <LevelRow label="Trailing Stop" price={trailingStop} current={currentPrice} />
           <div className="flex justify-between">
             <span className="text-text-muted">Risk/Reward</span>
-            <span className={`tabular-nums font-medium ${riskReward >= 2 ? 'text-bullish' : riskReward >= 1.5 ? 'text-caution' : 'text-bearish'}`}>
-              1:{riskReward?.toFixed(1) ?? '1.0'}
+            <span className={`tabular-nums font-medium ${rrRatio >= 2 ? 'text-bullish' : rrRatio >= 1.5 ? 'text-caution' : 'text-bearish'}`}>
+              1:{rrRatio?.toFixed(1) ?? '1.0'}
             </span>
           </div>
         </div>

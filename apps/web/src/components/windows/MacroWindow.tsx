@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react'
 import { getMacroAnalyses, getMacroNodes, triggerMacroAutoDetect, type MacroAnalysis } from '@/lib/api'
 import MacroGlobe from './MacroGlobe'
+import MacroMap from './MacroMap'
 import CausalGraph from './CausalGraph'
 
 export function MacroWindow() {
@@ -86,7 +87,7 @@ export function MacroWindow() {
         <div className="flex-1 flex flex-col border-r border-white/5">
           <div className="flex-[2] relative overflow-hidden bg-black/40">
             <MacroMap 
-              analyses={geoNodes} 
+              analyses={[...analyses, ...geoNodes]} 
               onEventClick={setActiveEvent} 
               activeEvent={activeEvent} 
             />

@@ -7,7 +7,7 @@ export interface EntryExitResult {
   signal:        string
 
   // Entry points — where to consider buying
-  entry: {
+  entryPoints: {
     aggressive:  number  // buy right now if bullish conviction is high
     moderate:    number  // wait for this pullback level — best risk/reward
     conservative:number  // maximum patience entry — deepest support
@@ -15,10 +15,10 @@ export interface EntryExitResult {
   }
 
   // Exit points — where to take profit or cut loss
-  exit: {
-    target1:     number  // first profit target — partial exit here
-    target2:     number  // second profit target — main exit
-    target3:     number  // full target if momentum continues
+  exitTargets: {
+    t1:          number  // first profit target — partial exit here
+    t2:          number  // second profit target — main exit
+    t3:          number  // full target if momentum continues
     stopLoss:    number  // exit if wrong — hard stop
     trailingStop:number  // dynamic stop — follows price up
     reasoning:   string
@@ -83,7 +83,7 @@ export class EntryExitService {
       return null
     }
 
-    const price       = Number(quote.price)
+    const price       = Number(quote.price || 0)
     const closes      = priceHistory.map(p => Number(p.close)).reverse()
     const highs        = priceHistory.map(p => Number(p.high)).reverse()
     const lows         = priceHistory.map(p => Number(p.low)).reverse()
@@ -97,13 +97,13 @@ export class EntryExitService {
     const keyLevels = this.calculateKeyLevels(price, closes, highs, lows, sma20, sma50, quote)
 
     // ── Entry points ───────────────────────────────────────
-    const entry = this.calculateEntryPoints(price, signal, score, rsi, keyLevels, sma20)
+    const entryPoints = this.calculateEntryPoints(price, signal, score, rsi, keyLevels, sma20)
 
     // ── Exit points ────────────────────────────────────────
-    const exitPoints = this.calculateExitPoints(price, signal, score, keyLevels, sma20, priceHistory)
+    const exitTargets = this.calculateExitPoints(price, signal, score, keyLevels, sma20, priceHistory)
 
     // ── Risk/reward ────────────────────────────────────────
-    const riskReward = this.calculateRiskReward(entry.moderate, exitPoints.target1, exitPoints.stopLoss, score)
+    const riskReward = this.calculateRiskReward(entryPoints.moderate, exitTargets.t1, exitTargets.stopLoss, score)
 
     // ── Warnings ───────────────────────────────────────────
     const warnings = this.generateWarnings(price, rsi, keyLevels, signal, technical, fundamental)
@@ -111,18 +111,50 @@ export class EntryExitService {
     // ── Confidence ─────────────────────────────────────────
     const confidence = this.calculateConfidence(priceHistory.length, technical, multiFactorScore)
 
+    // ── Options Flow Sentiment ─────────────────────────────
+    const optionsSentiment = await this.getOptionsSentiment(t)
+    if (optionsSentiment.sentiment !== 'neutral') {
+      warnings.push(`Options Flow: ${optionsSentiment.sentiment.toUpperCase()} conviction detected (Call/Put Ratio: ${optionsSentiment.ratio.toFixed(2)})`)
+    }
+
     return {
       ticker:       t,
       currentPrice: price,
       signal,
-      entry,
-      exit:         exitPoints,
+      entryPoints,
+      exitTargets,
       riskReward,
       keyLevels,
-      confidence,
+      confidence:   Math.min(0.98, confidence + (optionsSentiment.sentiment !== 'neutral' ? 0.05 : 0)),
       method:       this.determineMethod(rsi, sma20, price, signal),
       warnings,
       generatedAt:  new Date().toISOString(),
+    }
+  }
+
+  private async getOptionsSentiment(ticker: string) {
+    try {
+      const snapshots = await this.prisma.optionsSnapshot.findMany({
+        where: { ticker, timestamp: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } },
+        select: { type: true, volume: true }
+      })
+
+      if (snapshots.length === 0) return { sentiment: 'neutral', ratio: 1.0 }
+
+      let callVol = 0
+      let putVol = 0
+      for (const s of snapshots) {
+        if (s.type === 'call') callVol += Number(s.volume || 0)
+        else if (s.type === 'put') putVol += Number(s.volume || 0)
+      }
+
+      const ratio = putVol > 0 ? callVol / putVol : callVol > 0 ? 5.0 : 1.0
+      
+      if (ratio > 2.0) return { sentiment: 'bullish', ratio }
+      if (ratio < 0.5) return { sentiment: 'bearish', ratio }
+      return { sentiment: 'neutral', ratio }
+    } catch {
+      return { sentiment: 'neutral', ratio: 1.0 }
     }
   }
 
@@ -141,13 +173,13 @@ export class EntryExitService {
 
     // Support levels — recent lows that held
     const sortedLows = [...recent20Lows].sort((a, b) => a - b)
-    const support1   = this.round(sortedLows[Math.floor(sortedLows.length * 0.1)]) // 10th percentile low
-    const support2   = this.round(sortedLows[Math.floor(sortedLows.length * 0.05)]) // 5th percentile low
+    const support1   = this.round(sortedLows[Math.floor(sortedLows.length * 0.1)] || price * 0.95) // 10th percentile low
+    const support2   = this.round(sortedLows[Math.floor(sortedLows.length * 0.05)] || price * 0.90) // 5th percentile low
 
     // Resistance levels — recent highs that were rejected
     const sortedHighs   = [...recent20Highs].sort((a, b) => b - a)
-    const resistance1   = this.round(sortedHighs[Math.floor(sortedHighs.length * 0.1)])
-    const resistance2   = this.round(sortedHighs[Math.floor(sortedHighs.length * 0.05)])
+    const resistance1   = this.round(sortedHighs[Math.floor(sortedHighs.length * 0.1)] || price * 1.05)
+    const resistance2   = this.round(sortedHighs[Math.floor(sortedHighs.length * 0.05)] || price * 1.10)
 
     return {
       support1,
@@ -178,16 +210,11 @@ export class EntryExitService {
     let reasoning:    string
 
     if (isBullish) {
-      // For a bullish signal:
-      // Aggressive = buy at current price or slight dip (0.5%)
-      // Moderate   = wait for a pullback to SMA20 or nearby support
-      // Conservative = wait for the strongest support level
-
-      aggressive   = this.round(price * 0.995)  // 0.5% below current
+      aggressive   = this.round(price * 0.998)
       moderate     = sma20 && sma20 < price
-        ? this.round(sma20 * 1.002)              // just above SMA20
-        : this.round(levels.support1 * 1.01)     // just above support
-      conservative = this.round(levels.support1) // at support level
+        ? this.round(sma20 * 1.002)              
+        : this.round(levels.support1 * 1.01)     
+      conservative = this.round(levels.support1) 
 
       reasoning = rsi > 65
         ? `RSI at ${rsi.toFixed(0)} is elevated — aggressive entry carries more risk. Moderate entry at $${moderate} near SMA20 offers better risk/reward.`
@@ -196,9 +223,7 @@ export class EntryExitService {
         : `Neutral RSI at ${rsi.toFixed(0)}. Moderate entry at $${moderate} near SMA20 provides good balance between capturing the move and managing downside.`
 
     } else if (isBearish) {
-      // For a bearish signal (shorting or avoiding):
-      // Entry points flip — sell/avoid if price bounces up to resistance
-      aggressive   = this.round(price * 1.005)  // 0.5% above current (short entry)
+      aggressive   = this.round(price * 1.002)  
       moderate     = sma20 && sma20 > price
         ? this.round(sma20 * 0.998)
         : this.round(levels.resistance1 * 0.99)
@@ -207,7 +232,6 @@ export class EntryExitService {
       reasoning = `Bearish signal. If shorting: enter near resistance at $${moderate}. If avoiding: stay out until price reclaims SMA20 at $${sma20?.toFixed(2) || 'N/A'}.`
 
     } else {
-      // WATCH — no clear direction
       aggressive   = this.round(price)
       moderate     = sma20 ? this.round(sma20) : this.round(levels.support1)
       conservative = this.round(levels.support2)
@@ -229,49 +253,42 @@ export class EntryExitService {
     const isBullish = ['STRONG_BUY', 'BUY'].includes(signal)
     const atr       = this.calculateATR(priceHistory, 14) // Average True Range
 
-    let target1:      number
-    let target2:      number
-    let target3:      number
+    let t1:           number
+    let t2:           number
+    let t3:           number
     let stopLoss:     number
     let trailingStop: number
     let reasoning:    string
 
     if (isBullish) {
-      // Profit targets — based on resistance levels and ATR multiples
-      // T1 = first resistance or 5% gain, whichever is closer
-target1 = this.round(Math.max(
-  Math.min(levels.resistance1, price * 1.08),
-  price * 1.03  // minimum 3% target — never below entry
-))
+      t1 = this.round(Math.max(
+        Math.min(levels.resistance1, price * 1.08),
+        price * 1.03  
+      ))
 
-// T2 = always higher than T1 — 10% gain or further resistance
-target2 = this.round(Math.max(
-  target1 * 1.03,         // always at least 3% above T1
-  price * 1.10,           // 10% from entry
-  levels.resistance2,     // second resistance if it's higher
-))
+      t2 = this.round(Math.max(
+        t1 * 1.03,         
+        price * 1.10,           
+        levels.resistance2,     
+      ))
 
-// T3 = 52-week high or 20% — always above T2
-target3 = this.round(Math.max(
-  target2 * 1.05,                                        // always above T2
-  levels.week52High ? levels.week52High : price * 1.20,  // 52wk high or 20%
-))
+      t3 = this.round(Math.max(
+        t2 * 1.05,                                        
+        levels.week52High ? levels.week52High : price * 1.20,  
+      ))
 
-      // Stop loss — below support with ATR buffer
       const atrStop     = this.round(levels.support1 - (atr * 1.0))
-const percentStop = this.round(price * 0.90)  // max 10% stop
-stopLoss = Math.max(atrStop, percentStop)     
+      const percentStop = this.round(price * 0.90)  
+      stopLoss = Math.max(atrStop, percentStop)     
 
-      // Trailing stop — follows price up, locks in profits
       trailingStop = this.round(price - (atr * 2))
 
-      reasoning = `Target 1 at $${target1} (resistance, partial exit 40-50%). Target 2 at $${target2} (main exit). Target 3 at $${target3} only if strong momentum continues. Stop at $${stopLoss} — below key support.`
+      reasoning = `Target 1 at $${t1} (resistance, partial exit 40-50%). Target 2 at $${t2} (main exit). Target 3 at $${t3} only if strong momentum continues. Stop at $${stopLoss} — below key support.`
 
     } else if (['STRONG_SELL', 'SELL'].includes(signal)) {
-      // Bearish targets (where price may fall to)
-      target1      = this.round(levels.support1)
-      target2      = this.round(levels.support2)
-      target3      = levels.week52Low
+      t1           = this.round(levels.support1)
+      t2           = this.round(levels.support2)
+      t3           = levels.week52Low
         ? this.round(levels.week52Low)
         : this.round(price * 0.85)
 
@@ -281,20 +298,19 @@ stopLoss = Math.max(atrStop, percentStop)
       ))
       trailingStop = this.round(price + (atr * 2))
 
-      reasoning = `Bearish targets: Support 1 at $${target1}, Support 2 at $${target2}. Cover/exit short if price closes above $${stopLoss}.`
+      reasoning = `Bearish targets: Support 1 at $${t1}, Support 2 at $${t2}. Cover/exit short if price closes above $${stopLoss}.`
 
     } else {
-      // Neutral — conservative targets
-      target1      = this.round(levels.resistance1)
-      target2      = this.round(price * 1.08)
-      target3      = this.round(price * 1.15)
+      t1           = this.round(levels.resistance1)
+      t2           = this.round(price * 1.08)
+      t3           = this.round(price * 1.15)
       stopLoss     = this.round(levels.support1)
       trailingStop = this.round(price - (atr * 1.5))
 
       reasoning = `Neutral signal — targets based on resistance levels. Risk is higher without a clear directional signal.`
     }
 
-    return { target1, target2, target3, stopLoss, trailingStop, reasoning }
+    return { t1, t2, t3, stopLoss, trailingStop, reasoning }
   }
 
   private calculateRiskReward(

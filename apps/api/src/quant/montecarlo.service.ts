@@ -155,6 +155,7 @@ export interface SingleStockOutcome {
   }
   expectedEndPrice: number
   confidenceBands: DailyConfidenceBand[]
+  paths?: number[][] // Sample of simulated return paths
 }
 
 interface ScenarioResult {
@@ -308,6 +309,7 @@ export class MonteCarloService {
       },
       expectedEndPrice: Number(expectedEndPrice.toFixed(2)),
       confidenceBands,
+      paths: dailyPaths.slice(0, 20).map(path => path.map(v => Number(v.toFixed(6)))),
     }
   }
 

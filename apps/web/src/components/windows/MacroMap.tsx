@@ -4,13 +4,13 @@ import React, { useRef, useEffect, useState, useMemo, useCallback } from 'react'
 import Map, { NavigationControl } from 'react-map-gl/maplibre'
 import maplibregl from 'maplibre-gl'
 import DeckGL from '@deck.gl/react'
-import { HexagonLayer, ScatterplotLayer } from '@deck.gl/aggregation-layers'
-import { IconLayer } from '@deck.gl/layers'
+import { HexagonLayer } from '@deck.gl/aggregation-layers'
+import { IconLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers'
 import type { MacroAnalysis } from '@/lib/api'
 import 'maplibre-gl/dist/maplibre-gl.css'
 
 interface Props {
-  analyses: MacroAnalysis[]
+  analyses: MacroAnalysis[] // This now contains both causal chains and raw geo-nodes
   onEventClick: (event: MacroAnalysis) => void
   activeEvent: MacroAnalysis | null
 }
@@ -59,19 +59,21 @@ export default function MacroMap({ analyses, onEventClick, activeEvent }: Props)
   const geoData = useMemo(() => {
     return analyses
       .filter((a): a is MacroAnalysis & { location: { lat: number; lon: number } } => (
-        a.location != null && a.location.lat != null && a.location.lon != null
+        a.location != null && 
+        typeof a.location.lat === 'number' && 
+        typeof a.location.lon === 'number'
       ))
       .map(a => ({
         ...a,
         coordinates: [a.location.lon, a.location.lat], // Deck.gl expects [lng, lat]
-        weight: a.severity === 'critical' ? 5 : a.severity === 'high' ? 3 : 1,
-        color: a.severity === 'critical' ? [239, 68, 68] : a.severity === 'high' ? [245, 158, 11] : [59, 130, 246]
+        weight: a.severity === 'critical' ? 10 : a.severity === 'high' ? 6 : 2,
+        color: a.severity === 'critical' ? [255, 40, 100] : a.severity === 'high' ? [255, 180, 0] : [0, 200, 255]
       }))
   }, [analyses])
 
   // Fly to active event
   useEffect(() => {
-    if (activeEvent && activeEvent.location) {
+    if (activeEvent && activeEvent.location && typeof activeEvent.location.lat === 'number') {
       setViewState(prev => ({
         ...prev,
         longitude: activeEvent.location!.lon as number,
@@ -91,39 +93,84 @@ export default function MacroMap({ analyses, onEventClick, activeEvent }: Props)
       data: geoData,
       pickable: true,
       extruded: true,
-      radius: viewState.zoom < 2 ? 150000 : viewState.zoom < 4 ? 80000 : 20000,
-      elevationScale: 100,
+      radius: viewState.zoom < 2 ? 60000 : viewState.zoom < 4 ? 30000 : 10000, // Reduced from 300k/120k/30k
+      elevationScale: 50000, // Reduced from 1,000,000 (Pillars were sticking out 10,000km!)
       getPosition: (d: any) => d.coordinates,
       getColorWeight: (d: any) => d.weight,
       getElevationWeight: (d: any) => d.weight,
       colorRange: COLOR_RANGE as any,
-      opacity: viewState.zoom < 5 ? 0.8 : 0.2, // Keep clusters visible longer
+      opacity: 0.8,
       transitions: {
-        elevationScale: 1000
+        elevationScale: 1000,
+        radius: 1000
       },
-      onHover: (info) => setHoverInfo(info)
+      onHover: (info) => {
+        setHoverInfo(info)
+        return false
+      }
     }),
-    
-    // 2. Scatterplot layer for individual events (visible when zooming in)
+
+    // 2. Scatterplot layer for individual events
     new ScatterplotLayer({
       id: 'scatter-layer',
       data: geoData,
       pickable: true,
-      opacity: viewState.zoom >= 3 ? 0.9 : 0.0, // Points appear at zoom 3 instead of 4
+      opacity: viewState.zoom >= 3 ? 0.9 : 0.0, 
       stroked: true,
       filled: true,
-      radiusScale: 15, // Slightly larger points
-      radiusMinPixels: 4,
-      radiusMaxPixels: 20,
+      radiusScale: 10, // Reduced from 20
+      radiusMinPixels: 4, // Reduced from 6
+      radiusMaxPixels: 20, // Reduced from 30
       lineWidthMinPixels: 1,
       getPosition: (d: any) => d.coordinates,
-      getFillColor: (d: any) => [...d.color, 220] as [number,number,number,number],
-      getLineColor: [255, 255, 255, 150],
-      getRadius: (d: any) => d.weight * 1200,
+      getFillColor: (d: any) => [...d.color, 255] as [number,number,number,number],
+      getLineColor: [255, 255, 255, 200],
+      getRadius: (d: any) => d.weight * 800, // Reduced from 2000
       onClick: (info) => {
         if (info.object) onEventClick(info.object as MacroAnalysis)
       },
-      onHover: (info) => setHoverInfo(info)
+      onHover: (info) => {
+        setHoverInfo(info)
+        return false
+      }
+    }),
+
+    // 3. Text labels for high-value analyses (Active Vectors)
+    new TextLayer({
+      id: 'text-layer',
+      data: geoData.filter(d => d.causalSteps != null), 
+      getPosition: (d: any) => d.coordinates,
+      getText: (d: any) => d.headline || d.eventTitle || d.title,
+      getSize: viewState.zoom < 4 ? 0 : 10, // Slightly smaller text
+      getAngle: 0,
+      getTextAnchor: 'start',
+      getAlignmentBaseline: 'center',
+      getColor: [255, 255, 255, 220],
+      getPixelOffset: [12, 0],
+      fontFamily: 'JetBrains Mono, monospace',
+      fontWeight: 900,
+      outlineWidth: 2,
+      outlineColor: [0, 0, 0, 200],
+      characterSet: 'auto'
+    }),
+    // 4. Highlight Ring for Active Event
+    new ScatterplotLayer({
+      id: 'active-highlight-layer',
+      data: activeEvent && activeEvent.location && typeof activeEvent.location.lat === 'number' ? [activeEvent] : [],
+      getPosition: (d: any) => [d.location.lon, d.location.lat],
+      getFillColor: [79, 110, 247, 100],
+      getLineColor: [79, 110, 247, 255],
+      stroked: true,
+      filled: false,
+      lineWidthMinPixels: 2,
+      radiusMinPixels: 20,
+      radiusMaxPixels: 100,
+      radiusScale: 50,
+      getRadius: 10000,
+      transitions: {
+        getPosition: 600,
+        getRadius: 600
+      }
     })
   ]
 
@@ -141,8 +188,7 @@ export default function MacroMap({ analyses, onEventClick, activeEvent }: Props)
           ref={mapRef}
           mapStyle={MAP_STYLE}
           reuseMaps
-          preventStyleDiffing={true}
-          maplibregl={maplibregl as any}
+          mapLib={maplibregl as any}
         />
       </DeckGL>
 

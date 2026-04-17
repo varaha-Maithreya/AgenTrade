@@ -4,16 +4,19 @@ import { Suspense, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { cn } from '@/lib/utils'
 import { WidgetWindow } from '@/components/dashboard/WidgetWindow'
+import { ProMarketChart } from '@/components/chart/pro-market-chart'
 import { useWorkspace } from '@/lib/contexts/WorkspaceContext'
 import { BacktestWindow } from '@/components/windows/BacktestWindow'
+import { QuantDocs } from '@/components/windows/QuantDocs'
 import {
   getPortfolioRisk,
-  getGarch,
-  getKalman,
+  getGarchCompute,
+  getTimesFMForecast,
   runQuantBacktest,
   type RiskMetrics,
   type GarchResult,
   type KalmanResult,
+  type TimesFMForecastResult,
 } from '@/lib/api'
 import {
   Activity,
@@ -77,6 +80,23 @@ async function fetchJsonOrThrow<T>(input: RequestInfo | URL, init?: RequestInit)
     throw new Error(text || `Request failed (${res.status} ${res.statusText})`)
   }
   return (await res.json()) as T
+}
+
+type QuantDateRange = '1D' | '5D' | '1M' | '3M' | '6M' | '1Y' | 'ALL'
+type QuantChartTimeframe = '1D' | '3D' | '5D' | '1M' | '3M' | '6M' | '1Y' | 'ALL'
+
+function timeframeFromRange(range: QuantDateRange): QuantChartTimeframe {
+  return range
+}
+
+function timeframeFromDays(days: number): QuantChartTimeframe {
+  if (days <= 1) return '1D'
+  if (days <= 5) return '5D'
+  if (days <= 30) return '1M'
+  if (days <= 90) return '3M'
+  if (days <= 180) return '6M'
+  if (days <= 365) return '1Y'
+  return 'ALL'
 }
 
 function AnimatedOverlayChart({
@@ -189,33 +209,155 @@ function GarchModule({ ticker }: { ticker: string | null }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [symbol, setTicker] = useState(ticker || 'SPY')
+  const [params, setParams] = useState({
+    dateRange: '3M' as QuantDateRange,
+    rangeMode: 'chart' as 'chart' | 'custom',
+    lookbackDays: 120,
+    omega: 0.000002,
+    alpha: 0.1,
+    beta: 0.85,
+  })
+  const [applied, setApplied] = useState<{
+    ticker: string
+    dateRange: QuantDateRange
+    rangeMode: 'chart' | 'custom'
+    lookbackDays: number
+    omega: number
+    alpha: number
+    beta: number
+  } | null>(null)
 
   const run = async () => {
+    const normalizedTicker = symbol.toUpperCase().trim()
+    if (!normalizedTicker) {
+      setError('Ticker is required')
+      return
+    }
+
     setLoading(true)
     setError(null)
     try {
-      const res = await getGarch(symbol)
+      const constrainedBeta = Math.min(params.beta, Math.max(0.5, 0.995 - params.alpha))
+      const res = await getGarchCompute(normalizedTicker, {
+        dateRange: params.dateRange,
+        lookbackDays: params.rangeMode === 'custom' ? params.lookbackDays : undefined,
+        omega: params.omega,
+        alpha: params.alpha,
+        beta: constrainedBeta,
+      })
       setData(res)
+      setApplied({
+        ticker: normalizedTicker,
+        dateRange: params.dateRange,
+        rangeMode: params.rangeMode,
+        lookbackDays: params.lookbackDays,
+        omega: params.omega,
+        alpha: params.alpha,
+        beta: constrainedBeta,
+      })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'GARCH request failed')
       setData(null)
-    } finally { setLoading(false) }
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
-    <div className="p-3 h-full flex flex-col font-mono">
-      <div className="flex gap-1 mb-3">
+    <div className="p-3 h-full flex flex-col gap-3 font-mono">
+      <div className="flex gap-1">
         <input className="flex-1 bg-bg-primary border border-white/10 px-2 py-1 text-[10px] uppercase outline-none" value={symbol} onChange={e => setTicker(e.target.value)} placeholder="TICKER" />
         <button onClick={run} className="bg-accent px-3 py-1 text-[9px] font-black uppercase">Compute</button>
       </div>
-      {loading ? <LoadingState message="RECURSIVE VARIANCE..." /> : error ? <ErrorState message={error} /> : data && (
+
+      <div className="flex gap-1 flex-wrap">
+        {(['1D', '5D', '1M', '3M', '6M', '1Y', 'ALL'] as const).map((range) => (
+          <button
+            key={range}
+            onClick={() => setParams((current) => ({ ...current, dateRange: range }))}
+            className={cn('px-2 py-1 text-[8px] font-bold uppercase', params.dateRange === range ? 'bg-accent text-bg-base' : 'bg-bg-base border border-white/10')}
+          >
+            {range}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setParams((current) => ({ ...current, rangeMode: 'chart' }))}
+          className={cn('rounded-full border px-3 py-1 text-[9px] font-semibold uppercase tracking-[0.18em]', params.rangeMode === 'chart' ? 'border-accent bg-accent/15 text-accent' : 'border-white/10 text-text-muted')}
+        >
+          Chart range
+        </button>
+        <button
+          type="button"
+          onClick={() => setParams((current) => ({ ...current, rangeMode: 'custom' }))}
+          className={cn('rounded-full border px-3 py-1 text-[9px] font-semibold uppercase tracking-[0.18em]', params.rangeMode === 'custom' ? 'border-accent bg-accent/15 text-accent' : 'border-white/10 text-text-muted')}
+        >
+          Custom bars
+        </button>
+      </div>
+
+      {params.rangeMode === 'custom' ? (
+        <div>
+          <div className="mb-1 flex items-center justify-between text-[8px] uppercase tracking-[0.2em] text-text-muted">
+            <span>Lookback bars</span>
+            <span className="font-mono text-white">{params.lookbackDays}</span>
+          </div>
+          <input type="range" min="60" max="365" step="5" value={params.lookbackDays} onChange={(e) => setParams((current) => ({ ...current, lookbackDays: Number(e.target.value) }))} className="w-full accent-[#e879f9]" />
+        </div>
+      ) : null}
+
+      <div>
+        <div className="mb-1 flex items-center justify-between text-[8px] uppercase tracking-[0.2em] text-text-muted">
+          <span>Omega</span>
+          <span className="font-mono text-white">{params.omega.toFixed(6)}</span>
+        </div>
+        <input type="range" min="0.000001" max="0.00005" step="0.000001" value={params.omega} onChange={(e) => setParams((current) => ({ ...current, omega: Number(e.target.value) }))} className="w-full accent-[#e879f9]" />
+      </div>
+
+      <div>
+        <div className="mb-1 flex items-center justify-between text-[8px] uppercase tracking-[0.2em] text-text-muted">
+          <span>Alpha</span>
+          <span className="font-mono text-white">{params.alpha.toFixed(2)}</span>
+        </div>
+        <input type="range" min="0.05" max="0.4" step="0.01" value={params.alpha} onChange={(e) => setParams((current) => ({ ...current, alpha: Number(e.target.value) }))} className="w-full accent-[#e879f9]" />
+      </div>
+
+      <div>
+        <div className="mb-1 flex items-center justify-between text-[8px] uppercase tracking-[0.2em] text-text-muted">
+          <span>Beta</span>
+          <span className="font-mono text-white">{params.beta.toFixed(2)}</span>
+        </div>
+        <input type="range" min="0.5" max="0.98" step="0.01" value={params.beta} onChange={(e) => setParams((current) => ({ ...current, beta: Number(e.target.value) }))} className="w-full accent-[#e879f9]" />
+      </div>
+
+      {loading ? <LoadingState message="RECURSIVE VARIANCE..." /> : error ? <ErrorState message={error} /> : data && applied ? (
         <div className="space-y-3 animate-in fade-in duration-300">
-          <StatRow label="Current Vol" value={`${((data.annualizedVol || 0) * 100).toFixed(1)}%`} color="text-accent" />
+          <ProMarketChart
+            ticker={applied.ticker}
+            mode="quant"
+            initialTimeframe={timeframeFromRange(applied.dateRange)}
+            className="min-h-[320px]"
+            quantOverlayPreset={{ monte: false, regression: false, timesfm: false, kalman: false, garch: true }}
+            quantParams={{
+              garchRangeMode: applied.rangeMode,
+              garchLookbackBars: applied.lookbackDays,
+              garchOmega: applied.omega,
+              garchAlpha: applied.alpha,
+              garchBeta: applied.beta,
+            }}
+          />
+          <StatRow label="Annualized Vol" value={`${((data.annualizedVol || 0) * 100).toFixed(1)}%`} color="text-accent" />
           <StatRow label="Long Run Vol" value={`${((data.longRunVol || 0) * 100).toFixed(1)}%`} />
           <StatRow label="Regime" value={data.regime} color={data.regime === 'HIGH' ? 'text-bearish' : 'text-bullish'} />
           <StatRow label="1D Forecast" value={`${((data.forecastNextDay || 0) * 100).toFixed(2)}%`} />
+          <div className="text-[8px] text-text-muted">
+            Window {data.computationRange?.startDate ?? '--'} to {data.computationRange?.endDate ?? '--'} | α {applied.alpha.toFixed(2)} β {applied.beta.toFixed(2)}
+          </div>
         </div>
-      )}
+      ) : null}
     </div>
   )
 }
@@ -225,72 +367,214 @@ function KalmanModule({ ticker }: { ticker: string | null }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [symbol, setTicker] = useState(ticker || 'SPY')
+  const [dateRange, setDateRange] = useState<QuantDateRange>('1M')
+  const [processNoise, setProcessNoise] = useState(0.05)
+  const [measurementNoise, setMeasurementNoise] = useState(2.0)
+  const [applied, setApplied] = useState<{
+    ticker: string
+    dateRange: QuantDateRange
+    processNoise: number
+    measurementNoise: number
+  } | null>(null)
 
   const run = async () => {
+    const normalizedTicker = symbol.toUpperCase().trim()
+    if (!normalizedTicker) {
+      setError('Ticker is required')
+      return
+    }
+
     setLoading(true)
     setError(null)
     try {
-      const res = await getKalman(symbol)
+      const res = await fetchJsonOrThrow<KalmanResult>('/api/quant/kalman/compute', {
+        method: 'POST',
+        body: JSON.stringify({
+          ticker: normalizedTicker,
+          dateRange,
+          processNoise,
+          measurementNoise,
+        }),
+      })
       setData(res)
+      setApplied({ ticker: normalizedTicker, dateRange, processNoise, measurementNoise })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Kalman request failed')
       setData(null)
-    } finally { setLoading(false) }
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
-    <div className="p-3 h-full flex flex-col font-mono">
-      <div className="flex gap-1 mb-3">
-        <input className="flex-1 bg-bg-primary border border-white/10 px-2 py-1 text-[10px] uppercase outline-none" value={symbol} onChange={e => setTicker(e.target.value)} />
-        <button onClick={run} className="bg-accent px-3 py-1 text-[9px] font-black uppercase">Filter</button>
+    <div className="p-3 h-full flex flex-col font-mono space-y-3">
+      {/* Ticker + Compute button */}
+      <div className="flex gap-1">
+        <input
+          className="flex-1 bg-bg-primary border border-white/10 px-2 py-1 text-[10px] uppercase outline-none"
+          value={symbol}
+          onChange={e => setTicker(e.target.value)}
+          placeholder="TICKER"
+        />
+        <button onClick={run} className="bg-accent px-3 py-1 text-[9px] font-black uppercase">
+          Filter
+        </button>
       </div>
-      {loading ? <LoadingState /> : error ? <ErrorState message={error} /> : data && (
-        <div className="space-y-2">
-          <StatRow label="Filtered Price" value={`$${(data.filteredPrice || 0).toFixed(2)}`} color="text-bullish" />
-          <StatRow label="Trend" value={data.trend} color={data.trend === 'BULLISH' ? 'text-bullish' : 'text-bearish'} />
+
+      {/* Date range selector */}
+      <div className="flex gap-1 flex-wrap">
+        {(['1D', '5D', '1M', '3M', '6M', '1Y', 'ALL'] as const).map((range) => (
+          <button
+            key={range}
+            onClick={() => setDateRange(range)}
+            className={cn(
+              'px-2 py-1 text-[8px] font-bold uppercase',
+              dateRange === range
+                ? 'bg-accent text-bg-base'
+                : 'bg-bg-base border border-white/10'
+            )}
+          >
+            {range}
+          </button>
+        ))}
+      </div>
+
+      {/* Parameter sliders */}
+      <div className="space-y-2">
+        <div>
+          <div className="flex justify-between mb-1">
+            <span className="text-[8px] text-text-muted uppercase">Process Noise (q)</span>
+            <span className="text-[8px] font-mono text-text-primary">{processNoise.toFixed(3)}</span>
+          </div>
+          <input
+            type="range"
+            min="0.01"
+            max="1.0"
+            step="0.01"
+            value={processNoise}
+            onChange={e => setProcessNoise(parseFloat(e.target.value))}
+            className="w-full"
+          />
+        </div>
+        <div>
+          <div className="flex justify-between mb-1">
+            <span className="text-[8px] text-text-muted uppercase">Measurement Noise (r)</span>
+            <span className="text-[8px] font-mono text-text-primary">{measurementNoise.toFixed(3)}</span>
+          </div>
+          <input
+            type="range"
+            min="0.5"
+            max="10.0"
+            step="0.1"
+            value={measurementNoise}
+            onChange={e => setMeasurementNoise(parseFloat(e.target.value))}
+            className="w-full"
+          />
+        </div>
+      </div>
+
+      {loading ? (
+        <LoadingState message="FILTERING..." />
+      ) : error ? (
+        <ErrorState message={error} />
+      ) : data && applied ? (
+        <div className="space-y-2 flex-1 overflow-y-auto">
+          <ProMarketChart
+            ticker={applied.ticker}
+            mode="quant"
+            initialTimeframe={timeframeFromRange(applied.dateRange)}
+            className="min-h-[320px]"
+            quantOverlayPreset={{ monte: false, regression: false, timesfm: false, kalman: true, garch: false }}
+            quantParams={{
+              kalmanSyncToChart: false,
+              kalmanDateRange: applied.dateRange,
+              kalmanProcessNoise: applied.processNoise,
+              kalmanMeasurementNoise: applied.measurementNoise,
+            }}
+          />
+          <StatRow
+            label="Filtered Price"
+            value={`$${(data.filteredPrice || 0).toFixed(2)}`}
+            color="text-bullish"
+          />
+          <StatRow
+            label="Trend"
+            value={data.trend}
+            color={data.trend === 'BULLISH' ? 'text-bullish' : 'text-bearish'}
+          />
           <StatRow label="Velocity" value={(data.velocity || 0).toFixed(4)} />
           <StatRow label="SNR Ratio" value={(data.signalToNoise || 0).toFixed(2)} />
+          <div className="text-[8px] text-text-muted mt-2">
+            <p>Parameters: q={applied.processNoise.toFixed(3)}, r={applied.measurementNoise.toFixed(3)}</p>
+            <p>Window: {data.computationRange?.startDate ?? '--'} to {data.computationRange?.endDate ?? '--'}</p>
+          </div>
         </div>
-      )}
+      ) : null}
     </div>
   )
 }
 
 function TimesFMModule({ ticker }: { ticker: string | null }) {
-  const [data, setData] = useState<any>(null)
+  const [data, setData] = useState<TimesFMForecastResult | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [symbol, setTicker] = useState(ticker || 'NVDA')
+  const [horizon, setHorizon] = useState(20)
+  const [applied, setApplied] = useState<{ ticker: string; horizon: number } | null>(null)
 
   const run = async () => {
+    const normalizedTicker = symbol.toUpperCase().trim()
+    if (!normalizedTicker) {
+      setError('Ticker is required')
+      return
+    }
+
     setLoading(true)
     setError(null)
     try {
-      const payload = await fetchJsonOrThrow<any>(`/api/quant/timesfm/forecast?ticker=${symbol.toUpperCase()}&horizon=32`)
+      const payload = await getTimesFMForecast(normalizedTicker, horizon)
       setData(payload)
+      setApplied({ ticker: normalizedTicker, horizon })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'TimesFM request failed')
       setData(null)
-    } finally { setLoading(false) }
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
-    <div className="p-3 h-full flex flex-col font-mono">
-      <div className="flex gap-1 mb-3">
+    <div className="p-3 h-full flex flex-col gap-3 font-mono">
+      <div className="flex gap-1">
         <input className="flex-1 bg-bg-primary border border-white/10 px-2 py-1 text-[10px] uppercase outline-none" value={symbol} onChange={e => setTicker(e.target.value)} />
         <button onClick={run} className="bg-accent px-3 py-1 text-[9px] font-black uppercase">Infer</button>
       </div>
-      {loading ? <LoadingState message="MODEL INFERENCE..." /> : error ? <ErrorState message={error} /> : data && (
+      <label className="flex flex-col gap-1 text-[8px] uppercase tracking-widest text-text-muted">
+        Horizon
+        <input
+          className="bg-bg-primary border border-white/10 px-2 py-1 text-[10px] outline-none"
+          type="number"
+          min={5}
+          max={64}
+          value={horizon}
+          onChange={(e) => setHorizon(Math.max(5, Math.min(64, Number(e.target.value) || 20)))}
+        />
+      </label>
+      {loading ? <LoadingState message="MODEL INFERENCE..." /> : error ? <ErrorState message={error} /> : data && applied ? (
         <div className="space-y-3">
-          <StatRow label="Confidence" value={`${((data.metrics?.institutional_confidence || 0) * 100).toFixed(0)}%`} color="text-bullish" />
-          <AnimatedOverlayChart
-            currentPrice={Number(data.current_price || data.currentPrice || data.lastPrice || data.forecast?.[0]?.price || 0)}
-            forecast={(data.forecast || []).map((f: any) => Number(f.price || f.value || 0)).filter((v: number) => Number.isFinite(v) && v > 0)}
-            label="TimesFM vs Current"
-            lineColor="#22c55e"
+          <ProMarketChart
+            ticker={applied.ticker}
+            mode="quant"
+            initialTimeframe="3M"
+            className="min-h-[320px]"
+            quantOverlayPreset={{ monte: false, regression: false, timesfm: true, kalman: false, garch: false }}
+            quantParams={{ timesfmHorizon: applied.horizon }}
           />
+          <StatRow label="Confidence" value={`${((data.metrics?.institutional_confidence || 0) * 100).toFixed(0)}%`} color="text-bullish" />
+          <StatRow label="Model" value={data.model ?? 'unknown'} color={data.isFallback ? 'text-[#fbbf24]' : 'text-accent'} />
+          {data.warning ? <div className="rounded border border-[#fbbf24]/30 bg-[#fbbf24]/10 px-2 py-2 text-[9px] text-[#fcd34d]">{data.warning}</div> : null}
           <div className="p-2 bg-bg-base border border-white/5 rounded text-[9px] text-text-muted h-32 overflow-y-auto">
-            {data.forecast?.slice(0, 10).map((f: any) => (
+            {data.forecast?.slice(0, 10).map((f) => (
               <div key={f.step} className="flex justify-between py-1 border-b border-white/5">
                 <span>DAY {f.step}</span>
                 <span className="font-bold text-text-primary">${f.price}</span>
@@ -298,7 +582,7 @@ function TimesFMModule({ ticker }: { ticker: string | null }) {
             ))}
           </div>
         </div>
-      )}
+      ) : null}
     </div>
   )
 }
@@ -308,44 +592,74 @@ function MonteCarloModule({ ticker }: { ticker: string | null }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [symbol, setTicker] = useState(ticker || 'AAPL')
+  const [params, setParams] = useState({ days: 30, numSimulations: 5000 })
+  const [applied, setApplied] = useState<{ ticker: string; days: number; numSimulations: number } | null>(null)
 
   const run = async () => {
+    const normalizedTicker = symbol.toUpperCase().trim()
+    if (!normalizedTicker) {
+      setError('Ticker is required')
+      return
+    }
+
     setLoading(true)
     setError(null)
     try {
       const payload = await fetchJsonOrThrow<any>('/api/quant/montecarlo/stock', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ticker: symbol.toUpperCase(), days: 30, numSimulations: 5000 }),
+        body: JSON.stringify({ ticker: normalizedTicker, days: params.days, numSimulations: params.numSimulations }),
       })
       setData(payload)
+      setApplied({ ticker: normalizedTicker, days: params.days, numSimulations: params.numSimulations })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Monte Carlo request failed')
       setData(null)
-    } finally { setLoading(false) }
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
-    <div className="p-3 h-full flex flex-col font-mono">
-      <div className="flex gap-1 mb-3">
+    <div className="p-3 h-full flex flex-col gap-3 font-mono">
+      <div className="flex gap-1">
         <input className="flex-1 bg-bg-primary border border-white/10 px-2 py-1 text-[10px] uppercase outline-none" value={symbol} onChange={e => setTicker(e.target.value)} />
         <button onClick={run} className="bg-accent px-3 py-1 text-[9px] font-black uppercase">Simulate</button>
       </div>
-      {loading ? <LoadingState message="GENERATING 5K PATHS..." /> : error ? <ErrorState message={error} /> : data && (
+      <div className="grid grid-cols-2 gap-1">
+        <label className="flex flex-col gap-1 text-[8px] uppercase tracking-widest text-text-muted">
+          Days
+          <input
+            className="bg-bg-primary border border-white/10 px-2 py-1 text-[10px] outline-none"
+            type="number"
+            min={5}
+            max={90}
+            value={params.days}
+            onChange={(e) => setParams((current) => ({ ...current, days: Math.max(5, Math.min(90, Number(e.target.value) || 30)) }))}
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-[8px] uppercase tracking-widest text-text-muted">
+          Paths
+          <input
+            className="bg-bg-primary border border-white/10 px-2 py-1 text-[10px] outline-none"
+            type="number"
+            min={500}
+            max={20000}
+            step={500}
+            value={params.numSimulations}
+            onChange={(e) => setParams((current) => ({ ...current, numSimulations: Math.max(500, Math.min(20000, Number(e.target.value) || 5000)) }))}
+          />
+        </label>
+      </div>
+      {loading ? <LoadingState message={`GENERATING ${Math.round(params.numSimulations / 1000)}K PATHS...`} /> : error ? <ErrorState message={error} /> : data && applied ? (
         <div className="space-y-2">
-          <AnimatedOverlayChart
-            currentPrice={Number(data.currentPrice || 0)}
-            forecast={(data.confidenceBands || [])
-              .slice(1)
-              .map((b: any) => Number(data.currentPrice || 0) * (1 + Number(b.p50 || 0)))}
-            upper={(data.confidenceBands || [])
-              .slice(1)
-              .map((b: any) => Number(data.currentPrice || 0) * (1 + Number(b.p90 || 0)))}
-            lower={(data.confidenceBands || [])
-              .slice(1)
-              .map((b: any) => Number(data.currentPrice || 0) * (1 + Number(b.p10 || 0)))}
-            label="Monte Carlo Band (P10/P50/P90)"
-            lineColor="#4f6ef7"
+          <ProMarketChart
+            ticker={applied.ticker}
+            mode="quant"
+            initialTimeframe={timeframeFromDays(applied.days * 3)}
+            className="min-h-[320px]"
+            quantOverlayPreset={{ monte: true, regression: false, timesfm: false, kalman: false, garch: false }}
+            quantParams={{ monteDays: applied.days, monteSimulations: applied.numSimulations }}
           />
           <StatRow label="Median Price" value={`$${(data.endPricePercentiles?.p50 || 0).toFixed(2)}`} />
           <StatRow
@@ -360,7 +674,7 @@ function MonteCarloModule({ ticker }: { ticker: string | null }) {
           />
           <StatRow label="Worst Case (P5)" value={`$${(data.endPricePercentiles?.p5 || 0).toFixed(2)}`} color="text-bearish" />
         </div>
-      )}
+      ) : null}
     </div>
   )
 }
@@ -641,17 +955,36 @@ function RegressionModule({ ticker }: { ticker: string | null }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [symbol, setTicker] = useState(ticker || 'AAPL')
+  const [params, setParams] = useState({ lookbackDays: 120, forecastDays: 20, confidenceLevel: 95 })
+  const [applied, setApplied] = useState<{ ticker: string; lookbackDays: number; forecastDays: number; confidenceLevel: number } | null>(null)
 
   const run = async () => {
+    const normalizedTicker = symbol.toUpperCase().trim()
+    if (!normalizedTicker) {
+      setError('Ticker is required')
+      return
+    }
+
     setLoading(true)
     setError(null)
     try {
       const payload = await fetchJsonOrThrow<any>('/api/quant/regression/forecast', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ticker: symbol.toUpperCase(), lookbackDays: 90, forecastDays: 30 }),
+        body: JSON.stringify({
+          ticker: normalizedTicker,
+          lookbackDays: params.lookbackDays,
+          forecastDays: params.forecastDays,
+          confidenceLevel: params.confidenceLevel,
+        }),
       })
       setData(payload)
+      setApplied({
+        ticker: normalizedTicker,
+        lookbackDays: params.lookbackDays,
+        forecastDays: params.forecastDays,
+        confidenceLevel: params.confidenceLevel,
+      })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Regression forecast failed')
       setData(null)
@@ -666,16 +999,57 @@ function RegressionModule({ ticker }: { ticker: string | null }) {
         <input className="flex-1 bg-bg-primary border border-white/10 px-2 py-1 text-[10px] uppercase outline-none" value={symbol} onChange={e => setTicker(e.target.value)} />
         <button onClick={run} className="bg-accent px-3 py-1 text-[9px] font-black uppercase">Forecast</button>
       </div>
+      <div className="grid grid-cols-3 gap-1 mb-3">
+        <label className="flex flex-col gap-1 text-[8px] uppercase tracking-widest text-text-muted">
+          Range
+          <input
+            className="bg-bg-primary border border-white/10 px-2 py-1 text-[10px] outline-none"
+            type="number"
+            min={20}
+            max={365}
+            value={params.lookbackDays}
+            onChange={(e) => setParams((p) => ({ ...p, lookbackDays: Math.max(20, Math.min(365, Number(e.target.value) || 120)) }))}
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-[8px] uppercase tracking-widest text-text-muted">
+          Horizon
+          <input
+            className="bg-bg-primary border border-white/10 px-2 py-1 text-[10px] outline-none"
+            type="number"
+            min={5}
+            max={90}
+            value={params.forecastDays}
+            onChange={(e) => setParams((p) => ({ ...p, forecastDays: Math.max(5, Math.min(90, Number(e.target.value) || 20)) }))}
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-[8px] uppercase tracking-widest text-text-muted">
+          Conf %
+          <input
+            className="bg-bg-primary border border-white/10 px-2 py-1 text-[10px] outline-none"
+            type="number"
+            min={90}
+            max={99}
+            value={params.confidenceLevel}
+            onChange={(e) => setParams((p) => ({ ...p, confidenceLevel: Math.max(90, Math.min(99, Number(e.target.value) || 95)) }))}
+          />
+        </label>
+      </div>
       {loading ? <LoadingState /> : error ? <ErrorState message={error} /> : data && (
         <div className="space-y-2">
-          <AnimatedOverlayChart
-            currentPrice={Number(data.currentPrice || 0)}
-            forecast={(data.forecast || []).map((p: any) => Number(p.price || 0)).filter((v: number) => Number.isFinite(v) && v > 0)}
-            upper={(data.forecast || []).map((p: any) => Number(p.upper95 || 0)).filter((v: number) => Number.isFinite(v) && v > 0)}
-            lower={(data.forecast || []).map((p: any) => Number(p.lower95 || 0)).filter((v: number) => Number.isFinite(v) && v > 0)}
-            label="Regression Projection + 95% Band"
-            lineColor="#f59e0b"
-          />
+          {applied ? (
+            <ProMarketChart
+              ticker={applied.ticker}
+              mode="quant"
+              initialTimeframe={timeframeFromDays(applied.lookbackDays)}
+              className="min-h-[320px]"
+              quantOverlayPreset={{ monte: false, regression: true, timesfm: false, kalman: false, garch: false }}
+              quantParams={{
+                regressionLookbackDays: applied.lookbackDays,
+                regressionForecastDays: applied.forecastDays,
+                regressionConfidenceLevel: applied.confidenceLevel,
+              }}
+            />
+          ) : null}
           <StatRow label="Trend" value={data.trendDirection} color="text-bullish" />
           <StatRow label="Drift" value={`${((data.dailyDriftPct || 0) * 100).toFixed(3)}%/day`} />
           <StatRow label="R-Squared" value={data.rSquaredLabel} />
@@ -762,6 +1136,7 @@ function KellyModule() {
 // ── Service Registry ────────────────────────────────────────
 
 const QUANT_MODULES = [
+  { id: 'quant-docs', name: 'Quant Docs', icon: BookOpen, description: 'Model math & logic documentation', component: QuantDocs },
   { id: 'backtest-lab', name: 'Backtest Lab', icon: HistoryIcon, description: 'Institutional strategy simulation', component: BacktestWindow },
   { id: 'risk-metrics', name: 'Portfolio Risk', icon: ShieldAlert, description: 'Sharpe, Sortino, VaR & Drawdown', component: RiskModule },
   { id: 'garch', name: 'GARCH(1,1)', icon: Zap, description: 'Volatility clustering & forecasting', component: GarchModule },
@@ -830,10 +1205,18 @@ function QuantPageContent() {
       </div>
 
       <div className="absolute top-4 bottom-16 right-4 w-72 bg-bg-elevated/90 backdrop-blur-xl border border-white/10 shadow-2xl flex flex-col pointer-events-auto overflow-hidden z-[50]">
-        <div className="p-4 border-b border-white/10 bg-bg-header/50">
-          <h2 className="text-[11px] font-black text-white uppercase tracking-[0.2em] mb-1">Quant Command</h2>
-          <p className="text-[8px] text-text-muted uppercase tracking-widest font-bold">{QUANT_MODULES.length} Active Analytical Vectors</p>
-          <p className="mt-2 text-[9px] font-black uppercase tracking-[0.16em] text-accent">Add Widget</p>
+        <div className="p-4 border-b border-white/10 bg-bg-header/50 flex justify-between items-start">
+          <div>
+            <h2 className="text-[11px] font-black text-white uppercase tracking-[0.2em] mb-1">Quant Command</h2>
+            <p className="text-[8px] text-text-muted uppercase tracking-widest font-bold">{QUANT_MODULES.length} Active Analytical Vectors</p>
+          </div>
+          <button 
+            onClick={() => addWidget('quant-docs', 'Quant Documentation')}
+            className="p-1.5 bg-accent/10 border border-accent/30 rounded-sm hover:bg-accent/20 transition-colors"
+            title="Open Documentation"
+          >
+            <BookOpen size={12} className="text-accent" />
+          </button>
         </div>
         <div className="flex-1 overflow-y-auto custom-scrollbar p-2 space-y-1">
           {QUANT_MODULES.map(module => (

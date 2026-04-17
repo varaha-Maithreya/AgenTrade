@@ -1,5 +1,5 @@
 import { Controller, Get, Query } from '@nestjs/common'
-import { ScreenerService } from './screener.service'
+import { ScreenerService, VolatilityUniverse } from './screener.service'
 
 @Controller('api/screener')
 export class ScreenerController {
@@ -53,5 +53,15 @@ export class ScreenerController {
   @Get('options-volume')
   getOptionsVolume(@Query('limit') limit?: string) {
     return this.service.getHighOptionsVolume(limit ? parseInt(limit) : 10)
+  }
+
+  @Get('highest-volatility')
+  getHighestVolatility(@Query('limit') limit?: string, @Query('universe') universe?: VolatilityUniverse) {
+    const clampedLimit = limit ? Math.max(1, Math.min(parseInt(limit, 10) || 10, 100)) : 10
+    const selectedUniverse: VolatilityUniverse =
+      universe === 'most-active' || universe === 'gainers-losers' || universe === 'combined'
+        ? universe
+        : 'combined'
+    return this.service.getHighestVolatility(clampedLimit, selectedUniverse)
   }
 }

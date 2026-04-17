@@ -249,10 +249,10 @@ function OverviewTab({ data }: { data: AnalysisData }) {
           <StatRow label="Entry (Aggressive)"   value={formatPrice(ee.entryPoints?.aggressive ?? 0)}   color="text-[var(--bullish)]" />
           <StatRow label="Entry (Moderate)"     value={formatPrice(ee.entryPoints?.moderate ?? 0)}     color="text-[var(--bullish)]" />
           <StatRow label="Entry (Conservative)" value={formatPrice(ee.entryPoints?.conservative ?? 0)} color="text-[var(--bullish)]" />
-          <StatRow label="Stop Loss"            value={formatPrice(ee.stopLoss ?? 0)}                  color="text-[var(--bearish)]" />
+          <StatRow label="Stop Loss"            value={formatPrice(ee.exitTargets?.stopLoss ?? 0)}     color="text-[var(--bearish)]" />
           <StatRow label="Target 1"             value={formatPrice(ee.exitTargets?.t1 ?? 0)}           color="text-[var(--bullish)]" />
           <StatRow label="Target 2"             value={formatPrice(ee.exitTargets?.t2 ?? 0)}           color="text-[var(--bullish)]" />
-          <StatRow label="Risk/Reward"          value={(ee.riskReward?.toFixed(2) ?? 'N/A') + 'x'} />
+          <StatRow label="Risk/Reward"          value={(ee.riskReward?.ratio?.toFixed(2) ?? 'N/A') + 'x'} />
           <StatRow label="Confidence"           value={((ee.confidence ?? 0) * 100).toFixed(0) + '%'} />
         </div>
       )}
