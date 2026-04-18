@@ -22,6 +22,7 @@ import {
   Activity,
   BarChart3,
   Binary,
+  BookOpen,
   Cpu,
   Dices,
   History as HistoryIcon,

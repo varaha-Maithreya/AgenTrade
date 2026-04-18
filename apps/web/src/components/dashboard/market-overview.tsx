@@ -52,18 +52,27 @@ export function MarketOverview({ data }: Props) {
         <div className="grid grid-cols-2 gap-x-4 gap-y-3">
           {(data.sectorHeatmap ?? []).map(sector => (
             <button key={sector.slug} onClick={() => dispatchOpenWindow('SECTOR', sector.sectorName ?? sector.name ?? '', { slug: sector.slug })} className="group flex flex-col text-left w-full">
-              <span className="text-[9px] font-bold text-text-muted truncate uppercase tracking-tight group-hover:text-accent transition-colors">
-                {sector.sectorName ?? sector.name}
-              </span>
-              <div className="flex items-center justify-between mt-0.5">
-                <span className={clsx("text-[11px] font-black tabular-nums", scoreColor(sector.avgScore ?? sector.score ?? 50))}>
-                  {formatScore(sector.avgScore ?? sector.score ?? 50)}
-                </span>
-                <span className="text-[8px] text-text-disabled font-mono">
-                  VOL: {sector.articleCount ?? sector.signalCount ?? 0}
-                </span>
-              </div>
-              <div className="w-full h-[1px] bg-border-subtle mt-1.5" />
+              {(() => {
+                const score = sector.avgScore ?? sector.score ?? 50
+                const inferredChange = Number((((score - 50) / 50) * 2).toFixed(2))
+                const sectorChange = sector.realtimeChange != null ? Number(sector.realtimeChange) : inferredChange
+                return (
+                  <>
+                    <span className="text-[9px] font-bold text-text-muted truncate uppercase tracking-tight group-hover:text-accent transition-colors">
+                      {sector.sectorName ?? sector.name}
+                    </span>
+                    <div className="flex items-center justify-between mt-0.5">
+                      <span className={clsx("text-[11px] font-black tabular-nums", scoreColor(score))}>
+                        {formatScore(score)}
+                      </span>
+                      <span className={clsx("text-[8px] font-mono", sectorChange >= 0 ? 'text-bullish' : 'text-bearish')}>
+                        {sectorChange >= 0 ? '+' : ''}{sectorChange.toFixed(2)}%
+                      </span>
+                    </div>
+                    <div className="w-full h-[1px] bg-border-subtle mt-1.5" />
+                  </>
+                )
+              })()}
             </button>
           ))}
         </div>

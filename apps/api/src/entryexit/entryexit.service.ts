@@ -135,7 +135,7 @@ export class EntryExitService {
   private async getOptionsSentiment(ticker: string) {
     try {
       const snapshots = await this.prisma.optionsSnapshot.findMany({
-        where: { ticker, timestamp: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } },
+        where: { ticker, fetchedAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } },
         select: { type: true, volume: true }
       })
 

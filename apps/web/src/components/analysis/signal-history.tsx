@@ -6,7 +6,9 @@ interface Props {
 }
 
 export function SignalHistory({ signals }: Props) {
-  if (!signals?.length) {
+  const signalList = Array.isArray(signals) ? signals : []
+
+  if (!signalList.length) {
     return (
       <div className="bg-bg-card border border-border rounded-lg p-4">
         <h2 className="text-sm font-medium text-text-secondary">Signal History</h2>
@@ -18,10 +20,10 @@ export function SignalHistory({ signals }: Props) {
   return (
     <div className="bg-bg-card border border-border rounded-lg overflow-hidden">
       <div className="px-4 py-3 border-b border-border">
-        <h2 className="text-sm font-medium text-text-secondary">Signal History ({signals.length})</h2>
+        <h2 className="text-sm font-medium text-text-secondary">Signal History ({signalList.length})</h2>
       </div>
       <div className="divide-y divide-border-subtle">
-        {signals.map(s => (
+        {signalList.map(s => (
           <div key={s.id} className="grid grid-cols-12 gap-2 px-4 py-2 text-xs items-center">
             <div className={`col-span-1 font-bold tabular-nums ${scoreColor(s.score)}`}>
               {formatScore(s.score)}

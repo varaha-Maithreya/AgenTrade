@@ -1355,5 +1355,10 @@ export function executePython(code: string, context: Record<string, any>): Promi
 }
 
 export function getPythonTemplates(): Promise<PythonTemplate[]> {
-  return fetchAPI<PythonTemplate[]>('/quant/python/templates', { method: 'POST' })
+  return fetchAPI<{ templates: PythonTemplate[] } | PythonTemplate[]>('/quant/python/templates', { method: 'POST' })
+    .then((res) => {
+      if (Array.isArray(res)) return res
+      const wrapped = res as { templates?: PythonTemplate[] }
+      return Array.isArray(wrapped.templates) ? wrapped.templates : []
+    })
 }

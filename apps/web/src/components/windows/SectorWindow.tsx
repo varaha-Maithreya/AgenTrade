@@ -8,14 +8,21 @@ import { dispatchOpenWindow } from '@/lib/contexts/WorkspaceContext'
 
 interface Props {
   slug?: string
+  mode?: SectorStockListMode
 }
 
-export function SectorWindow({ slug }: Props) {
+export function SectorWindow({ slug, mode }: Props) {
   const [data, setData] = useState<SectorDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [stockListMode, setStockListMode] = useState<SectorStockListMode>('static')
+  const [stockListMode, setStockListMode] = useState<SectorStockListMode>(mode ?? 'dynamic')
   const [viewMode, setViewMode] = useState<'movers' | 'volatile'>('movers')
+
+  useEffect(() => {
+    if (mode) {
+      setStockListMode(mode)
+    }
+  }, [mode])
 
   useEffect(() => {
     if (!slug) {
@@ -26,7 +33,7 @@ export function SectorWindow({ slug }: Props) {
     }
     setLoading(true)
     setError(null)
-    getSectorOverview(slug, { mode: stockListMode })
+    getSectorOverview(slug, { mode: stockListMode, limit: 40 })
       .then(setData)
       .catch(err => setError(err.message))
       .finally(() => setLoading(false))

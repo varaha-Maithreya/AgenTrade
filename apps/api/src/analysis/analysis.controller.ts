@@ -126,7 +126,7 @@ export class AnalysisController {
 
       const company = await this.prisma.company.findUnique({ where: { ticker: t }, select: { name: true } })
       
-      this.logger.log(`[ANALYSIS] Completed scan for ${t} in ${Date.now() - start}ms`)
+      this.logger.log(`[ANALYSIS] Completed scan for ${t} in ${Date.now() - startTime}ms`)
 
       return {
         ticker: t,

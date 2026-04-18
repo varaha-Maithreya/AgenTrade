@@ -194,8 +194,10 @@ const DEFAULT_SETTINGS: ChartSettings = {
 }
 
 function toUtcTimestamp(rawDate: string): UTCTimestamp {
+  if (!rawDate) return 0 as UTCTimestamp
   const normalized = rawDate.includes('T') || rawDate.includes(':') ? rawDate : `${rawDate}T00:00:00.000Z`
-  return Math.floor(new Date(normalized).getTime() / 1000) as UTCTimestamp
+  const ts = Math.floor(new Date(normalized).getTime() / 1000)
+  return (Number.isFinite(ts) ? ts : 0) as UTCTimestamp
 }
 
 function shiftIsoDays(rawDate: string, days: number): string {
@@ -482,6 +484,7 @@ export function ProMarketChart({
   className,
   mode = 'analysis',
   liveSimulation = false,
+  historicalRange,
   quantParams,
   quantOverlayPreset,
 }: ProMarketChartProps) {
@@ -559,8 +562,9 @@ export function ProMarketChart({
     }
 
     const filtered = hydratedBars.filter((bar) => {
+      if (!bar.date) return false
       const timestamp = toUtcTimestamp(bar.date)
-      return timestamp >= visibleTimeRange.from && timestamp <= visibleTimeRange.to
+      return Number.isFinite(timestamp) && timestamp > 0 && timestamp >= visibleTimeRange.from && timestamp <= visibleTimeRange.to
     })
 
     return filtered.length > 0 ? filtered : hydratedBars
@@ -641,7 +645,7 @@ export function ProMarketChart({
     } finally {
       setLoadingBars(false)
     }
-  }, [history, normalizedTicker, timeframe])
+  }, [history, historicalRange, normalizedTicker, timeframe])
 
   const loadOverlays = useCallback(async (spotHint?: number) => {
     setLoadingOverlays(true)
@@ -885,9 +889,16 @@ export function ProMarketChart({
         const p50Series = chart.addLineSeries({ color: '#38bdf8', lineWidth: 2, priceLineVisible: false, lastValueVisible: true })
         const p90Series = chart.addLineSeries({ color: 'rgba(34, 197, 94, 0.4)', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false })
 
-        p10Series.setData([{ time: toUtcTimestamp(anchor.date), value: anchor.close }, ...monteBands.map((point) => ({ time: toUtcTimestamp(shiftIsoDays(anchor.date, point.day)), value: anchor.close * (1 + point.p10) }))])
-        p50Series.setData([{ time: toUtcTimestamp(anchor.date), value: anchor.close }, ...monteBands.map((point) => ({ time: toUtcTimestamp(shiftIsoDays(anchor.date, point.day)), value: anchor.close * (1 + point.p50) }))])
-        p90Series.setData([{ time: toUtcTimestamp(anchor.date), value: anchor.close }, ...monteBands.map((point) => ({ time: toUtcTimestamp(shiftIsoDays(anchor.date, point.day)), value: anchor.close * (1 + point.p90) }))])
+        const monteAnchorPt = { time: toUtcTimestamp(anchor.date), value: anchor.close }
+        p10Series.setData([monteAnchorPt, ...monteBands
+          .map((point) => ({ time: toUtcTimestamp(shiftIsoDays(anchor.date, point.day)), value: anchor.close * (1 + point.p10) }))
+          .filter((p) => Number.isFinite(p.value) && p.time > 0)])
+        p50Series.setData([monteAnchorPt, ...monteBands
+          .map((point) => ({ time: toUtcTimestamp(shiftIsoDays(anchor.date, point.day)), value: anchor.close * (1 + point.p50) }))
+          .filter((p) => Number.isFinite(p.value) && p.time > 0)])
+        p90Series.setData([monteAnchorPt, ...monteBands
+          .map((point) => ({ time: toUtcTimestamp(shiftIsoDays(anchor.date, point.day)), value: anchor.close * (1 + point.p90) }))
+          .filter((p) => Number.isFinite(p.value) && p.time > 0)])
 
         // Multi-Path Simulation (Individual Paths)
         if (overlayState.monte.paths && overlayState.monte.paths.length > 0) {
@@ -900,10 +911,12 @@ export function ProMarketChart({
             })
             pathSeries.setData([
               { time: toUtcTimestamp(anchor.date), value: anchor.close },
-              ...path.slice(1).map((val, d) => ({
-                time: toUtcTimestamp(shiftIsoDays(anchor.date, d + 1)),
-                value: anchor.close * (1 + val)
-              }))
+              ...path.slice(1)
+                .map((val, d) => ({
+                  time: toUtcTimestamp(shiftIsoDays(anchor.date, d + 1)),
+                  value: anchor.close * (1 + val),
+                }))
+                .filter((p) => Number.isFinite(p.value) && p.time > 0),
             ])
           })
         }
@@ -914,35 +927,35 @@ export function ProMarketChart({
         const upperSeries = chart.addLineSeries({ color: 'rgba(245,158,11,0.25)', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false })
         const lowerSeries = chart.addLineSeries({ color: 'rgba(245,158,11,0.25)', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false })
 
-        const forecastData = overlayState.regression.forecast.map((point) => ({ 
-          time: alignForecastDateToAnchorTime(anchor.date, point.date), 
-          value: point.price 
-        }))
-        const upperData = overlayState.regression.forecast.map((point) => ({ 
-          time: alignForecastDateToAnchorTime(anchor.date, point.date), 
-          value: point.upper95 
-        }))
-        const lowerData = overlayState.regression.forecast.map((point) => ({ 
-          time: alignForecastDateToAnchorTime(anchor.date, point.date), 
-          value: point.lower95 
-        }))
+        const regressionAnchorPt = { time: toUtcTimestamp(anchor.date), value: anchor.close }
+        const forecastData = overlayState.regression.forecast
+          .map((point) => ({ time: alignForecastDateToAnchorTime(anchor.date, point.date), value: Number(point.price) }))
+          .filter((p) => Number.isFinite(p.value) && p.time > 0)
+        const upperData = overlayState.regression.forecast
+          .map((point) => ({ time: alignForecastDateToAnchorTime(anchor.date, point.date), value: Number(point.upper95) }))
+          .filter((p) => Number.isFinite(p.value) && p.time > 0)
+        const lowerData = overlayState.regression.forecast
+          .map((point) => ({ time: alignForecastDateToAnchorTime(anchor.date, point.date), value: Number(point.lower95) }))
+          .filter((p) => Number.isFinite(p.value) && p.time > 0)
 
-        regressionSeries.setData([{ time: toUtcTimestamp(anchor.date), value: anchor.close }, ...forecastData])
-        upperSeries.setData([{ time: toUtcTimestamp(anchor.date), value: anchor.close }, ...upperData])
-        lowerSeries.setData([{ time: toUtcTimestamp(anchor.date), value: anchor.close }, ...lowerData])
+        regressionSeries.setData([regressionAnchorPt, ...forecastData])
+        upperSeries.setData([regressionAnchorPt, ...upperData])
+        lowerSeries.setData([regressionAnchorPt, ...lowerData])
       }
 
       if (quantOverlays.timesfm && overlayState.timesfm?.forecast?.length) {
         const timesfmSeries = chart.addLineSeries({ color: '#a78bfa', lineWidth: 2, priceLineVisible: false, lastValueVisible: true })
         timesfmSeries.setData([
           { time: toUtcTimestamp(anchor.date), value: anchor.close },
-          ...overlayState.timesfm.forecast.map((point) => {
-            const explicitDate = (point as { date?: string }).date
-            return {
-              time: explicitDate ? alignForecastDateToAnchorTime(anchor.date, explicitDate) : toUtcTimestamp(shiftIsoDays(anchor.date, point.step)),
-              value: Number(point.price),
-            }
-          }),
+          ...overlayState.timesfm.forecast
+            .map((point) => {
+              const explicitDate = (point as { date?: string }).date
+              return {
+                time: explicitDate ? alignForecastDateToAnchorTime(anchor.date, explicitDate) : toUtcTimestamp(shiftIsoDays(anchor.date, point.step)),
+                value: Number(point.price),
+              }
+            })
+            .filter((p) => Number.isFinite(p.value) && p.time > 0),
         ])
       }
 
@@ -967,13 +980,14 @@ export function ProMarketChart({
       const syncVisibleRange = () => {
         const range = chart.timeScale().getVisibleRange()
         if (!range) {
-          setVisibleTimeRange(null)
+          setVisibleTimeRange((prev) => (prev === null ? prev : null))
           return
         }
-
-        setVisibleTimeRange({
-          from: Number(range.from),
-          to: Number(range.to),
+        const from = Number(range.from)
+        const to = Number(range.to)
+        setVisibleTimeRange((prev) => {
+          if (prev !== null && prev.from === from && prev.to === to) return prev
+          return { from, to }
         })
       }
 
@@ -987,7 +1001,11 @@ export function ProMarketChart({
       setChartVersion((current) => current + 1)
     }
 
-    void renderChart()
+    renderChart().catch((err) => {
+      if (!cancelled) {
+        setError(err instanceof Error ? err.message : 'Chart render failed')
+      }
+    })
 
     return () => {
       cancelled = true

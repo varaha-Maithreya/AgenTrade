@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import type { TechnicalAnalysis } from '@/lib/api'
 
 interface Props {
-  technical: TechnicalAnalysis
+  technical?: TechnicalAnalysis | null
 }
 
 // ── RSI Arc Gauge ──
@@ -99,8 +99,10 @@ function MACDHistogram({ macdHistogram, macdLine, macdSignal }: { macdHistogram:
     setBars(seed)
   }, [macdHistogram])
 
-  const maxAbs = Math.max(...bars.map(Math.abs), 0.001)
-  const h = 80, w = 180, barW = w / bars.length - 1
+  const histogramBars = Array.isArray(bars) ? bars : []
+  const maxAbs = Math.max(...histogramBars.map(Math.abs), 0.001)
+  const barCount = Math.max(histogramBars.length, 1)
+  const h = 80, w = 180, barW = w / barCount - 1
 
   return (
     <div className="flex flex-col items-center">
@@ -108,7 +110,7 @@ function MACDHistogram({ macdHistogram, macdLine, macdSignal }: { macdHistogram:
       <svg width={w} height={h + 20} viewBox={`0 0 ${w} ${h + 20}`}>
         {/* Zero line */}
         <line x1={0} y1={h / 2 + 10} x2={w} y2={h / 2 + 10} stroke="#252535" strokeWidth="1" />
-        {bars.map((b, i) => {
+        {histogramBars.map((b, i) => {
           const barH = Math.abs(b) / maxAbs * (h / 2 - 4)
           const positive = b >= 0
           const x = i * (barW + 1)
@@ -121,7 +123,7 @@ function MACDHistogram({ macdHistogram, macdLine, macdSignal }: { macdHistogram:
               width={barW}
               height={barH}
               fill={positive ? '#22c55e' : '#ef4444'}
-              opacity={i === bars.length - 1 ? 1 : 0.5 + (i / bars.length) * 0.5}
+              opacity={i === histogramBars.length - 1 ? 1 : 0.5 + (i / histogramBars.length) * 0.5}
               rx="1"
             />
           )
@@ -193,6 +195,15 @@ function BollingerBand({ upper, middle, lower, sma20 }: { upper: number; middle:
 
 // ── Main Component ──
 export function TechnicalChart({ technical }: Props) {
+  if (!technical) {
+    return (
+      <div className="bg-bg-card border border-border rounded-lg p-4">
+        <div className="text-sm font-medium text-text-secondary">Technical Analysis - Visual</div>
+        <div className="mt-2 text-xs text-text-muted">Technical data is not available for this ticker yet.</div>
+      </div>
+    )
+  }
+
   const { rsi14, macdLine, macdSignal, macdHistogram, bollingerUpper, bollingerMiddle, bollingerLower, sma20, technicalScore, technicalLabel } = technical
 
   const scoreColor = technicalScore >= 65 ? '#22c55e' : technicalScore >= 45 ? '#f59e0b' : '#ef4444'

@@ -1,8 +1,8 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, ExternalLink } from 'lucide-react'
+import { ArrowLeft, BookOpen, ExternalLink } from 'lucide-react'
 import {
   getAnalysis,
   getFmpAnalystEstimates,
@@ -92,6 +92,30 @@ const EMPTY_SUPPLEMENTAL: SupplementalData = {
   analystEstimates: [],
   upgradesDowngrades: null,
   financialGrowth: [],
+}
+
+function asArray<T>(value: unknown): T[] {
+  return Array.isArray(value) ? value : []
+}
+
+function asObject<T extends Record<string, unknown>>(value: unknown): T | null {
+  return value != null && typeof value === 'object' && !Array.isArray(value) ? (value as T) : null
+}
+
+function asStringArray(value: unknown, limit?: number): string[] {
+  const values = asArray<unknown>(value)
+    .map((entry) => {
+      if (typeof entry === 'string') {
+        return entry
+      }
+      if (entry && typeof entry === 'object' && typeof (entry as { symbol?: unknown }).symbol === 'string') {
+        return (entry as { symbol: string }).symbol
+      }
+      return null
+    })
+    .filter((entry): entry is string => Boolean(entry))
+
+  return typeof limit === 'number' ? values.slice(0, limit) : values
 }
 
 function SkeletonBlock({ className }: { className: string }) {
@@ -207,9 +231,10 @@ function OverviewTab({
   liveSimulation: boolean
 }) {
   const keyMetrics = supplemental.keyMetrics[0] ?? null
-  const profile = supplemental.profile as Record<string, any> | null
+  const profile = asObject<Record<string, any>>(supplemental.profile)
   const estimates = supplemental.analystEstimates[0] ?? null
   const upgrades = Array.isArray(supplemental.upgradesDowngrades) ? supplemental.upgradesDowngrades : []
+  const peers = asStringArray(supplemental.peers)
 
   return (
     <div className="space-y-4">
@@ -246,7 +271,7 @@ function OverviewTab({
               </div>
               {estimates.estimatedEpsAvg != null && (
                 <div className="mt-3 text-[10px] text-text-muted text-center uppercase tracking-widest">
-                  Est. EPS: ${estimates.estimatedEpsAvg.toFixed(2)} | {estimates.numberAnalystsEstimatedEps} Analysts
+                  Est. EPS: ${Number(estimates.estimatedEpsAvg).toFixed(2)} | {estimates.numberAnalystsEstimatedEps} Analysts
                 </div>
               )}
             </Panel>
@@ -255,16 +280,16 @@ function OverviewTab({
           <Panel title="Market snapshot">
             <div className="grid gap-3 sm:grid-cols-2">
               <MetricTile label="Market cap" value={data.fundamental?.marketCap != null ? formatLargeNumber(data.fundamental.marketCap) : '--'} />
-              <MetricTile label="P/E" value={data.fundamental?.peRatio != null ? data.fundamental.peRatio.toFixed(2) : '--'} />
-              <MetricTile label="Forward P/E" value={data.fundamental?.forwardPe != null ? data.fundamental.forwardPe.toFixed(2) : '--'} />
+              <MetricTile label="P/E" value={data.fundamental?.peRatio != null ? Number(data.fundamental.peRatio).toFixed(2) : '--'} />
+              <MetricTile label="Forward P/E" value={data.fundamental?.forwardPe != null ? Number(data.fundamental.forwardPe).toFixed(2) : '--'} />
               <MetricTile label="Revenue growth" value={data.fundamental?.revenueGrowthYoy != null ? formatPercent(data.fundamental.revenueGrowthYoy * 100) : '--'} tone={data.fundamental?.revenueGrowthYoy != null && data.fundamental.revenueGrowthYoy >= 0 ? 'text-bullish' : 'text-bearish'} />
             </div>
           </Panel>
 
-          {supplemental.peers.length > 0 ? (
+          {peers.length > 0 ? (
             <Panel title="Peers">
               <div className="space-y-2">
-                {supplemental.peers.map((peer) => (
+                {peers.map((peer) => (
                   embedded && onTickerSelect ? (
                     <button
                       key={peer}
@@ -324,6 +349,7 @@ function FundamentalsTab({
   const keyMetrics = supplemental.keyMetrics[0] ?? null
   const estimates = supplemental.analystEstimates[0] ?? null
   const upgrades = Array.isArray(supplemental.upgradesDowngrades) ? supplemental.upgradesDowngrades : []
+  const growthRows = asArray<any>(supplemental.financialGrowth)
 
   return (
     <div className="space-y-4">
@@ -344,7 +370,7 @@ function FundamentalsTab({
         </Panel>
       ) : null}
 
-      {supplemental.financialGrowth.length > 0 ? (
+      {growthRows.length > 0 ? (
         <Panel title="Growth history">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[760px] text-left text-xs">
@@ -358,7 +384,7 @@ function FundamentalsTab({
                 </tr>
               </thead>
               <tbody>
-                {supplemental.financialGrowth.slice(0, 10).map((row, index) => (
+                {growthRows.slice(0, 10).map((row, index) => (
                   <tr key={`${row.date ?? row.period ?? index}`} className="border-b border-white/6 last:border-b-0">
                     <td className="px-3 py-2 text-text-secondary">{row.date ?? row.period ?? `Period ${index + 1}`}</td>
                     <td className={cn('px-3 py-2 text-right font-mono', (row.revenueGrowth ?? 0) >= 0 ? 'text-bullish' : 'text-bearish')}>
@@ -414,9 +440,11 @@ function FundamentalsTab({
 }
 
 function NewsTab({ supplemental }: { supplemental: SupplementalData }) {
+  const internalNews = asArray<Article>(supplemental.internalNews)
+  const fmpNews = asArray<any>(supplemental.fmpNews)
   const merged = useMemo(() => (
     [
-      ...supplemental.internalNews.map((article) => ({
+      ...internalNews.map((article) => ({
         id: article.id,
         title: article.title,
         summary: article.summary,
@@ -427,7 +455,7 @@ function NewsTab({ supplemental }: { supplemental: SupplementalData }) {
         sentimentLabel: article.sentimentLabel ?? null,
         internal: true,
       })),
-      ...supplemental.fmpNews.map((article: any) => ({
+      ...fmpNews.map((article: any) => ({
         id: article.url ?? article.title,
         title: article.title,
         summary: article.text ?? article.snippet ?? '',
@@ -441,7 +469,7 @@ function NewsTab({ supplemental }: { supplemental: SupplementalData }) {
     ]
       .filter((value, index, array) => array.findIndex((candidate) => candidate.title === value.title) === index)
       .sort((left, right) => new Date(right.publishedAt).getTime() - new Date(left.publishedAt).getTime())
-  ), [supplemental.fmpNews, supplemental.internalNews])
+  ), [fmpNews, internalNews])
 
   if (merged.length === 0) {
     return <EmptyState title="No news loaded" body="There are no external or AI-analyzed articles for this ticker right now." />
@@ -472,13 +500,15 @@ function NewsTab({ supplemental }: { supplemental: SupplementalData }) {
 }
 
 function OptionsTab({ optionsChain }: { optionsChain: any[] }) {
-  if (!optionsChain.length) {
+  const expiries = asArray<any>(optionsChain)
+
+  if (!expiries.length) {
     return <EmptyState title="No options surface" body="The chain feed was unavailable and no synthetic contracts were produced." />
   }
 
   return (
     <div className="space-y-4">
-      {optionsChain.slice(0, 5).map((expiry: any, index: number) => {
+      {expiries.slice(0, 5).map((expiry: any, index: number) => {
         const expiryLabel = expiry.expirationDate ?? expiry.expiration ?? (expiry.daysToExpiry != null ? `${expiry.daysToExpiry}D` : `Expiry ${index + 1}`)
         const syntheticContracts = Array.isArray(expiry.legs)
           ? expiry.legs.flatMap((leg: any) => ([
@@ -499,7 +529,7 @@ function OptionsTab({ optionsChain }: { optionsChain: any[] }) {
 }
 
 function InsiderTab({ data }: { data: AnalysisData }) {
-  const transactions = data.insiderActivity?.transactions ?? []
+  const transactions = asArray<any>(data.insiderActivity?.transactions)
 
   return (
     <div className="space-y-4">
@@ -549,6 +579,41 @@ const QUANT_MODELS = [
   { id: 'kalman', label: 'Kalman Filter', description: 'Adaptive trend tracking', doc: 'A recursive mathematical filter that reduces market noise while remaining highly responsive to actual trend changes.', color: '#f97316' },
   { id: 'timesfm', label: 'TimesFM', description: 'Google foundation model forecast', doc: "Institutional-grade zero-shot forecasting model trained on 100B+ data points for non-linear pattern recognition.", color: '#a78bfa' },
 ]
+
+class QuantErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; errorMessage: string }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props)
+    this.state = { hasError: false, errorMessage: '' }
+  }
+
+  static getDerivedStateFromError(error: unknown) {
+    return {
+      hasError: true,
+      errorMessage: error instanceof Error ? error.message : 'Unknown render error',
+    }
+  }
+
+  override render() {
+    if (this.state.hasError) {
+      return (
+        <div className="rounded-[28px] border border-bearish/20 bg-bearish/5 p-8 text-center">
+          <div className="text-[11px] font-bold uppercase tracking-widest text-bearish mb-2">Quant module error</div>
+          <div className="text-[11px] text-text-muted mb-4">{this.state.errorMessage}</div>
+          <button
+            onClick={() => this.setState({ hasError: false, errorMessage: '' })}
+            className="px-4 py-1.5 rounded-full border border-white/10 text-[10px] uppercase tracking-widest hover:bg-white/5 transition-colors"
+          >
+            Retry
+          </button>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
 
 function QuantTab({
   ticker,
@@ -911,16 +976,14 @@ export function AnalysisWorkspace({ ticker, embedded = false, onTickerSelect }: 
 
       const nextSupplemental: SupplementalData = {
         profile: results[1].status === 'fulfilled' ? (Array.isArray(results[1].value) ? results[1].value[0] : results[1].value) : null,
-        peers: results[2].status === 'fulfilled'
-          ? (Array.isArray(results[2].value) ? results[2].value.map((value: any) => typeof value === 'string' ? value : value.symbol).filter(Boolean).slice(0, 8) : [])
-          : [],
-        fmpNews: results[3].status === 'fulfilled' ? (results[3].value ?? []) : [],
-        internalNews: results[4].status === 'fulfilled' ? (results[4].value ?? []) : [],
-        optionsChain: results[5].status === 'fulfilled' ? (results[5].value ?? []) : [],
-        keyMetrics: results[6].status === 'fulfilled' ? (results[6].value ?? []) : [],
-        analystEstimates: results[7].status === 'fulfilled' ? (results[7].value ?? []) : [],
-        upgradesDowngrades: results[8].status === 'fulfilled' ? results[8].value : null,
-        financialGrowth: results[9].status === 'fulfilled' ? (results[9].value ?? []) : [],
+        peers: results[2].status === 'fulfilled' ? asStringArray(results[2].value, 8) : [],
+        fmpNews: results[3].status === 'fulfilled' ? asArray<any>(results[3].value) : [],
+        internalNews: results[4].status === 'fulfilled' ? asArray<Article>(results[4].value) : [],
+        optionsChain: results[5].status === 'fulfilled' ? asArray<any>(results[5].value) : [],
+        keyMetrics: results[6].status === 'fulfilled' ? asArray<any>(results[6].value) : [],
+        analystEstimates: results[7].status === 'fulfilled' ? asArray<any>(results[7].value) : [],
+        upgradesDowngrades: results[8].status === 'fulfilled' ? asArray<any>(results[8].value) : [],
+        financialGrowth: results[9].status === 'fulfilled' ? asArray<any>(results[9].value) : [],
       }
 
       if ((!Array.isArray(nextSupplemental.optionsChain) || nextSupplemental.optionsChain.length === 0) && analysisPayload?.quote?.price) {
@@ -1026,16 +1089,18 @@ export function AnalysisWorkspace({ ticker, embedded = false, onTickerSelect }: 
         {activeTab === 'insider' ? <InsiderTab data={data} /> : null}
         {activeTab === 'signals' ? <SignalHistory signals={data.signals} /> : null}
         {activeTab === 'quant' ? (
-          <QuantTab 
-            ticker={normalizedTicker} 
-            data={data} 
-            quantParams={quantParams} 
-            onApplyQuantParams={setQuantParams} 
-            liveSimulation={isLiveSimulation} 
-            onToggleLive={setIsLiveSimulation}
-            historicalRange={historicalRange}
-            onRangeChange={setHistoricalRange}
-          />
+          <QuantErrorBoundary>
+            <QuantTab 
+              ticker={normalizedTicker} 
+              data={data} 
+              quantParams={quantParams} 
+              onApplyQuantParams={setQuantParams} 
+              liveSimulation={isLiveSimulation} 
+              onToggleLive={setIsLiveSimulation}
+              historicalRange={historicalRange}
+              onRangeChange={setHistoricalRange}
+            />
+          </QuantErrorBoundary>
         ) : null}
       </div>
     </div>

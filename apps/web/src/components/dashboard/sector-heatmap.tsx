@@ -50,7 +50,9 @@ export function SectorHeatmap({ sectors }: Props) {
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-px bg-border-subtle flex-1 min-h-0 overflow-y-auto custom-scrollbar">
         {sectors.map(sector => {
           const score = sector.avgScore ?? sector.score ?? 50
-          const isPositive = (sector.realtimeChange != null ? sector.realtimeChange : score - 50) >= 0
+          const inferredChange = Number((((score - 50) / 50) * 2).toFixed(2))
+          const sectorChange = sector.realtimeChange != null ? Number(sector.realtimeChange) : inferredChange
+          const isPositive = sectorChange >= 0
           // When realtimeChange is known, bias the sparkline to match actual direction
           const effectiveDirection = sector.realtimeChange != null
             ? (sector.realtimeChange > 0.5 ? 'bullish' : sector.realtimeChange < -0.5 ? 'bearish' : 'neutral')
@@ -78,24 +80,35 @@ export function SectorHeatmap({ sectors }: Props) {
                     {sector.sectorName ?? sector.name}
                   </span>
                   <div className="flex items-center gap-1 shrink-0">
-                    {sector.realtimeChange !== null && sector.realtimeChange !== undefined && (
-                      <span className={`text-[9px] font-bold ${sector.realtimeChange >= 0 ? 'text-bullish' : 'text-bearish'}`}>
-                        {sector.realtimeChange >= 0 ? '+' : ''}{sector.realtimeChange.toFixed(2)}%
-                      </span>
-                    )}
+                    <span className={`text-[9px] font-bold ${sectorChange >= 0 ? 'text-bullish' : 'text-bearish'}`}>
+                      {sectorChange >= 0 ? '+' : ''}{sectorChange.toFixed(2)}%
+                    </span>
                     <span className={`text-[10px] tabular-nums font-bold shrink-0 ml-1 ${scoreColor(score)}`}>
                       {formatScore(score)}
                     </span>
                   </div>
                 </div>
                 
-                {topTicker && (
-                  <div className="flex items-center gap-1.5 mt-0.5">
+                <div className="flex items-center gap-1.5 mt-0.5">
+                  {topTicker && (
                     <span className="text-[8px] font-bold text-accent px-1 py-0.5 bg-accent/10 border border-accent/20">
                       {topTicker}
                     </span>
-                  </div>
-                )}
+                  )}
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      dispatchOpenWindow('SECTOR', sector.sectorName ?? sector.name ?? '', {
+                        slug: sector.slug,
+                        mode: 'dynamic',
+                      })
+                    }}
+                    className="text-[8px] font-bold text-bullish px-1 py-0.5 bg-bullish/10 border border-bullish/25 hover:bg-bullish/20"
+                  >
+                    DYNAMIC
+                  </button>
+                </div>
               </div>
 
               <div className="relative z-10">
