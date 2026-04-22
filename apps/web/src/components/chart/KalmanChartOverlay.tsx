@@ -19,6 +19,7 @@ interface KalmanChartOverlayProps {
     macdHistogram?: number | null
   })[]
   chartApi: IChartApi | null
+  chartVersion?: number
 }
 
 function toUtcTimestamp(rawDate: string): UTCTimestamp {
@@ -30,6 +31,7 @@ export function KalmanChartOverlay({
   kalmanResult,
   hydratedBars,
   chartApi,
+  chartVersion,
 }: KalmanChartOverlayProps) {
   const kalmanSeriesRef = useRef<ISeriesApi<'Line'> | null>(null)
 
@@ -56,13 +58,19 @@ export function KalmanChartOverlay({
     }
 
     // Create orange dashed line series
-    const kalmanSeries = chartApi.addLineSeries({
-      color: '#f97316',
-      lineWidth: 2,
-      lineStyle: 2, // Dashed
-      priceLineVisible: false,
-      lastValueVisible: true,
-    })
+    let kalmanSeries
+    try {
+      kalmanSeries = chartApi.addLineSeries({
+        color: '#f97316',
+        lineWidth: 2,
+        lineStyle: 2, // Dashed
+        priceLineVisible: false,
+        lastValueVisible: true,
+      })
+    } catch {
+      // chartApi was disposed (chart was recreated) — next render cycle will retry with the new chart
+      return undefined
+    }
 
     // Map history to chart data points
     const kalmanData = kalmanHistory.map((point: any) => ({
@@ -85,7 +93,7 @@ export function KalmanChartOverlay({
         kalmanSeriesRef.current = null
       }
     }
-  }, [kalmanResult, chartApi])
+  }, [kalmanResult, chartApi, chartVersion])
 
   return null
 }

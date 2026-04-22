@@ -51,6 +51,8 @@ import { LlmModule } from './llm/llm.module'
 import { ScreenerModule } from './screener/screener.module'
 import { WebullModule } from './webull/webull.module'
 import { FmpModule } from './fmp/fmp.module'
+import { SectorSyncModule } from './sector-sync/sector-sync.module'
+import { SectorSyncService } from './sector-sync/sector-sync.service'
 import { CorrelationInterceptor } from './common/correlation.interceptor'
 import { CorrelationMiddleware } from './common/logging/correlation.middleware'
 import { Neo4jModule } from './neo4j/neo4j.module'
@@ -118,6 +120,7 @@ import { KnowledgeModule } from './knowledge/knowledge.module'
     ScreenerModule,
     WebullModule,
     FmpModule,
+    SectorSyncModule,
     DataSourceModule,
   ],
   providers: [
@@ -134,6 +137,7 @@ export class AppModule {
   constructor(
     private prisma: PrismaService,
     private ingestionService: IngestionService,
+    private sectorSync: SectorSyncService,
   ) {}
 
   configure(consumer: MiddlewareConsumer) {
@@ -142,6 +146,18 @@ export class AppModule {
 
   async onModuleInit() {
     await seedSectors(this.prisma)
+
+    // Sync sector companies from FMP on first boot (when DB is empty after a fresh seed)
+    const companyCount = await this.prisma.company.count()
+    if (companyCount === 0) {
+      this.logger.log('No companies in DB — triggering initial FMP sector company sync...')
+      setImmediate(() => {
+        this.sectorSync.syncAll().catch(err =>
+          this.logger.error('Initial sector sync failed:', err?.message ?? err),
+        )
+      })
+    }
+
     // Run initial ingestion in background — do NOT await, it blocks API liveness
     // The scheduler will re-run every 30 min; this just primes the cache on first boot
     this.logger.log('Scheduling background initial ingestion cycle...')

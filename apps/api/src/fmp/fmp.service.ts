@@ -132,6 +132,15 @@ export class FmpService {
     }
   }
 
+  async getCompanyScreener(params: Record<string, QueryValue> = {}): Promise<any[]> {
+    try {
+      const data = await this.requestStable('company-screener', params)
+      return Array.isArray(data) ? data : []
+    } catch {
+      return []
+    }
+  }
+
   // ── Company data ─────────────────────────────────────────────────
   async getCompanyProfile(symbol: string) {
     try {

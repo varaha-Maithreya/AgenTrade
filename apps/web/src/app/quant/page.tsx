@@ -4,7 +4,6 @@ import { Suspense, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { cn } from '@/lib/utils'
 import { WidgetWindow } from '@/components/dashboard/WidgetWindow'
-import { ProMarketChart } from '@/components/chart/pro-market-chart'
 import { useWorkspace } from '@/lib/contexts/WorkspaceContext'
 import { BacktestWindow } from '@/components/windows/BacktestWindow'
 import { QuantDocs } from '@/components/windows/QuantDocs'
@@ -84,22 +83,6 @@ async function fetchJsonOrThrow<T>(input: RequestInfo | URL, init?: RequestInit)
 }
 
 type QuantDateRange = '1D' | '5D' | '1M' | '3M' | '6M' | '1Y' | 'ALL'
-type QuantChartTimeframe = '1D' | '3D' | '5D' | '1M' | '3M' | '6M' | '1Y' | 'ALL'
-
-function timeframeFromRange(range: QuantDateRange): QuantChartTimeframe {
-  return range
-}
-
-function timeframeFromDays(days: number): QuantChartTimeframe {
-  if (days <= 1) return '1D'
-  if (days <= 5) return '5D'
-  if (days <= 30) return '1M'
-  if (days <= 90) return '3M'
-  if (days <= 180) return '6M'
-  if (days <= 365) return '1Y'
-  return 'ALL'
-}
-
 function AnimatedOverlayChart({
   currentPrice,
   forecast,
@@ -156,6 +139,39 @@ function AnimatedOverlayChart({
         {upperPath ? <path d={upperPath} fill="none" stroke="rgba(79,110,247,0.45)" strokeDasharray="4 4" strokeWidth="1" /> : null}
         {lowerPath ? <path d={lowerPath} fill="none" stroke="rgba(79,110,247,0.45)" strokeDasharray="4 4" strokeWidth="1" /> : null}
         <path d={forecastPath} fill="none" stroke={lineColor} strokeWidth="2.25" />
+      </svg>
+    </div>
+  )
+}
+
+function KalmanHistoryChart({ history }: { history: Array<{ date: string; actual: number; filtered: number }> }) {
+  if (!history?.length) return null
+  const width = 320
+  const height = 100
+  const pad = 10
+  const actuals = history.map(h => h.actual).filter(v => Number.isFinite(v))
+  const filteredVals = history.map(h => h.filtered).filter(v => Number.isFinite(v))
+  if (actuals.length < 2) return null
+  const allValues = [...actuals, ...filteredVals]
+  const minVal = Math.min(...allValues)
+  const maxVal = Math.max(...allValues)
+  const span = Math.max(maxVal - minVal, 1e-6)
+  const total = history.length
+  const px = (i: number) => pad + (i * (width - pad * 2)) / Math.max(total - 1, 1)
+  const py = (v: number) => height - pad - ((v - minVal) / span) * (height - pad * 2)
+  const pathFor = (values: number[]) =>
+    values.map((v, i) => `${i === 0 ? 'M' : 'L'} ${px(i).toFixed(1)} ${py(v).toFixed(1)}`).join(' ')
+  const lastFiltered = filteredVals[filteredVals.length - 1]
+  const isRising = lastFiltered > filteredVals[0]
+  return (
+    <div className="bg-bg-base/60 border border-white/10 rounded p-2">
+      <div className="flex items-center justify-between mb-1">
+        <span className="text-[8px] text-text-muted uppercase tracking-widest">Kalman Filter</span>
+        <span className="text-[8px] font-mono text-text-secondary">${lastFiltered.toFixed(2)}</span>
+      </div>
+      <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-20">
+        <path d={pathFor(actuals)} fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="1" />
+        <path d={pathFor(filteredVals)} fill="none" stroke={isRising ? '#00e699' : '#ff4d4d'} strokeWidth="2" />
       </svg>
     </div>
   )
@@ -336,20 +352,6 @@ function GarchModule({ ticker }: { ticker: string | null }) {
 
       {loading ? <LoadingState message="RECURSIVE VARIANCE..." /> : error ? <ErrorState message={error} /> : data && applied ? (
         <div className="space-y-3 animate-in fade-in duration-300">
-          <ProMarketChart
-            ticker={applied.ticker}
-            mode="quant"
-            initialTimeframe={timeframeFromRange(applied.dateRange)}
-            className="min-h-[320px]"
-            quantOverlayPreset={{ monte: false, regression: false, timesfm: false, kalman: false, garch: true }}
-            quantParams={{
-              garchRangeMode: applied.rangeMode,
-              garchLookbackBars: applied.lookbackDays,
-              garchOmega: applied.omega,
-              garchAlpha: applied.alpha,
-              garchBeta: applied.beta,
-            }}
-          />
           <StatRow label="Annualized Vol" value={`${((data.annualizedVol || 0) * 100).toFixed(1)}%`} color="text-accent" />
           <StatRow label="Long Run Vol" value={`${((data.longRunVol || 0) * 100).toFixed(1)}%`} />
           <StatRow label="Regime" value={data.regime} color={data.regime === 'HIGH' ? 'text-bearish' : 'text-bullish'} />
@@ -480,19 +482,7 @@ function KalmanModule({ ticker }: { ticker: string | null }) {
         <ErrorState message={error} />
       ) : data && applied ? (
         <div className="space-y-2 flex-1 overflow-y-auto">
-          <ProMarketChart
-            ticker={applied.ticker}
-            mode="quant"
-            initialTimeframe={timeframeFromRange(applied.dateRange)}
-            className="min-h-[320px]"
-            quantOverlayPreset={{ monte: false, regression: false, timesfm: false, kalman: true, garch: false }}
-            quantParams={{
-              kalmanSyncToChart: false,
-              kalmanDateRange: applied.dateRange,
-              kalmanProcessNoise: applied.processNoise,
-              kalmanMeasurementNoise: applied.measurementNoise,
-            }}
-          />
+          <KalmanHistoryChart history={data.history ?? []} />
           <StatRow
             label="Filtered Price"
             value={`$${(data.filteredPrice || 0).toFixed(2)}`}
@@ -563,13 +553,11 @@ function TimesFMModule({ ticker }: { ticker: string | null }) {
       </label>
       {loading ? <LoadingState message="MODEL INFERENCE..." /> : error ? <ErrorState message={error} /> : data && applied ? (
         <div className="space-y-3">
-          <ProMarketChart
-            ticker={applied.ticker}
-            mode="quant"
-            initialTimeframe="3M"
-            className="min-h-[320px]"
-            quantOverlayPreset={{ monte: false, regression: false, timesfm: true, kalman: false, garch: false }}
-            quantParams={{ timesfmHorizon: applied.horizon }}
+          <AnimatedOverlayChart
+            currentPrice={data.current_price ?? data.currentPrice ?? data.lastPrice ?? 0}
+            forecast={(data.forecast ?? []).map((f: { step: number; price: number }) => f.price)}
+            label={`TimesFM +${applied.horizon}D`}
+            lineColor="#a78bfa"
           />
           <StatRow label="Confidence" value={`${((data.metrics?.institutional_confidence || 0) * 100).toFixed(0)}%`} color="text-bullish" />
           <StatRow label="Model" value={data.model ?? 'unknown'} color={data.isFallback ? 'text-[#fbbf24]' : 'text-accent'} />
@@ -654,13 +642,13 @@ function MonteCarloModule({ ticker }: { ticker: string | null }) {
       </div>
       {loading ? <LoadingState message={`GENERATING ${Math.round(params.numSimulations / 1000)}K PATHS...`} /> : error ? <ErrorState message={error} /> : data && applied ? (
         <div className="space-y-2">
-          <ProMarketChart
-            ticker={applied.ticker}
-            mode="quant"
-            initialTimeframe={timeframeFromDays(applied.days * 3)}
-            className="min-h-[320px]"
-            quantOverlayPreset={{ monte: true, regression: false, timesfm: false, kalman: false, garch: false }}
-            quantParams={{ monteDays: applied.days, monteSimulations: applied.numSimulations }}
+          <AnimatedOverlayChart
+            currentPrice={data.currentPrice ?? 0}
+            forecast={(data.confidenceBands ?? []).slice(1).map((b: { p50: number }) => (data.currentPrice ?? 0) * (1 + b.p50))}
+            upper={(data.confidenceBands ?? []).slice(1).map((b: { p90: number }) => (data.currentPrice ?? 0) * (1 + b.p90))}
+            lower={(data.confidenceBands ?? []).slice(1).map((b: { p10: number }) => (data.currentPrice ?? 0) * (1 + b.p10))}
+            label={`MC P${applied.days}D (${applied.numSimulations.toLocaleString()} paths)`}
+            lineColor="#38bdf8"
           />
           <StatRow label="Median Price" value={`$${(data.endPricePercentiles?.p50 || 0).toFixed(2)}`} />
           <StatRow
@@ -1038,17 +1026,13 @@ function RegressionModule({ ticker }: { ticker: string | null }) {
       {loading ? <LoadingState /> : error ? <ErrorState message={error} /> : data && (
         <div className="space-y-2">
           {applied ? (
-            <ProMarketChart
-              ticker={applied.ticker}
-              mode="quant"
-              initialTimeframe={timeframeFromDays(applied.lookbackDays)}
-              className="min-h-[320px]"
-              quantOverlayPreset={{ monte: false, regression: true, timesfm: false, kalman: false, garch: false }}
-              quantParams={{
-                regressionLookbackDays: applied.lookbackDays,
-                regressionForecastDays: applied.forecastDays,
-                regressionConfidenceLevel: applied.confidenceLevel,
-              }}
+            <AnimatedOverlayChart
+              currentPrice={data.currentPrice ?? (data.forecast?.[0]?.price ?? 0)}
+              forecast={(data.forecast ?? []).map((f: { price: number }) => f.price)}
+              upper={(data.forecast ?? []).map((f: { upper95: number }) => f.upper95)}
+              lower={(data.forecast ?? []).map((f: { lower95: number }) => f.lower95)}
+              label={`OLS +${applied.forecastDays}D (${applied.confidenceLevel}% CI)`}
+              lineColor="#f59e0b"
             />
           ) : null}
           <StatRow label="Trend" value={data.trendDirection} color="text-bullish" />
@@ -1221,13 +1205,13 @@ function QuantPageContent() {
         </div>
         <div className="flex-1 overflow-y-auto custom-scrollbar p-2 space-y-1">
           {QUANT_MODULES.map(module => (
-            <button key={module.id} onClick={() => addWidget(module.id, module.name)} className="w-full group flex items-start gap-3 p-3 bg-white/[0.03] hover:bg-white/10 border border-white/10 hover:border-accent/40 transition-all text-left">
-              <div className="mt-0.5 p-1.5 bg-bg-tertiary border border-white/15 rounded-sm group-hover:border-accent/60 transition-colors">
-                <module.icon size={14} className="text-white/75 group-hover:text-accent" />
+            <button key={module.id} onClick={() => addWidget(module.id, module.name)} className="w-full group/btn flex items-start gap-3 p-3 bg-white/[0.03] hover:bg-accent/10 border border-white/10 hover:border-accent/50 transition-all text-left">
+              <div className="mt-0.5 p-1.5 bg-bg-tertiary border border-white/15 rounded-sm group-hover/btn:bg-accent/20 group-hover/btn:border-accent/60 transition-colors">
+                <module.icon size={14} className="text-text-muted group-hover/btn:text-accent transition-colors" />
               </div>
               <div className="min-w-0">
-                <h3 className="text-[10px] font-black text-white uppercase tracking-tighter truncate group-hover:text-accent">{module.name}</h3>
-                <p className="text-[8px] text-white/60 uppercase truncate mt-0.5">{module.description}</p>
+                <h3 className="text-[10px] font-black text-text-secondary uppercase tracking-tighter truncate group-hover/btn:text-white transition-colors">{module.name}</h3>
+                <p className="text-[8px] text-text-muted uppercase truncate mt-0.5 group-hover/btn:text-text-secondary transition-colors">{module.description}</p>
               </div>
             </button>
           ))}

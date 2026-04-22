@@ -979,10 +979,7 @@ export function ProMarketChart({
 
       const syncVisibleRange = () => {
         const range = chart.timeScale().getVisibleRange()
-        if (!range) {
-          setVisibleTimeRange((prev) => (prev === null ? prev : null))
-          return
-        }
+        if (!range) return
         const from = Number(range.from)
         const to = Number(range.to)
         setVisibleTimeRange((prev) => {
@@ -994,6 +991,7 @@ export function ProMarketChart({
       chart.timeScale().fitContent()
       syncVisibleRange()
       chart.timeScale().subscribeVisibleTimeRangeChange(() => {
+        if (cancelled) return
         syncVisibleRange()
         setChartVersion((current) => current + 1)
       })
@@ -1160,7 +1158,7 @@ export function ProMarketChart({
 
           <div className="relative overflow-hidden rounded-[24px] border border-white/10 bg-[#050b14]">
             <div ref={containerRef} className="h-[480px] w-full" />
-            <KalmanChartOverlay kalmanResult={quantOverlays.kalman ? overlayState.kalman : null} hydratedBars={hydratedBars} chartApi={chartRef.current} />
+            <KalmanChartOverlay kalmanResult={quantOverlays.kalman ? overlayState.kalman : null} hydratedBars={hydratedBars} chartApi={chartRef.current} chartVersion={chartVersion} />
 
             <div
               className={cn('absolute inset-0', drawingTool === 'none' ? 'pointer-events-none' : 'pointer-events-auto cursor-crosshair')}
