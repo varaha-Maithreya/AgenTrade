@@ -1,28 +1,19 @@
 'use client'
 
 import React, { useState, useEffect } from 'react'
-import { getSectorOverview, type SectorDetail, type SectorStockListMode } from '@/lib/api'
+import { getSectorOverview, type SectorDetail } from '@/lib/api'
 import { Loader2, AlertCircle, TrendingUp, TrendingDown, Activity, Globe } from 'lucide-react'
 import { formatPercent, formatPrice, changeColor, scoreColor } from '@/lib/utils'
 import { dispatchOpenWindow } from '@/lib/contexts/WorkspaceContext'
 
 interface Props {
   slug?: string
-  mode?: SectorStockListMode
 }
 
-export function SectorWindow({ slug, mode }: Props) {
+export function SectorWindow({ slug }: Props) {
   const [data, setData] = useState<SectorDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [stockListMode, setStockListMode] = useState<SectorStockListMode>(mode ?? 'dynamic')
-  const [viewMode, setViewMode] = useState<'movers' | 'volatile'>('movers')
-
-  useEffect(() => {
-    if (mode) {
-      setStockListMode(mode)
-    }
-  }, [mode])
 
   useEffect(() => {
     if (!slug) {
@@ -33,11 +24,11 @@ export function SectorWindow({ slug, mode }: Props) {
     }
     setLoading(true)
     setError(null)
-    getSectorOverview(slug, { mode: stockListMode, limit: 40 })
+    getSectorOverview(slug, { limit: 40 })
       .then(setData)
       .catch(err => setError(err.message))
       .finally(() => setLoading(false))
-  }, [slug, stockListMode])
+  }, [slug])
 
   if (loading) {
     return (
@@ -95,12 +86,7 @@ export function SectorWindow({ slug, mode }: Props) {
   const avgScore = typeof sector?.avgScore === 'number'
     ? sector.avgScore
     : (tickers.length ? tickers.reduce((acc, t) => acc + (t.finalScore ?? 50), 0) / tickers.length : 50)
-  const sortedTickers = [...tickers].sort((a, b) => {
-    if (viewMode === 'volatile') {
-      return Math.abs(b.changePct ?? 0) - Math.abs(a.changePct ?? 0)
-    }
-    return (b.changePct ?? 0) - (a.changePct ?? 0)
-  })
+  const sortedTickers = [...tickers].sort((a, b) => Math.abs(b.changePct ?? 0) - Math.abs(a.changePct ?? 0))
   const isPositive = (realtimeChange ?? 0) >= 0
 
   return (
@@ -140,36 +126,7 @@ export function SectorWindow({ slug, mode }: Props) {
         <div className="col-span-7 flex flex-col border-r border-white/5 overflow-hidden">
           <div className="px-4 py-2 bg-bg-header/50 border-b border-white/5 flex justify-between items-center shrink-0">
             <span className="text-[9px] font-black text-text-muted uppercase tracking-widest">Active Constituents</span>
-            <div className="flex items-center gap-2">
-              <div className="flex items-center gap-1">
-                <button
-                  onClick={() => setStockListMode('static')}
-                  className={`px-2 py-0.5 text-[8px] font-black uppercase border ${stockListMode === 'static' ? 'border-accent text-accent bg-accent/10' : 'border-white/10 text-text-muted'}`}
-                >
-                  Static
-                </button>
-                <button
-                  onClick={() => setStockListMode('dynamic')}
-                  className={`px-2 py-0.5 text-[8px] font-black uppercase border ${stockListMode === 'dynamic' ? 'border-accent text-accent bg-accent/10' : 'border-white/10 text-text-muted'}`}
-                >
-                  Dynamic
-                </button>
-              </div>
-              <span className="h-3 w-px bg-white/10" />
-              <button
-                onClick={() => setViewMode('movers')}
-                className={`px-2 py-0.5 text-[8px] font-black uppercase border ${viewMode === 'movers' ? 'border-accent text-accent bg-accent/10' : 'border-white/10 text-text-muted'}`}
-              >
-                Movers
-              </button>
-              <button
-                onClick={() => setViewMode('volatile')}
-                className={`px-2 py-0.5 text-[8px] font-black uppercase border ${viewMode === 'volatile' ? 'border-accent text-accent bg-accent/10' : 'border-white/10 text-text-muted'}`}
-              >
-                Volatile
-              </button>
-              <span className="text-[9px] font-mono text-accent">{sortedTickers.length} Assets</span>
-            </div>
+            <span className="text-[9px] font-mono text-accent">{sortedTickers.length} Assets</span>
           </div>
           <div className="flex-1 overflow-y-auto custom-scrollbar p-1">
             <table className="w-full text-left border-separate border-spacing-y-1">
@@ -178,7 +135,7 @@ export function SectorWindow({ slug, mode }: Props) {
                   <th className="px-3 py-1">Symbol</th>
                   <th className="px-3 py-1 text-right">Price</th>
                   <th className="px-3 py-1 text-right">Chg%</th>
-                  <th className="px-3 py-1 text-right">MF Score</th>
+                  <th className="px-3 py-1 text-right">Momentum ▼</th>
                   <th className="px-3 py-1"></th>
                 </tr>
               </thead>
@@ -198,8 +155,8 @@ export function SectorWindow({ slug, mode }: Props) {
                       {t.changePct >= 0 ? '+' : ''}{formatPercent(t.changePct)}
                     </td>
                     <td className="px-3 py-2 text-right">
-                      <span className={`text-[9px] font-black px-1.5 py-0.5 rounded-sm bg-black/20 ${scoreColor(t.finalScore ?? 50)}`}>
-                        {(t.finalScore ?? 50).toFixed(0)}
+                      <span className={`text-[9px] font-black px-1.5 py-0.5 rounded-sm bg-black/20 ${changeColor(t.changePct)}`}>
+                        {Math.abs(t.changePct).toFixed(2)}%
                       </span>
                     </td>
                     <td className="px-3 py-2 text-right">

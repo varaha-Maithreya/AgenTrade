@@ -125,15 +125,15 @@ def build_fallback_forecast(prices: np.ndarray, horizon: int) -> list[dict]:
 @app.get("/health")
 def health_check():
     import services.sentiment as _sent
-    finbert_ready = _sent.SENTIMENT_PIPELINE is not None
-    finbert_loading = _sent._loading
-    finbert_error = _sent._load_error
+    sentiment_ready = _sent.SENTIMENT_PIPELINE is not None
+    sentiment_loading = _sent._loading
+    sentiment_error = _sent._load_error
 
-    # Report degraded when FinBERT hasn't finished loading yet
+    # Report degraded when sentiment model hasn't finished loading yet
     # The Docker healthcheck start_period gives 90s for the model to load
-    if finbert_error:
+    if sentiment_error:
         status = "degraded"
-    elif finbert_loading:
+    elif sentiment_loading:
         status = "loading"
     else:
         status = "healthy"
@@ -142,9 +142,9 @@ def health_check():
         "status": status,
         "service": "agentrade-nlp",
         "models": {
-            "finbert": finbert_ready,
-            "finbert_loading": finbert_loading,
-            "finbert_error": finbert_error,
+            "sentiment": sentiment_ready,
+            "sentiment_loading": sentiment_loading,
+            "sentiment_error": sentiment_error,
             "timesfm": tfm is not None,
         }
     }

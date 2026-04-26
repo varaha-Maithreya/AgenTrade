@@ -4,8 +4,6 @@ import { Cron, CronExpression } from '@nestjs/schedule'
 import axios from 'axios'
 import { PrismaService } from '../prisma/prisma.service'
 
-const FMP_BASE = 'https://financialmodelingprep.com/api'
-
 @Injectable()
 export class FundamentalService {
   private readonly logger = new Logger(FundamentalService.name)

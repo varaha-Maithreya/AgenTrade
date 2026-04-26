@@ -2,6 +2,7 @@ import { Controller, Post, Body, Get, Query, Logger } from '@nestjs/common'
 import { ApiTags, ApiOperation } from '@nestjs/swagger'
 import { PriceService } from './price.service'
 import { PrismaService } from '../prisma/prisma.service'
+import { YahooService } from '../yahoo/yahoo.service'
 
 @ApiTags('prices')
 @Controller('api/prices')
@@ -11,6 +12,7 @@ export class PriceController {
   constructor(
     private readonly priceService: PriceService,
     private readonly prisma: PrismaService,
+    private readonly yahooService: YahooService,
   ) {}
 
   @ApiOperation({ summary: 'Seed price history for a ticker from Yahoo Finance via the NLP service' })
@@ -96,5 +98,13 @@ export class PriceController {
       select: { date: true },
     })
     return { ticker: ticker.toUpperCase(), count, latestDate: latest?.date ?? null }
+  }
+
+  @ApiOperation({ summary: 'Get pre-market and after-hours bars from Yahoo Finance' })
+  @Get('extended-hours')
+  async getExtendedHours(@Query('ticker') ticker: string) {
+    const t = (ticker ?? '').toUpperCase().trim()
+    if (!t) return { preMarket: [], postMarket: [], marketState: null }
+    return this.yahooService.getIntradayBars(t)
   }
 }

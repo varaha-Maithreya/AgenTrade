@@ -1,5 +1,6 @@
 # sentiment.py
-# Loads FinBERT lazily with SSL bypass so uvicorn starts immediately.
+# Loads mrm8488/distilroberta-finetuned-financial-news-sentiment-analysis lazily
+# with SSL bypass so uvicorn starts immediately.
 # SSL cert verification is disabled to work behind corporate proxies.
 
 import os
@@ -25,7 +26,7 @@ USE_FINETUNED = os.environ.get("USE_FINETUNED_MODEL", "").lower() == "true"
 if USE_FINETUNED and os.path.isdir(FINETUNE_DIR):
     MODEL_PATH = os.path.abspath(FINETUNE_DIR)
 else:
-    MODEL_PATH = "ProsusAI/finbert"
+    MODEL_PATH = "mrm8488/distilroberta-finetuned-financial-news-sentiment-analysis"
 
 SENTIMENT_PIPELINE = None
 _loading = False
@@ -35,7 +36,7 @@ _load_error = None
 def _load_model():
     global SENTIMENT_PIPELINE, _loading, _load_error
     _loading = True
-    print(f"Loading FinBERT model ({MODEL_PATH})... (this happens once at startup)")
+    print(f"Loading sentiment model ({MODEL_PATH})... (this happens once at startup)")
 
     # Patch Python's built-in SSL to skip certificate verification (corporate proxy)
     ssl._create_default_https_context = ssl._create_unverified_context  # type: ignore
@@ -81,10 +82,10 @@ def _load_model():
             return_all_scores=True,
             device=-1,
         )
-        print("FinBERT loaded successfully.")
+        print("Sentiment model loaded successfully.")
     except Exception as e:
         _load_error = str(e)
-        print(f"FinBERT load failed: {e}")
+        print(f"Sentiment model load failed: {e}")
     finally:
         _loading = False
 

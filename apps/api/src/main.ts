@@ -14,8 +14,10 @@ async function bootstrap() {
   const rawOrigins = process.env.CORS_ORIGIN || 'http://localhost:3000,http://web:3000'
   const allowedOrigins = rawOrigins.split(',').map(o => o.trim()).filter(Boolean)
   app.enableCors({
-    origin: allowedOrigins,
-    methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+    origin: true, // reflect request origin — safe for local Docker deployment
+    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-TRADER-KEY', 'mcp-session-id', 'Accept', 'Last-Event-ID'],
+    credentials: true,
   })
 
   if (process.env.SWAGGER_ENABLED !== 'false') {

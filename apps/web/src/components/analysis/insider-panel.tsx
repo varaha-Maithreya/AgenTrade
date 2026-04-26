@@ -6,10 +6,12 @@ interface Props {
 }
 
 export function InsiderPanel({ data }: Props) {
-  if (!data) {
+  if (!data || data.transactionCount === 0) {
     return (
       <div className="bg-bg-card border border-border rounded-lg p-4 h-full flex items-center justify-center">
-        <span className="text-xs text-text-muted">Insider data fetches daily at 9am</span>
+        <span className="text-xs text-text-muted">
+          {data ? 'No insider transactions in the last 90 days' : 'Insider data fetches daily at 9am'}
+        </span>
       </div>
     )
   }

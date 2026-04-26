@@ -242,11 +242,13 @@ Provide a concise synthesis (2-3 paragraphs) with key takeaways and risks.`
       }
 
       for (let i = 0; i < Math.min(links.length, limit); i++) {
+        let source = ''
+        try { source = new URL(links[i].url).hostname.replace('www.', '') } catch { source = links[i].url }
         results.push({
           title: links[i].title,
           url: links[i].url,
           snippet: snippets[i] || '',
-          source: new URL(links[i].url).hostname.replace('www.', ''),
+          source,
         })
       }
       return results

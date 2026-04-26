@@ -1,13 +1,31 @@
 import { Injectable } from '@nestjs/common'
 import { PrismaService } from '../prisma/prisma.service'
-import { SectorScraperService } from '../common/sector-scraper.service'
 import { FmpService } from '../fmp/fmp.service'
+
+/**
+ * Maps AgenTrade sector slugs → FMP's S&P 500 constituent sector strings.
+ * Source: https://site.financialmodelingprep.com/developer/docs/stable/sp-500-companies
+ */
+const SLUG_TO_SP500_SECTOR: Record<string, string> = {
+  technology:        'Information Technology',
+  finance:           'Financials',
+  healthcare:        'Health Care',
+  energy:            'Energy',
+  defense:           'Industrials',
+  consumer:          'Consumer Discretionary',
+  resources:         'Materials',
+  manufacturing:     'Industrials',
+  water_environment: 'Utilities',
+  food_agriculture:  'Consumer Staples',
+  shipping:          'Industrials',
+  communications:    'Communication Services',
+  real_estate:       'Real Estate',
+}
 
 @Injectable()
 export class OverviewService {
   constructor(
     private prisma: PrismaService,
-    private sectorScraper: SectorScraperService,
     private fmpService: FmpService,
   ) {}
 
@@ -88,43 +106,62 @@ export class OverviewService {
       if (!existing || mf.finalScore > existing.finalScore) mfByTicker.set(mf.ticker, mf)
     }
 
+    // Fetch sector performance snapshot and PE snapshot in parallel — 2 API calls total
+    const [perfSnapshot, peSnapshot] = await Promise.all([
+      this.fmpService.getSectorPerformanceSnapshot().catch(() => []),
+      this.fmpService.getSectorPeSnapshot().catch(() => []),
+    ])
+
+    // Build lookup maps from FMP sector name → data
+    // FMP returns multiple rows per sector (one per exchange) — average them
+    const perfByFmpSector = new Map<string, number>()
+    for (const row of perfSnapshot) {
+      const key = row.sector.toLowerCase()
+      const existing = perfByFmpSector.get(key)
+      perfByFmpSector.set(key, existing !== undefined ? (existing + row.averageChange) / 2 : row.averageChange)
+    }
+    const peByFmpSector = new Map<string, number>()
+    for (const row of peSnapshot) {
+      const key = row.sector.toLowerCase()
+      const existing = peByFmpSector.get(key)
+      peByFmpSector.set(key, existing !== undefined ? (existing + row.pe) / 2 : row.pe)
+    }
+
     const sectorHeatmap = await Promise.all(sectors.map(async (sector) => {
       const sectorTickers = sector.companies.map((c) => c.ticker)
       const sectorSignals = signals.filter((s) => sectorTickers.includes(s.ticker))
 
-      // In-memory lookup — no DB query per sector
+      // In-memory MF lookup
       const topMF = sectorTickers
         .map(ticker => mfByTicker.get(ticker))
         .filter((mf): mf is NonNullable<typeof mf> => mf !== undefined)
         .reduce((best, mf) => (!best || mf.finalScore > best.finalScore ? mf : best), null as { ticker: string; finalScore: number; finalLabel: string | null } | null)
 
-      // ── Weighted Sector Sentiment ───────────────────────────
+      // Weighted sector sentiment
       let sTotalWeight = 0
       let sWeightedSum = 0
-      
       sectorSignals.forEach(s => {
         let weight = 1.0
         const severity = s.article?.eventSeverity?.toLowerCase()
         if (severity === 'critical') weight = 4.0
         else if (severity === 'high') weight = 2.5
         else if (severity === 'medium') weight = 1.2
-
         const ageHours = (now - s.generatedAt.getTime()) / (1000 * 60 * 60)
         const decay = Math.exp(-0.04 * ageHours)
-
         const finalWeight = weight * decay
         sWeightedSum += s.score * finalWeight
         sTotalWeight += finalWeight
       })
+      const avgScore = sTotalWeight > 0 ? Math.round(sWeightedSum / sTotalWeight) : 50
 
-      const avgScore = sTotalWeight > 0
-        ? Math.round(sWeightedSum / sTotalWeight)
-        : 50
+      // Match this sector to FMP's taxonomy via SLUG_TO_SP500_SECTOR
+      const fmpSectorName = SLUG_TO_SP500_SECTOR[sector.slug] ?? ''
+      const realtimeChange = perfByFmpSector.get(fmpSectorName.toLowerCase()) ?? null
+      const pe = peByFmpSector.get(fmpSectorName.toLowerCase()) ?? null
 
-      const direction =
-        avgScore >= 60 ? 'bullish' :
-        avgScore <= 40 ? 'bearish' :
-        'neutral'
+      const direction = realtimeChange !== null
+        ? (realtimeChange > 0.3 ? 'bullish' : realtimeChange < -0.3 ? 'bearish' : 'neutral')
+        : (avgScore >= 60 ? 'bullish' : avgScore <= 40 ? 'bearish' : 'neutral')
 
       return {
         sectorId: sector.slug,
@@ -137,41 +174,10 @@ export class OverviewService {
         companyCount: sector.companies.length,
         topTicker: topMF?.ticker || sectorSignals[0]?.ticker || sector.companies[0]?.ticker || null,
         topScore: topMF?.finalScore || sectorSignals[0]?.score || null,
-        realtimeChange: null,
+        realtimeChange,
+        pe,
       }
     }))
-
-    // Try FMP sector performance first (reliable), fall back to Yahoo scraper
-    let realtimeSectors = await this.sectorScraper.getSectorPerformances().catch(() => [])
-    
-    // If Yahoo scraper returned no data or all zeros, try FMP
-    const hasRealData = realtimeSectors.some(s => s.changePercent !== 0)
-    if (!hasRealData && this.fmpService.isConfigured()) {
-      try {
-        const fmpSectors = await this.fmpService.getSectorPerformance()
-        if (Array.isArray(fmpSectors) && fmpSectors.length > 0) {
-          realtimeSectors = fmpSectors.map((s: any) => ({
-            sector: s.sector || s.name || '',
-            changePercent: Number(s.changesPercentage ?? s.change ?? 0),
-            tickers: [],
-          }))
-        }
-      } catch { /* FMP also failed — proceed without realtime data */ }
-    }
-    
-    if (realtimeSectors.length > 0) {
-      for (const realtime of realtimeSectors) {
-        const sector = sectorHeatmap.find(s => 
-          s.sectorName.toLowerCase().includes(realtime.sector.toLowerCase().split(' ')[0])
-        )
-        if (sector) {
-          sector.realtimeChange = realtime.changePercent
-          if (realtime.tickers[0]) {
-            sector.topTicker = sector.topTicker || realtime.tickers[0].ticker
-          }
-        }
-      }
-    }
 
     const macroArticles = await this.prisma.article.findMany({
       where: {
@@ -202,86 +208,11 @@ export class OverviewService {
     }
   }
 
-  async getSectorCompanies(slug: string, mode: 'static' | 'dynamic' = 'static', limit = 20) {
+  async getSectorCompanies(slug: string, _mode?: string, limit = 20) {
     if (slug === 'miscellaneous') {
       return this.getMiscellaneousMarketMovers()
     }
-
-    if (mode === 'dynamic') {
-      const dynamic = await this.getSectorCompaniesDynamic(slug, limit)
-      if (dynamic) return dynamic
-    }
-
-    return this.getSectorCompaniesStatic(slug)
-  }
-
-  private async getSectorCompaniesStatic(slug: string) {
-
-    const since = new Date(Date.now() - 24 * 60 * 60 * 1000)
-
-    const sector = await this.prisma.sector.findUnique({
-      where: { slug },
-      include: {
-        companies: {
-          where: { isActive: true },
-          include: {
-            signals: {
-              where: {
-                generatedAt: { gte: since },
-              },
-              orderBy: { generatedAt: 'desc' },
-              take: 1,
-            },
-            quotes: {
-              orderBy: { fetchedAt: 'desc' },
-              take: 1,
-            },
-            multiFactorScores: {
-              orderBy: { computedAt: 'desc' },
-              take: 1,
-            },
-          },
-          orderBy: { ticker: 'asc' },
-        },
-      },
-    })
-
-    if (!sector) return null
-
-    const companies = sector.companies.map((company) => {
-      const quote = company.quotes[0]
-      const price = quote?.price ?? null
-      const prevClose = quote?.prevClose ?? null
-      const storedChangePct = quote?.changePct ?? null
-      const changePct = (storedChangePct !== null && storedChangePct !== 0)
-        ? storedChangePct
-        : (price != null && prevClose != null && prevClose !== 0
-          ? ((price - prevClose) / prevClose) * 100
-          : storedChangePct)
-      return {
-      ticker: company.ticker,
-      name: company.name,
-      score: company.signals[0]?.score ?? 50,
-      label: company.signals[0]?.label ?? 'WATCH',
-      signalSummary:
-        company.signals[0]?.explanation ||
-        'No recent signals',
-      price,
-      changePct,
-      finalScore: company.multiFactorScores[0]?.finalScore ?? 50,
-      finalLabel: company.multiFactorScores[0]?.finalLabel ?? 'WATCH',
-    }
-    })
-
-    return {
-      sector: {
-        id: sector.id,
-        name: sector.name,
-        slug: sector.slug,
-        description: sector.description,
-      },
-      companies,
-    }
+    return this.getSectorCompaniesDynamic(slug, limit)
   }
 
   private async getSectorCompaniesDynamic(slug: string, limit: number) {
@@ -291,102 +222,49 @@ export class OverviewService {
     })
     if (!sector) return null
 
-    const raw = await this.fmpService.getStockScreener({
-      sector: sector.name,
-      isEtf: false,
-      isFund: false,
-      limit: Math.max(limit * 4, 60),
-    }).catch(() => [])
+    // Fetch S&P 500 constituents (cached 24 h in FmpService).
+    // Filter to the companies in this sector — no hardcoded ticker lists.
+    const fmpSectorName = SLUG_TO_SP500_SECTOR[slug]
+    const constituents: any[] = await this.fmpService.getSp500Constituents().catch(() => [])
 
-    const rows = Array.isArray(raw) ? raw : []
-    const candidates = rows
-      .map((r: any) => ({
-        ticker: String(r.symbol ?? r.ticker ?? '').toUpperCase(),
-        name: r.companyName ?? r.name ?? '',
-        price: Number(r.price ?? 0),
-        changePct: Number(r.changesPercentage ?? r.changePercent ?? r.changePct ?? 0),
-        marketCap: Number(r.marketCap ?? 0),
-      }))
-      .filter((r) => r.ticker.length > 0)
+    let sectorTickers: string[] = constituents
+      .filter(c => fmpSectorName && (c.sector ?? '').toLowerCase() === fmpSectorName.toLowerCase())
+      .map(c => String(c.symbol ?? '').toUpperCase())
+      .filter(Boolean)
 
-    if (candidates.length === 0) {
-      const localSince = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
-      const localCompanies = await this.prisma.company.findMany({
-        where: { isActive: true, sector: { slug } },
-        include: {
-          quotes: {
-            orderBy: { fetchedAt: 'desc' },
-            take: 1,
-          },
-          signals: {
-            where: { generatedAt: { gte: localSince } },
-            orderBy: { generatedAt: 'desc' },
-            take: 1,
-          },
-          multiFactorScores: {
-            orderBy: { computedAt: 'desc' },
-            take: 1,
-          },
-        },
+    // If the slug has no SP500 mapping or no constituents matched, fall back to
+    // companies already in the DB for this sector (still no hardcoded list).
+    if (sectorTickers.length === 0) {
+      const dbSector = await this.prisma.sector.findUnique({
+        where: { slug },
+        include: { companies: { where: { isActive: true }, select: { ticker: true } } },
       })
+      sectorTickers = dbSector?.companies.map(c => c.ticker) ?? []
+    }
 
-      const rankedLocal = localCompanies.map((company) => {
-        const quote = company.quotes[0]
-        const price = quote?.price ?? null
-        const prevClose = quote?.prevClose ?? null
-        const storedChangePct = quote?.changePct ?? 0
-        const changePct = (storedChangePct !== 0)
-          ? storedChangePct
-          : (price != null && prevClose != null && prevClose !== 0
-            ? ((price - prevClose) / prevClose) * 100
-            : 0)
-        const mf = company.multiFactorScores[0]
-        const signal = company.signals[0]
-        const mfScore = mf?.finalScore ?? 50
-        const signalScore = signal?.score ?? 50
-        const momentum = Math.max(-12, Math.min(12, changePct))
-        const rankScore = mfScore * 0.65 + signalScore * 0.25 + (50 + momentum * 2) * 0.1
-        return {
-          ticker: company.ticker,
-          name: company.name,
-          score: signalScore,
-          label: signal?.label ?? (changePct > 0 ? 'BUY' : changePct < 0 ? 'SELL' : 'WATCH'),
-          signalSummary: signal?.explanation ?? `Dynamic sector selection (${sector.name})`,
-          price,
-          changePct,
-          finalScore: Math.max(0, Math.min(100, Number(rankScore.toFixed(2)))),
-          finalLabel:
-            rankScore >= 75 ? 'STRONG BUY' :
-            rankScore >= 60 ? 'BUY' :
-            rankScore <= 30 ? 'STRONG SELL' :
-            rankScore <= 40 ? 'SELL' :
-            'WATCH',
-          _rankScore: rankScore,
-          _marketCap: quote?.marketCap ?? 0,
-        }
-      })
-
-      rankedLocal.sort((a, b) => {
-        if (b._rankScore !== a._rankScore) return b._rankScore - a._rankScore
-        return b._marketCap - a._marketCap
-      })
-
+    if (sectorTickers.length === 0) {
       return {
-        sector: {
-          id: sector.id,
-          name: sector.name,
-          slug: sector.slug,
-          description: `${sector.description} (dynamic mode)`,
-        },
-        companies: rankedLocal.slice(0, limit).map(({ _rankScore, _marketCap, ...item }) => item),
+        sector: { id: sector.id, name: sector.name, slug: sector.slug, description: sector.description },
+        companies: [],
+        tickers: [],
       }
     }
 
-    const tickers = [...new Set(candidates.map((c) => c.ticker))]
+    // Fetch live quotes via exchange batch (NYSE + NASDAQ = 2 calls, then filter).
+    // Falls back to individual parallel calls only if both batch calls fail.
+    const liveQuotes = await this.fmpService.getQuotesForTickers(sectorTickers)
+
     const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
-    const companies = await this.prisma.company.findMany({
-      where: { ticker: { in: tickers } },
+
+    // Enrich with DB signals & multifactor scores (where available)
+    const tickersToEnrich = liveQuotes.length > 0
+      ? liveQuotes.map(q => q.ticker)
+      : sectorTickers
+
+    const dbCompanies = await this.prisma.company.findMany({
+      where: { ticker: { in: tickersToEnrich } },
       include: {
+        quotes: { orderBy: { fetchedAt: 'desc' }, take: 1 },
         signals: {
           where: { generatedAt: { gte: since } },
           orderBy: { generatedAt: 'desc' },
@@ -398,49 +276,77 @@ export class OverviewService {
         },
       },
     })
-    const companyMap = new Map(companies.map((c) => [c.ticker, c]))
+    const dbMap = new Map(dbCompanies.map(c => [c.ticker, c]))
 
-    const ranked = candidates.map((c) => {
-      const existing = companyMap.get(c.ticker)
-      const mf = existing?.multiFactorScores?.[0]
-      const signal = existing?.signals?.[0]
-      const mfScore = mf?.finalScore ?? 50
-      const signalScore = signal?.score ?? 50
-      const momentum = Math.max(-12, Math.min(12, c.changePct))
-      const rankScore = mfScore * 0.65 + signalScore * 0.25 + (50 + momentum * 2) * 0.1
-      return {
-        ticker: c.ticker,
-        name: existing?.name ?? c.name ?? c.ticker,
-        score: signalScore,
-        label: signal?.label ?? (c.changePct > 0 ? 'BUY' : c.changePct < 0 ? 'SELL' : 'WATCH'),
-        signalSummary: signal?.explanation ?? `Dynamic sector selection (${sector.name})`,
-        price: c.price || null,
-        changePct: c.changePct,
-        finalScore: Math.max(0, Math.min(100, Number(rankScore.toFixed(2)))),
-        finalLabel:
-          rankScore >= 75 ? 'STRONG BUY' :
-          rankScore >= 60 ? 'BUY' :
-          rankScore <= 30 ? 'STRONG SELL' :
-          rankScore <= 40 ? 'SELL' :
-          'WATCH',
-        _rankScore: rankScore,
-        _marketCap: c.marketCap,
-      }
-    })
+    let mapped: Array<{
+      ticker: string; name: string; score: number; label: string
+      signalSummary: string; price: number | null; changePct: number
+      finalScore: number; finalLabel: string
+      _changePct: number; _marketCap: number
+    }>
 
-    ranked.sort((a, b) => {
-      if (b._rankScore !== a._rankScore) return b._rankScore - a._rankScore
-      return b._marketCap - a._marketCap
-    })
+    if (liveQuotes.length > 0) {
+      mapped = liveQuotes.map(q => {
+        const db = dbMap.get(q.ticker)
+        const signal = db?.signals?.[0]
+        const mf = db?.multiFactorScores?.[0]
+        return {
+          ticker: q.ticker,
+          name: db?.name ?? q.name,
+          score: signal?.score ?? 50,
+          label: signal?.label ?? (q.changePct > 0 ? 'BUY' : q.changePct < 0 ? 'SELL' : 'WATCH'),
+          signalSummary: signal?.explanation ?? `Live constituent — ${sector.name}`,
+          price: q.price || null,
+          changePct: q.changePct,
+          finalScore: mf?.finalScore ?? 50,
+          finalLabel: mf?.finalLabel ?? (q.changePct > 0 ? 'BUY' : q.changePct < 0 ? 'SELL' : 'WATCH'),
+          _changePct: q.changePct,
+          _marketCap: q.marketCap,
+        }
+      })
+    } else {
+      // All FMP quote calls failed — use stored DB quotes
+      mapped = dbCompanies.map(company => {
+        const quote = company.quotes[0]
+        const price = quote?.price ?? null
+        const prevClose = quote?.prevClose ?? null
+        const storedPct = quote?.changePct ?? 0
+        const changePct = storedPct !== 0
+          ? storedPct
+          : (price != null && prevClose != null && prevClose !== 0
+            ? ((price - prevClose) / prevClose) * 100
+            : 0)
+        const signal = company.signals[0]
+        const mf = company.multiFactorScores[0]
+        return {
+          ticker: company.ticker,
+          name: company.name,
+          score: signal?.score ?? 50,
+          label: signal?.label ?? (changePct > 0 ? 'BUY' : changePct < 0 ? 'SELL' : 'WATCH'),
+          signalSummary: signal?.explanation ?? `Stored quote — ${sector.name}`,
+          price,
+          changePct,
+          finalScore: mf?.finalScore ?? 50,
+          finalLabel: mf?.finalLabel ?? (changePct > 0 ? 'BUY' : changePct < 0 ? 'SELL' : 'WATCH'),
+          _changePct: changePct,
+          _marketCap: quote?.marketCap ?? 0,
+        }
+      })
+    }
 
+    // Sort by live momentum — biggest movers first
+    mapped.sort((a, b) => Math.abs(b._changePct) - Math.abs(a._changePct) || b._marketCap - a._marketCap)
+
+    const sliced = mapped.slice(0, limit).map(({ _changePct, _marketCap, ...item }) => item)
     return {
       sector: {
         id: sector.id,
         name: sector.name,
         slug: sector.slug,
-        description: `${sector.description} (dynamic mode)`,
+        description: sector.description,
       },
-      companies: ranked.slice(0, limit).map(({ _rankScore, _marketCap, ...item }) => item),
+      companies: sliced,
+      tickers: sliced,
     }
   }
 

@@ -78,6 +78,9 @@ model StockQuote {
   marketCap    Float?
   week52High   Float?
   week52Low    Float?
+  preMarketPrice   Float?
+  afterHoursPrice  Float?
+  isExtendedHours  Boolean  @default(false)
   source       String   @default("finnhub")
   fetchedAt    DateTime @default(now())
   isMarketOpen Boolean  @default(false)

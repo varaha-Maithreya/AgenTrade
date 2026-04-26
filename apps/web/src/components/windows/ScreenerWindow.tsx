@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from 'react'
 import {
-  TrendingUp, TrendingDown, BarChart2, Search, RefreshCw, ChevronRight,
+  TrendingUp, TrendingDown, BarChart2, BarChart3, Search, RefreshCw, ChevronRight,
   Star, Zap, Activity, Target, DollarSign, Calendar, Flame, ArrowUpRight, ArrowDownRight,
+  Moon, Sunrise,
 } from 'lucide-react'
 import { cn, formatPrice, formatScore, scoreColor, scoreBgColor } from '@/lib/utils'
 import type { MultiFactorEntry } from '@/lib/api'
@@ -76,32 +77,60 @@ const SECTIONS: Section[] = [
     extraCol: { key: 'confidence', label: 'Confidence', color: () => 'text-[var(--accent)]' },
   },
   {
-    id: 'iv', title: 'Highest Implied Volatility', icon: <Activity className="w-4 h-4" />,
-    description: 'Options market expects big moves',
+    id: 'iv', title: 'High Beta Stocks', icon: <Activity className="w-4 h-4" />,
+    description: 'Volatile stocks with beta > 1.5',
     endpoint: '/api/screener/high-iv',
-    emptyMsg: 'No IV data. Options flow pipeline needed.',
-    extraCol: { key: 'iv', label: 'IV', color: (v) => Number(v) > 50 ? 'text-[var(--bearish)]' : 'text-[var(--caution)]' },
+    emptyMsg: 'No high beta stocks found.',
+    extraCol: { key: 'beta', label: 'Beta', color: (v) => Number(v) > 2 ? 'text-[var(--bearish)]' : 'text-[var(--caution)]' },
   },
   {
-    id: 'optvol', title: 'Highest Options Volume', icon: <Flame className="w-4 h-4" />,
-    description: 'Unusual options activity today',
+    id: 'optvol', title: 'Top Dividend Stocks', icon: <Flame className="w-4 h-4" />,
+    description: 'Large-cap dividend payers by annual yield',
     endpoint: '/api/screener/options-volume',
-    emptyMsg: 'No options flow data today.',
-    extraCol: { key: 'optionsVolume', label: 'Opt Vol' },
+    emptyMsg: 'No dividend stocks found.',
+    extraCol: { key: 'dividend', label: 'Div $', color: () => 'text-[var(--bullish)]' },
   },
   {
-    id: 'dividend', title: 'Value / Low P/E', icon: <DollarSign className="w-4 h-4" />,
-    description: 'Low P/E — potential value plays',
+    id: 'dividend', title: 'Value Stocks (Dividend)', icon: <DollarSign className="w-4 h-4" />,
+    description: 'Dividend-paying value stocks by yield',
     endpoint: '/api/screener/dividend',
-    emptyMsg: 'No value stocks found.',
-    extraCol: { key: 'peRatio', label: 'P/E', color: () => 'text-[var(--bullish)]' },
+    emptyMsg: 'No dividend value stocks found.',
+    extraCol: { key: 'dividend', label: 'Div $', color: () => 'text-[var(--bullish)]' },
   },
   {
-    id: 'volume', title: 'Highest Volume Ratio', icon: <BarChart2 className="w-4 h-4" />,
-    description: 'Unusually high volume vs average',
+    id: 'volume', title: 'Most Active Today', icon: <BarChart2 className="w-4 h-4" />,
+    description: 'Highest trading volume right now',
     endpoint: '/api/screener/volume',
-    emptyMsg: 'No volume data.',
-    extraCol: { key: 'volumeRatio', label: 'Vol Ratio', color: (v) => Number(v) > 2 ? 'text-[var(--bullish)]' : 'text-[var(--text-muted)]' },
+    emptyMsg: 'No active stocks — market may be closed.',
+    extraCol: { key: 'volumeRatio', label: 'Volume', color: () => 'text-[var(--text-muted)]' },
+  },
+  {
+    id: 'premarket', title: 'Pre-Market Movers', icon: <Sunrise className="w-4 h-4" />,
+    description: 'Active before 9:30am ET — empty during regular hours',
+    endpoint: '/api/screener/premarket',
+    emptyMsg: 'No pre-market data — only available before market open.',
+    extraCol: { key: 'preMarketPrice', label: 'Pre Mkt', color: (v) => Number(v) > 0 ? 'text-[var(--text-secondary)]' : 'text-[var(--text-muted)]' },
+  },
+  {
+    id: 'afterhours', title: 'After-Hours Movers', icon: <Moon className="w-4 h-4" />,
+    description: 'Active after 4pm ET — empty during regular hours',
+    endpoint: '/api/screener/afterhours',
+    emptyMsg: 'No after-hours data — only available after market close.',
+    extraCol: { key: 'postMarketPrice', label: 'AH Price', color: (v) => Number(v) > 0 ? 'text-[var(--text-secondary)]' : 'text-[var(--text-muted)]' },
+  },
+  {
+    id: 'premarket-volume', title: 'Most Active Pre-Market', icon: <BarChart3 className="w-4 h-4" />,
+    description: 'Highest session volume before 9:30am ET',
+    endpoint: '/api/screener/premarket-volume',
+    emptyMsg: 'No pre-market volume data — only available before market open.',
+    extraCol: { key: 'preMarketPrice', label: 'Pre Mkt', color: (v) => Number(v) > 0 ? 'text-[var(--text-secondary)]' : 'text-[var(--text-muted)]' },
+  },
+  {
+    id: 'afterhours-volume', title: 'Most Active After-Hours', icon: <BarChart3 className="w-4 h-4" />,
+    description: 'Highest session volume after 4pm ET',
+    endpoint: '/api/screener/afterhours-volume',
+    emptyMsg: 'No after-hours volume data — only available after market close.',
+    extraCol: { key: 'postMarketPrice', label: 'AH Price', color: (v) => Number(v) > 0 ? 'text-[var(--text-secondary)]' : 'text-[var(--text-muted)]' },
   },
 ]
 

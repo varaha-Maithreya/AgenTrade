@@ -1,6 +1,7 @@
 # evaluate.py
-# Evaluates the fine-tuned FinBERT on the test set, compares against the
-# base (unfine-tuned) ProsusAI/finbert, and writes a JSON report + confusion
+# Evaluates the fine-tuned model on the test set, compares against the
+# base (unfine-tuned) mrm8488/distilroberta-finetuned-financial-news-sentiment-analysis,
+# and writes a JSON report + confusion
 # matrix PNG.
 
 import json
@@ -37,7 +38,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 DATA_DIR = SCRIPT_DIR / "data"
 OUTPUT_DIR = SCRIPT_DIR / "output"
 FINETUNED_DIR = OUTPUT_DIR / "finetuned_model"
-BASE_MODEL = "ProsusAI/finbert"
+BASE_MODEL = "mrm8488/distilroberta-finetuned-financial-news-sentiment-analysis"
 
 LABELS = ["negative", "neutral", "positive"]
 LABEL2ID = {l: i for i, l in enumerate(LABELS)}

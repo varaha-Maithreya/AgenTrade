@@ -17,9 +17,10 @@ import { WebullModule } from '../webull/webull.module'
 import { DataSourceModule } from '../data-sources/data-source.module'
 import { KnowledgeModule } from '../knowledge/knowledge.module'
 import { ScreenerModule } from '../screener/screener.module'
+import { FmpModule } from '../fmp/fmp.module'
 
 @Module({
-  imports:     [ConfigModule, LlmModule, QuantModule, RiskModule, InsiderModule, CausalModule, FredModule, SearchModule, WebullModule, DataSourceModule, KnowledgeModule, ScreenerModule],
+  imports:     [ConfigModule, LlmModule, QuantModule, RiskModule, InsiderModule, CausalModule, FredModule, SearchModule, WebullModule, DataSourceModule, KnowledgeModule, ScreenerModule, FmpModule],
   controllers: [ChatController, McpController],
   providers:   [ChatService, MemoryService, BenchmarkService, PrismaService],
   exports:     [ChatService, MemoryService, BenchmarkService],

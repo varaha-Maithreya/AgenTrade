@@ -76,6 +76,7 @@ export interface SectorHeat {
   signalCount?: number
   direction: string
   realtimeChange?: number | null
+  pe?: number | null
   topTicker?: string | null
   topScore?: number | null
 }
@@ -145,6 +146,9 @@ export interface StockQuote {
   low: number
   prevClose: number
   volume: number | null
+  preMarketPrice?: number | null
+  afterHoursPrice?: number | null
+  isExtendedHours?: boolean
 }
 
 export interface ScreenerRow {
@@ -1144,22 +1148,14 @@ export interface SectorDetail {
   relatedMacro?: any[]
 }
 
-export type SectorStockListMode = 'static' | 'dynamic'
-
 export function getSectorOverview(
   slug: string,
-  options: { mode?: SectorStockListMode; limit?: number } = {},
+  options: { limit?: number } = {},
 ): Promise<SectorDetail> {
   const query = new URLSearchParams()
-
-  if (options.mode) {
-    query.set('mode', options.mode)
-  }
-
   if (typeof options.limit === 'number') {
     query.set('limit', String(options.limit))
   }
-
   const suffix = query.toString()
   return fetchAPI<SectorDetail>(`/overview/sector/${slug}${suffix ? `?${suffix}` : ''}`)
 }
@@ -1177,6 +1173,26 @@ export interface FmpIntradayBar {
   low: number
   close: number
   volume: number
+}
+
+export interface ExtendedHoursBar {
+  time: number   // Unix UTC seconds
+  open: number
+  high: number
+  low: number
+  close: number
+  volume: number
+}
+
+export interface ExtendedHoursBars {
+  preMarket: ExtendedHoursBar[]
+  postMarket: ExtendedHoursBar[]
+  marketState: string | null
+}
+
+export async function getExtendedHoursBars(ticker: string): Promise<ExtendedHoursBars> {
+  const data = await fetchAPI<ExtendedHoursBars>(`/prices/extended-hours?ticker=${encodeURIComponent(ticker.toUpperCase())}`)
+  return data ?? { preMarket: [], postMarket: [], marketState: null }
 }
 
 export async function getFmpRealtimeChart(symbol: string, interval: '1min' | '5min' | '15min' | '30min' | '1hour' | '4hour' = '1min', limit = 390): Promise<FmpIntradayBar[]> {
@@ -1321,6 +1337,22 @@ export async function getScreenerHighDividend(limit = 10): Promise<ScreenerRow[]
 
 export async function getScreenerHighVolume(limit = 10): Promise<ScreenerRow[]> {
   return fetchAPI(`/screener/volume?limit=${Math.min(limit, 100)}`)
+}
+
+export async function getScreenerPreMarket(limit = 10): Promise<ScreenerRow[]> {
+  return fetchAPI(`/screener/premarket?limit=${Math.min(limit, 100)}`)
+}
+
+export async function getScreenerAfterHours(limit = 10): Promise<ScreenerRow[]> {
+  return fetchAPI(`/screener/afterhours?limit=${Math.min(limit, 100)}`)
+}
+
+export async function getScreenerPreMarketVolume(limit = 10): Promise<ScreenerRow[]> {
+  return fetchAPI(`/screener/premarket-volume?limit=${Math.min(limit, 100)}`)
+}
+
+export async function getScreenerAfterHoursVolume(limit = 10): Promise<ScreenerRow[]> {
+  return fetchAPI(`/screener/afterhours-volume?limit=${Math.min(limit, 100)}`)
 }
 
 export async function getScreenerHighestVolatility(

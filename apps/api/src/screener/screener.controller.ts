@@ -64,4 +64,24 @@ export class ScreenerController {
         : 'combined'
     return this.service.getHighestVolatility(clampedLimit, selectedUniverse)
   }
+
+  @Get('premarket')
+  getPreMarketMovers(@Query('limit') limit?: string) {
+    return this.service.getPreMarketMovers(limit ? parseInt(limit) : 10)
+  }
+
+  @Get('afterhours')
+  getAfterHoursMovers(@Query('limit') limit?: string) {
+    return this.service.getAfterHoursMovers(limit ? parseInt(limit) : 10)
+  }
+
+  @Get('premarket-volume')
+  getMostActivePreMarket(@Query('limit') limit?: string) {
+    return this.service.getMostActivePreMarket(limit ? parseInt(limit) : 10)
+  }
+
+  @Get('afterhours-volume')
+  getMostActiveAfterHours(@Query('limit') limit?: string) {
+    return this.service.getMostActiveAfterHours(limit ? parseInt(limit) : 10)
+  }
 }

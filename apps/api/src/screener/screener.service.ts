@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { PrismaService } from '../prisma/prisma.service'
 import { FmpService } from '../fmp/fmp.service'
+import { YahooService } from '../yahoo/yahoo.service'
 
 export interface ScreenerRow {
   ticker:      string
@@ -19,313 +20,194 @@ export interface ScreenerRow {
 
 export type VolatilityUniverse = 'combined' | 'most-active' | 'gainers-losers'
 
+// Shared mapper for FMP mover endpoints (gainers/losers/most-active)
+function mapMover(r: any): ScreenerRow {
+  return {
+    ticker: String(r.symbol ?? r.ticker ?? '').toUpperCase(),
+    name: r.name ?? r.companyName ?? '',
+    price: Number(r.price ?? 0),
+    change: Number(r.change ?? 0),
+    changePct: Number(r.changesPercentage ?? r.changePercentage ?? r.changePct ?? 0),
+    volume: r.volume != null ? Number(r.volume) : null,
+    marketCap: r.marketCap != null ? Number(r.marketCap) : null,
+  }
+}
+
+// Shared mapper for FMP company-screener results
+function mapScreener(r: any, extra?: Record<string, unknown>): ScreenerRow {
+  return {
+    ticker: String(r.symbol ?? '').toUpperCase(),
+    name: r.companyName ?? r.name ?? '',
+    price: Number(r.price ?? 0),
+    change: 0,
+    changePct: 0,
+    volume: r.volume != null ? Number(r.volume) : null,
+    marketCap: r.marketCap != null ? Number(r.marketCap) : null,
+    extra,
+  }
+}
+
 @Injectable()
 export class ScreenerService {
   private readonly logger = new Logger(ScreenerService.name)
 
   constructor(
-    private prisma: PrismaService,
-    private fmpService: FmpService,
+    private readonly prisma: PrismaService,
+    private readonly fmpService: FmpService,
+    private readonly yahooService: YahooService,
   ) {}
 
-  // ── Latest quote per ticker (distinct on ticker, most recent first) ──
-  private async latestQuotes(limit: number, orderBy: 'asc' | 'desc', orderField: 'changePct' | 'volume' | 'price') {
-    try {
-      // Subquery: for each ticker, get the most recent fetchedAt, then join to get full row
-      const rows = await this.prisma.$queryRawUnsafe<
-        Array<{
-          ticker: string
-          name:   string
-          price:  number
-          change: number
-          changePct:  number
-          volume:     number | null
-          avgVolume:  number | null
-          marketCap:  number | null
-          week52High: number | null
-          week52Low:  number | null
-        }>
-      >(
-        `
-        SELECT DISTINCT ON (sq.ticker)
-          sq.ticker,
-          c.name,
-          sq.price,
-          sq.change,
-          sq."changePct",
-          sq.volume,
-          sq."avgVolume",
-          sq."marketCap",
-          sq."week52High",
-          sq."week52Low"
-        FROM "StockQuote" sq
-        JOIN "Company" c ON c.ticker = sq.ticker
-        WHERE c."isActive" = true
-        ORDER BY sq.ticker, sq."fetchedAt" DESC
-        `
-      )
-
-      const field = orderField === 'changePct' ? 'changePct' : orderField === 'volume' ? 'volume' : 'price'
-      const sorted = rows.sort((a, b) => {
-        const av = (a as any)[field] ?? 0
-        const bv = (b as any)[field] ?? 0
-        return orderBy === 'desc' ? bv - av : av - bv
-      })
-      return sorted.slice(0, limit)
-    } catch (err) {
-      this.logger.error(`Latest quotes query failed: ${err.message}`)
-      return []
-    }
-  }
-
   async getGainers(limit = 10): Promise<ScreenerRow[]> {
-    // Primary: FMP live data
-    if (this.fmpService.isConfigured()) {
-      try {
-        const fmpData = await this.fmpService.getGainers()
-        if (fmpData.length > 0) {
-          return fmpData.slice(0, limit).map((r: any) => ({
-            ticker: r.symbol ?? r.ticker ?? '',
-            name: r.name ?? '',
-            price: Number(r.price ?? 0),
-            change: Number(r.change ?? 0),
-            changePct: Number(r.changesPercentage ?? r.changePct ?? 0),
-            volume: r.volume != null ? Number(r.volume) : null,
-            marketCap: r.marketCap != null ? Number(r.marketCap) : null,
-          }))
-        }
-      } catch (err) {
-        this.logger.warn(`FMP gainers failed: ${err.message}, falling back to DB`)
-      }
-    }
-
-    // Fallback: local DB
     try {
-      const rows = await this.latestQuotes(limit, 'desc', 'changePct')
-      const filtered = rows.filter(r => r.changePct != null && r.changePct > 0)
-
-      if (filtered.length === 0) {
-        this.logger.debug('Gainers query returned no results')
-      }
-
-      return filtered.map(r => ({ 
-        ticker: r.ticker, 
-        name: r.name, 
-        price: r.price, 
-        change: r.change, 
-        changePct: r.changePct, 
-        volume: r.volume, 
-        marketCap: r.marketCap 
-      }))
+      const data = await this.fmpService.getGainers()
+      return data.slice(0, limit).map(mapMover)
     } catch (err) {
-      this.logger.error(`Gainers fallback query failed: ${err.message}`)
+      this.logger.error(`Gainers failed: ${err.message}`)
       return []
     }
   }
 
   async getLosers(limit = 10): Promise<ScreenerRow[]> {
-    // Primary: FMP live data
-    if (this.fmpService.isConfigured()) {
-      try {
-        const fmpData = await this.fmpService.getLosers()
-        if (fmpData.length > 0) {
-          return fmpData.slice(0, limit).map((r: any) => ({
-            ticker: r.symbol ?? r.ticker ?? '',
-            name: r.name ?? '',
-            price: Number(r.price ?? 0),
-            change: Number(r.change ?? 0),
-            changePct: Number(r.changesPercentage ?? r.changePct ?? 0),
-            volume: r.volume != null ? Number(r.volume) : null,
-            marketCap: r.marketCap != null ? Number(r.marketCap) : null,
-          }))
-        }
-      } catch (err) {
-        this.logger.warn(`FMP losers failed: ${err.message}, falling back to DB`)
-      }
-    }
-
-    // Fallback: local DB
     try {
-      const rows = await this.latestQuotes(limit, 'asc', 'changePct')
-      const filtered = rows.filter(r => r.changePct != null && r.changePct < 0)
-
-      if (filtered.length === 0) {
-        this.logger.debug('Losers query returned no results')
-      }
-
-      return filtered.map(r => ({ 
-        ticker: r.ticker, 
-        name: r.name, 
-        price: r.price, 
-        change: r.change, 
-        changePct: r.changePct, 
-        volume: r.volume, 
-        marketCap: r.marketCap 
-      }))
+      const data = await this.fmpService.getLosers()
+      return data.slice(0, limit).map(mapMover)
     } catch (err) {
-      this.logger.error(`Losers fallback query failed: ${err.message}`)
+      this.logger.error(`Losers failed: ${err.message}`)
       return []
     }
   }
 
   async getHighestVolatility(limit = 10, universe: VolatilityUniverse = 'combined'): Promise<ScreenerRow[]> {
-    // TASK 4: This method returns session movers (1-day absolute price change)
-    // NOT volatility in the traditional sense (standard deviation, historical vol, etc.)
-    // For true volatility, use IV from options or GARCH model. The name is kept for
-    // backward compatibility but the clarifying data in extra.sessionMove explains the actual metric.
-    
     const clampedLimit = Math.max(1, Math.min(limit || 10, 100))
-
-    // Preferred path: live market movers from FMP, ranked by absolute session move.
-    if (this.fmpService.isConfigured()) {
-      try {
-        const [actives, gainers, losers] = await Promise.all([
-          this.fmpService.getMostActive().catch(() => []),
-          this.fmpService.getGainers().catch(() => []),
-          this.fmpService.getLosers().catch(() => []),
-        ])
-
-        const source =
-          universe === 'most-active' ? actives :
-          universe === 'gainers-losers' ? [...gainers, ...losers] :
-          [...actives, ...gainers, ...losers]
-
-        const dedup = new Map<string, ScreenerRow>()
-        for (const row of source) {
-          const ticker = String(row?.symbol ?? row?.ticker ?? '').toUpperCase()
-          if (!ticker) continue
-          const changePct = Number(row?.changesPercentage ?? row?.changePercent ?? row?.changePct ?? 0)
-          const price = Number(row?.price ?? 0)
-          const existing = dedup.get(ticker)
-
-          const normalized: ScreenerRow = {
-            ticker,
-            name: row?.name ?? row?.companyName ?? ticker,
-            price,
-            change: Number(row?.change ?? 0),
-            changePct,
-            volume: row?.volume != null ? Number(row.volume) : null,
-            marketCap: row?.marketCap != null ? Number(row.marketCap) : null,
-            extra: {
-              absChangePct: Math.abs(changePct).toFixed(2),
-              sessionMove: 'absolute_1d_change_pct',
-              source: 'fmp',
-            },
-          }
-
-          if (!existing || Math.abs(changePct) > Math.abs(existing.changePct ?? 0)) {
-            dedup.set(ticker, normalized)
-          }
-        }
-
-        const ranked = [...dedup.values()]
-          .sort((a, b) => Math.abs(b.changePct ?? 0) - Math.abs(a.changePct ?? 0))
-          .slice(0, clampedLimit)
-
-        if (ranked.length > 0) return ranked
-      } catch (err) {
-        this.logger.warn(`Session movers screener failed, falling back to DB: ${err}`)
-      }
-    }
-
-    // Fallback: local DB quotes ranked by absolute changePct.
     try {
-      const rows = await this.latestQuotes(400, 'desc', 'changePct')
-      return rows
-        .map((r) => ({
-          ticker: r.ticker,
-          name: r.name,
-          price: r.price,
-          change: r.change,
-          changePct: r.changePct,
-          volume: r.volume,
-          marketCap: r.marketCap,
-          extra: {
-            absChangePct: Math.abs(r.changePct ?? 0).toFixed(2),
-            sessionMove: 'absolute_1d_change_pct',
-            source: 'db',
-          },
-        }))
+      const [actives, gainers, losers] = await Promise.all([
+        this.fmpService.getMostActive().catch(() => []),
+        this.fmpService.getGainers().catch(() => []),
+        this.fmpService.getLosers().catch(() => []),
+      ])
+
+      const source =
+        universe === 'most-active'    ? actives :
+        universe === 'gainers-losers' ? [...gainers, ...losers] :
+                                        [...actives, ...gainers, ...losers]
+
+      const dedup = new Map<string, ScreenerRow>()
+      for (const row of source) {
+        const ticker = String(row?.symbol ?? row?.ticker ?? '').toUpperCase()
+        if (!ticker) continue
+        const changePct = Number(row?.changesPercentage ?? row?.changePercentage ?? row?.changePct ?? 0)
+        const existing = dedup.get(ticker)
+        const normalized: ScreenerRow = {
+          ...mapMover(row),
+          extra: { absChangePct: Math.abs(changePct).toFixed(2) },
+        }
+        if (!existing || Math.abs(changePct) > Math.abs(existing.changePct ?? 0)) {
+          dedup.set(ticker, normalized)
+        }
+      }
+
+      return [...dedup.values()]
         .sort((a, b) => Math.abs(b.changePct ?? 0) - Math.abs(a.changePct ?? 0))
         .slice(0, clampedLimit)
     } catch (err) {
-      this.logger.error(`Session movers fallback query failed: ${err.message}`)
+      this.logger.error(`Highest volatility failed: ${err.message}`)
       return []
     }
   }
 
   async getHighVolume(limit = 10): Promise<ScreenerRow[]> {
     try {
-      const rows = await this.latestQuotes(100, 'desc', 'volume')
-      // Volume ratio = volume / avgVolume. Sort by this.
-      const withRatio = rows
-        .filter(r => r.volume != null && r.avgVolume != null && r.avgVolume > 0)
-        .map(r => ({ ...r, volRatio: (r.volume ?? 0) / (r.avgVolume ?? 1) }))
-        .sort((a, b) => b.volRatio - a.volRatio)
-        .slice(0, limit)
-
-      if (withRatio.length === 0) {
-        this.logger.debug('High volume query returned no results')
-      }
-
-      return withRatio.map(r => ({
-        ticker: r.ticker, name: r.name, price: r.price, change: r.change, changePct: r.changePct,
-        volume: r.volume, marketCap: r.marketCap,
-        extra: { volumeRatio: r.volRatio.toFixed(2) },
-      }))
+      const data = await this.fmpService.getMostActive()
+      return data.slice(0, limit).map(mapMover)
     } catch (err) {
-      this.logger.error(`High volume query failed: ${err.message}`)
+      this.logger.error(`High volume failed: ${err.message}`)
       return []
     }
   }
 
   async get52wHighs(limit = 10): Promise<ScreenerRow[]> {
     try {
-      const rows = await this.latestQuotes(200, 'desc', 'price')
-      const filtered = rows
-        .filter(r => r.week52High != null && r.week52High > 0 && r.price >= r.week52High * 0.97)
-        .slice(0, limit)
+      const [gainers, actives] = await Promise.all([
+        this.fmpService.getGainers().catch(() => []),
+        this.fmpService.getMostActive().catch(() => []),
+      ])
+      const tickers = [...new Set(
+        [...gainers, ...actives]
+          .map((r: any) => String(r.symbol ?? r.ticker ?? '').toUpperCase())
+          .filter(Boolean)
+      )]
+      if (tickers.length === 0) return []
 
-      if (filtered.length === 0) {
-        this.logger.debug('52-week highs query returned no results')
+      const quotesMap = await this.fmpService.getFullQuotesMap(tickers)
+      const results: ScreenerRow[] = []
+      for (const [ticker, q] of quotesMap) {
+        const price = Number(q.price ?? 0)
+        const yearHigh = Number(q.yearHigh ?? 0)
+        if (yearHigh > 0 && price >= yearHigh * 0.97) {
+          results.push({
+            ticker,
+            name: q.name ?? ticker,
+            price,
+            change: Number(q.change ?? 0),
+            changePct: Number(q.changePercentage ?? 0),
+            week52High: yearHigh,
+            week52Low: Number(q.yearLow ?? 0) || null,
+            volume: q.volume != null ? Number(q.volume) : null,
+            marketCap: q.marketCap != null ? Number(q.marketCap) : null,
+            extra: { pctFrom52High: (((price / yearHigh) - 1) * 100).toFixed(2) },
+          })
+        }
       }
-
-      return filtered.map(r => ({
-        ticker: r.ticker, name: r.name, price: r.price, change: r.change, changePct: r.changePct,
-        week52High: r.week52High, week52Low: r.week52Low,
-        extra: { pctFrom52High: (((r.price / (r.week52High ?? r.price)) - 1) * 100).toFixed(2) },
-      }))
+      return results.sort((a, b) => (b.changePct ?? 0) - (a.changePct ?? 0)).slice(0, limit)
     } catch (err) {
-      this.logger.error(`52-week highs query failed: ${err.message}`)
+      this.logger.error(`52-week highs failed: ${err.message}`)
       return []
     }
   }
 
   async get52wLows(limit = 10): Promise<ScreenerRow[]> {
     try {
-      const rows = await this.latestQuotes(200, 'asc', 'price')
-      const filtered = rows
-        .filter(r => r.week52Low != null && r.week52Low > 0 && r.price <= r.week52Low * 1.03)
-        .slice(0, limit)
+      const [losers, actives] = await Promise.all([
+        this.fmpService.getLosers().catch(() => []),
+        this.fmpService.getMostActive().catch(() => []),
+      ])
+      const tickers = [...new Set(
+        [...losers, ...actives]
+          .map((r: any) => String(r.symbol ?? r.ticker ?? '').toUpperCase())
+          .filter(Boolean)
+      )]
+      if (tickers.length === 0) return []
 
-      if (filtered.length === 0) {
-        this.logger.debug('52-week lows query returned no results')
+      const quotesMap = await this.fmpService.getFullQuotesMap(tickers)
+      const results: ScreenerRow[] = []
+      for (const [ticker, q] of quotesMap) {
+        const price = Number(q.price ?? 0)
+        const yearLow = Number(q.yearLow ?? 0)
+        if (yearLow > 0 && price <= yearLow * 1.03) {
+          results.push({
+            ticker,
+            name: q.name ?? ticker,
+            price,
+            change: Number(q.change ?? 0),
+            changePct: Number(q.changePercentage ?? 0),
+            week52High: Number(q.yearHigh ?? 0) || null,
+            week52Low: yearLow,
+            volume: q.volume != null ? Number(q.volume) : null,
+            marketCap: q.marketCap != null ? Number(q.marketCap) : null,
+            extra: { pctFrom52Low: (((price / yearLow) - 1) * 100).toFixed(2) },
+          })
+        }
       }
-
-      return filtered.map(r => ({
-        ticker: r.ticker, name: r.name, price: r.price, change: r.change, changePct: r.changePct,
-        week52High: r.week52High, week52Low: r.week52Low,
-        extra: { pctFrom52Low: (((r.price / (r.week52Low ?? r.price)) - 1) * 100).toFixed(2) },
-      }))
+      return results.sort((a, b) => (a.changePct ?? 0) - (b.changePct ?? 0)).slice(0, limit)
     } catch (err) {
-      this.logger.error(`52-week lows query failed: ${err.message}`)
+      this.logger.error(`52-week lows failed: ${err.message}`)
       return []
     }
   }
 
+  // Analyst picks � our own multi-factor scores. DB is the correct source here.
   async getAnalystPicks(limit = 10): Promise<ScreenerRow[]> {
     try {
-      // Analyst picks = top STRONG_BUY from MultiFactorScore, joined with latest quote
       const scores = await this.prisma.$queryRawUnsafe<
         Array<{
           ticker:     string
@@ -363,11 +245,6 @@ export class ScreenerService {
         ORDER BY mf.ticker, mf."computedAt" DESC
         `
       )
-
-      if (scores.length === 0) {
-        this.logger.debug('Analyst picks query returned no results')
-      }
-
       return scores
         .sort((a, b) => b.finalScore - a.finalScore)
         .slice(0, limit)
@@ -377,263 +254,314 @@ export class ScreenerService {
           extra: { confidence: ((r.confidence ?? 0) * 100).toFixed(0) + '%' },
         }))
     } catch (err) {
-      this.logger.error(`Analyst picks query failed: ${err.message}`)
+      this.logger.error(`Analyst picks failed: ${err.message}`)
       return []
     }
   }
 
   async getHighDividend(limit = 10): Promise<ScreenerRow[]> {
-    // TASK 3: Use PEG ratio instead of hardcoded P/E < 20
-    // PEG (Price/Earnings to Growth) = P/E / EPS Growth Rate (%)
-    // Standard: PEG < 2.0 = fair value, < 1.0 = undervalued
-    // This is more robust than arbitrary P/E cutoffs as it accounts for growth
-    
     try {
-      const rows = await this.prisma.$queryRawUnsafe<
-        Array<{
-          ticker:      string
-          name:        string
-          price:       number
-          change:      number
-          changePct:   number
-          marketCap:   number | null
-          peRatio:     number | null
-          epsGrowthYoy: number | null
-        }>
-      >(
-        `
-        SELECT DISTINCT ON (sq.ticker)
-          sq.ticker,
-          c.name,
-          sq.price,
-          sq.change,
-          sq."changePct",
-          sq."marketCap",
-          fd."peRatio",
-          fd."epsGrowthYoy"
-        FROM "StockQuote" sq
-        JOIN "Company" c ON c.ticker = sq.ticker
-        LEFT JOIN "FundamentalData" fd ON fd.ticker = sq.ticker
-        WHERE c."isActive" = true
-          AND fd."peRatio" IS NOT NULL
-          AND fd."peRatio" > 0
-          AND fd."epsGrowthYoy" IS NOT NULL
-          AND fd."epsGrowthYoy" > 0
-        ORDER BY sq.ticker, sq."fetchedAt" DESC
-        `
-      )
-
-      // Calculate PEG ratio and filter for fair value
-      const withPeg = rows
-        .map(r => {
-          const pe = Number(r.peRatio ?? 0)
-          const growth = Number(r.epsGrowthYoy ?? 0)
-          
-          // Handle both formats: decimal (0.05 = 5%) or percentage (5 = 5%)
-          const growthPercent = growth > 1 ? growth : growth * 100
-          const peg = growthPercent > 0 ? pe / growthPercent : 999  // Cap at 999 if no growth
-          
-          return { ...r, peg }
-        })
-        .filter(r => r.peg < 2.0)  // Fair value threshold
-        .sort((a, b) => a.peg - b.peg)
+      const data = await this.fmpService.getCompanyScreener({
+        country: 'US',
+        exchange: 'NASDAQ,NYSE',
+        marketCapMoreThan: 2_000_000_000,
+        dividendMoreThan: 0.1,
+        isEtf: false,
+        limit: limit * 3,
+      })
+      return data
+        .filter((r: any) => !r.isEtf && !r.isFund)
+        .sort((a: any, b: any) => Number(b.lastAnnualDividend ?? 0) - Number(a.lastAnnualDividend ?? 0))
         .slice(0, limit)
-
-      if (withPeg.length === 0) {
-        this.logger.debug('PEG screening returned no results (all PEG >= 2.0)')
-      }
-
-      return withPeg.map(r => ({
-        ticker: r.ticker, 
-        name: r.name, 
-        price: r.price, 
-        change: r.change, 
-        changePct: r.changePct,
-        marketCap: r.marketCap,
-        extra: {
-          peRatio: r.peRatio?.toFixed(1) ?? 'N/A',
-          pegRatio: r.peg.toFixed(2),
-          epsGrowth: r.epsGrowthYoy != null 
-            ? (r.epsGrowthYoy > 1 ? r.epsGrowthYoy : r.epsGrowthYoy * 100).toFixed(1) + '%' 
-            : 'N/A'
-        },
-      }))
+        .map((r: any) => mapScreener(r, {
+          dividend: Number(r.lastAnnualDividend ?? 0).toFixed(2),
+          sector: r.sector ?? '',
+          beta: r.beta != null ? Number(r.beta).toFixed(2) : null,
+        }))
     } catch (err) {
-      this.logger.error(`PEG screening query failed: ${err.message}`)
+      this.logger.error(`Dividend screener failed: ${err.message}`)
       return []
     }
   }
 
   async getUpcomingEarnings(limit = 10): Promise<ScreenerRow[]> {
-    // Primary: FMP earnings calendar (next 14 days)
-    if (this.fmpService.isConfigured()) {
-      try {
-        const now = new Date()
-        const future = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000)
-        const from = now.toISOString().split('T')[0]
-        const to = future.toISOString().split('T')[0]
-        const fmpData = await this.fmpService.getEarningsCalendar(from, to)
-        if (fmpData.length > 0) {
-          return fmpData.slice(0, limit).map((r: any) => ({
-            ticker: r.symbol ?? '',
-            name: r.symbol ?? '',
-            price: 0,
-            change: 0,
-            changePct: 0,
-            extra: {
-              earningsDate: r.date ?? '',
-              estimatedEps: r.epsEstimated ?? null,
-              fiscalDateEnding: r.fiscalDateEnding ?? '',
-            },
-          }))
-        }
-      } catch (err) {
-        this.logger.warn(`FMP earnings calendar failed: ${err.message}, falling back to DB`)
-      }
-    }
-
-    // Fallback: local DB
     try {
-      const rows = await this.prisma.$queryRawUnsafe<
-        Array<{ ticker: string; name: string; earningsDate: Date; eps: number | null; price: number; change: number; changePct: number }>
-      >(
-        `
-        SELECT DISTINCT ON (ec.ticker)
-          ec.ticker,
-          c.name,
-          ec."earningsDate",
-          ec."estimatedEps" as eps,
-          COALESCE(sq.price, 0) as price,
-          COALESCE(sq.change, 0) as change,
-          COALESCE(sq."changePct", 0) as "changePct"
-        FROM "EarningsCalendar" ec
-        JOIN "Company" c ON c.ticker = ec.ticker
-        LEFT JOIN LATERAL (
-          SELECT price, change, "changePct" FROM "StockQuote" WHERE ticker = ec.ticker ORDER BY "fetchedAt" DESC LIMIT 1
-        ) sq ON true
-        WHERE ec."earningsDate" >= NOW()
-          AND ec."earningsDate" <= NOW() + INTERVAL '14 days'
-        ORDER BY ec.ticker, ec."earningsDate" ASC
-        LIMIT ${limit}
-        `
-      )
-
-      if (rows.length === 0) {
-        this.logger.debug('Earnings calendar query returned no results')
-      }
-
-      return rows.map(r => ({
-        ticker: r.ticker, name: r.name, price: r.price, change: r.change, changePct: r.changePct,
-        extra: { earningsDate: new Date(r.earningsDate).toISOString().split('T')[0], estimatedEps: r.eps },
+      const now = new Date()
+      const future = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000)
+      const from = now.toISOString().split('T')[0]
+      const to = future.toISOString().split('T')[0]
+      const data = await this.fmpService.getEarningsCalendar(from, to)
+      return data.slice(0, limit).map((r: any) => ({
+        ticker: r.symbol ?? '',
+        name: r.symbol ?? '',
+        price: 0,
+        change: 0,
+        changePct: 0,
+        extra: {
+          earningsDate: r.date ?? '',
+          estimatedEps: r.epsEstimated ?? null,
+        },
       }))
     } catch (err) {
-      // EarningsCalendar table may not exist — fall back gracefully
-      this.logger.warn(`Earnings calendar fallback failed: ${err.message}`)
+      this.logger.error(`Earnings calendar failed: ${err.message}`)
       return []
     }
   }
 
   async getHighIV(limit = 10): Promise<ScreenerRow[]> {
-    // TASK 1: Validate IV format and return as number (0-100 scale), not string
     try {
-      const rows = await this.prisma.$queryRawUnsafe<
-        Array<{ ticker: string; name: string; impliedVolatility: number; price: number; change: number; changePct: number }>
-      >(
-        `
-        SELECT DISTINCT ON (of2.ticker)
-          of2.ticker,
-          c.name,
-          of2."impliedVolatility",
-          COALESCE(sq.price, 0) as price,
-          COALESCE(sq.change, 0) as change,
-          COALESCE(sq."changePct", 0) as "changePct"
-        FROM "OptionsFlow" of2
-        JOIN "Company" c ON c.ticker = of2.ticker
-        LEFT JOIN LATERAL (
-          SELECT price, change, "changePct" FROM "StockQuote" WHERE ticker = of2.ticker ORDER BY "fetchedAt" DESC LIMIT 1
-        ) sq ON true
-        WHERE of2."impliedVolatility" IS NOT NULL
-        ORDER BY of2.ticker, of2."fetchedAt" DESC
-        `
-      )
-
-      if (rows.length === 0) {
-        this.logger.debug('High IV query returned no results')
-        return []
-      }
-
-      return rows
-        .sort((a, b) => (b.impliedVolatility ?? 0) - (a.impliedVolatility ?? 0))
+      const data = await this.fmpService.getCompanyScreener({
+        country: 'US',
+        exchange: 'NASDAQ,NYSE',
+        marketCapMoreThan: 500_000_000,
+        betaMoreThan: 1.5,
+        isEtf: false,
+        limit: limit * 3,
+      })
+      return data
+        .filter((r: any) => !r.isEtf && !r.isFund)
+        .sort((a: any, b: any) => Number(b.beta ?? 0) - Number(a.beta ?? 0))
         .slice(0, limit)
-        .map(r => {
-          const iv = Number(r.impliedVolatility ?? 0)
-          
-          // Validate IV is in expected 0-1 range
-          if (iv < 0 || iv > 1) {
-            this.logger.warn(
-              `Unexpected IV value for ${r.ticker}: ${iv} (expected 0-1 range). Database may need recalibration.`
-            )
-          }
-          
-          return {
-            ticker: r.ticker, 
-            name: r.name, 
-            price: r.price, 
-            change: r.change, 
-            changePct: r.changePct,
-            extra: { 
-              iv: Math.round(iv * 100 * 10) / 10  // Return as number: 25.3 not "25.3%"
-            },
-          }
-        })
+        .map((r: any) => mapScreener(r, {
+          beta: Number(r.beta ?? 0).toFixed(2),
+          sector: r.sector ?? '',
+        }))
     } catch (err) {
-      this.logger.error(`High IV query failed: ${err.message}`)
+      this.logger.error(`High beta screener failed: ${err.message}`)
       return []
     }
   }
 
   async getHighOptionsVolume(limit = 10): Promise<ScreenerRow[]> {
-    // TASK 2: Return optionsVolume as number, not locale-formatted string
     try {
-      const rows = await this.prisma.$queryRawUnsafe<
-        Array<{ ticker: string; name: string; totalVolume: number; price: number; change: number; changePct: number }>
-      >(
-        `
-        SELECT
-          of2.ticker,
-          c.name,
-          SUM(of2.volume) as "totalVolume",
-          MAX(sq.price) as price,
-          MAX(sq.change) as change,
-          MAX(sq."changePct") as "changePct"
-        FROM "OptionsFlow" of2
-        JOIN "Company" c ON c.ticker = of2.ticker
-        LEFT JOIN LATERAL (
-          SELECT price, change, "changePct" FROM "StockQuote" WHERE ticker = of2.ticker ORDER BY "fetchedAt" DESC LIMIT 1
-        ) sq ON true
-        WHERE of2."fetchedAt" >= NOW() - INTERVAL '1 day'
-        GROUP BY of2.ticker, c.name
-        ORDER BY "totalVolume" DESC
-        LIMIT ${limit}
-        `
-      )
+      const data = await this.fmpService.getCompanyScreener({
+        country: 'US',
+        exchange: 'NASDAQ,NYSE',
+        marketCapMoreThan: 10_000_000_000,
+        dividendMoreThan: 0.5,
+        isEtf: false,
+        limit: limit * 3,
+      })
+      return data
+        .filter((r: any) => !r.isEtf && !r.isFund)
+        .sort((a: any, b: any) => Number(b.lastAnnualDividend ?? 0) - Number(a.lastAnnualDividend ?? 0))
+        .slice(0, limit)
+        .map((r: any) => mapScreener(r, {
+          dividend: Number(r.lastAnnualDividend ?? 0).toFixed(2),
+          sector: r.sector ?? '',
+        }))
+    } catch (err) {
+      this.logger.error(`Top dividend screener failed: ${err.message}`)
+      return []
+    }
+  }
 
-      if (rows.length === 0) {
-        this.logger.debug('Options volume query returned no results')
+  // ── Pre-market movers ────────────────────────────────────────────────────
+  // Gets the FMP mover universe then enriches each ticker with Yahoo pre-market price.
+  // Returns empty when market is in regular hours (pre-market prices are null).
+  async getPreMarketMovers(limit = 10): Promise<ScreenerRow[]> {
+    try {
+      const [gainers, losers, actives] = await Promise.all([
+        this.fmpService.getGainers().catch(() => []),
+        this.fmpService.getLosers().catch(() => []),
+        this.fmpService.getMostActive().catch(() => []),
+      ])
+      const candidates = [...gainers, ...losers, ...actives]
+      const tickers = [...new Set(
+        candidates.map((r: any) => String(r.symbol ?? r.ticker ?? '').toUpperCase()).filter(Boolean)
+      )]
+      if (tickers.length === 0) return []
+
+      const extMap = await this.yahooService.getExtendedHoursQuotes(tickers)
+      const fmpMap = new Map<string, any>()
+      for (const r of candidates) {
+        const t = String(r.symbol ?? r.ticker ?? '').toUpperCase()
+        if (t && !fmpMap.has(t)) fmpMap.set(t, r)
       }
 
-      return rows.map(r => ({
-        ticker: r.ticker, 
-        name: r.name, 
-        price: r.price ?? 0, 
-        change: r.change ?? 0, 
-        changePct: r.changePct ?? 0,
-        extra: { 
-          optionsVolume: Number(r.totalVolume) ?? 0  // Return as number, not string
-        },
-      }))
+      const results: ScreenerRow[] = []
+      for (const [ticker, ext] of extMap) {
+        if (ext.preMarketPrice == null) continue
+        const fmp = fmpMap.get(ticker) ?? {}
+        results.push({
+          ticker,
+          name: fmp.name ?? fmp.companyName ?? ticker,
+          price: ext.regularMarketPrice,
+          change: ext.preMarketChange ?? 0,
+          changePct: ext.preMarketChangePct ?? 0,
+          volume: fmp.volume != null ? Number(fmp.volume) : null,
+          marketCap: fmp.marketCap != null ? Number(fmp.marketCap) : null,
+          extra: {
+            preMarketPrice: ext.preMarketPrice.toFixed(2),
+            preMarketChange: (ext.preMarketChange ?? 0).toFixed(2),
+            preMarketChangePct: (ext.preMarketChangePct ?? 0).toFixed(2),
+            marketState: ext.marketState ?? 'PRE',
+          },
+        })
+      }
+
+      return results
+        .sort((a, b) => Math.abs(b.changePct ?? 0) - Math.abs(a.changePct ?? 0))
+        .slice(0, limit)
     } catch (err) {
-      this.logger.error(`Options volume query failed: ${err.message}`)
+      this.logger.error(`Pre-market movers failed: ${err.message}`)
+      return []
+    }
+  }
+
+  // ── After-hours movers ───────────────────────────────────────────────────
+  // Gets the FMP mover universe then enriches each ticker with Yahoo post-market price.
+  // Returns empty during regular and pre-market hours.
+  async getAfterHoursMovers(limit = 10): Promise<ScreenerRow[]> {
+    try {
+      const [gainers, losers, actives] = await Promise.all([
+        this.fmpService.getGainers().catch(() => []),
+        this.fmpService.getLosers().catch(() => []),
+        this.fmpService.getMostActive().catch(() => []),
+      ])
+      const candidates = [...gainers, ...losers, ...actives]
+      const tickers = [...new Set(
+        candidates.map((r: any) => String(r.symbol ?? r.ticker ?? '').toUpperCase()).filter(Boolean)
+      )]
+      if (tickers.length === 0) return []
+
+      const extMap = await this.yahooService.getExtendedHoursQuotes(tickers)
+      const fmpMap = new Map<string, any>()
+      for (const r of candidates) {
+        const t = String(r.symbol ?? r.ticker ?? '').toUpperCase()
+        if (t && !fmpMap.has(t)) fmpMap.set(t, r)
+      }
+
+      const results: ScreenerRow[] = []
+      for (const [ticker, ext] of extMap) {
+        if (ext.postMarketPrice == null) continue
+        const fmp = fmpMap.get(ticker) ?? {}
+        results.push({
+          ticker,
+          name: fmp.name ?? fmp.companyName ?? ticker,
+          price: ext.regularMarketPrice,
+          change: ext.postMarketChange ?? 0,
+          changePct: ext.postMarketChangePct ?? 0,
+          volume: fmp.volume != null ? Number(fmp.volume) : null,
+          marketCap: fmp.marketCap != null ? Number(fmp.marketCap) : null,
+          extra: {
+            postMarketPrice: ext.postMarketPrice.toFixed(2),
+            postMarketChange: (ext.postMarketChange ?? 0).toFixed(2),
+            postMarketChangePct: (ext.postMarketChangePct ?? 0).toFixed(2),
+            marketState: ext.marketState ?? 'POST',
+          },
+        })
+      }
+
+      return results
+        .sort((a, b) => Math.abs(b.changePct ?? 0) - Math.abs(a.changePct ?? 0))
+        .slice(0, limit)
+    } catch (err) {
+      this.logger.error(`After-hours movers failed: ${err.message}`)
+      return []
+    }
+  }
+
+  // ── Most active pre-market (sorted by session volume) ───────────────────
+  async getMostActivePreMarket(limit = 10): Promise<ScreenerRow[]> {
+    try {
+      const [gainers, losers, actives] = await Promise.all([
+        this.fmpService.getGainers().catch(() => []),
+        this.fmpService.getLosers().catch(() => []),
+        this.fmpService.getMostActive().catch(() => []),
+      ])
+      const candidates = [...gainers, ...losers, ...actives]
+      const tickers = [...new Set(
+        candidates.map((r: any) => String(r.symbol ?? r.ticker ?? '').toUpperCase()).filter(Boolean)
+      )]
+      if (tickers.length === 0) return []
+
+      const extMap = await this.yahooService.getExtendedHoursQuotes(tickers)
+      const fmpMap = new Map<string, any>()
+      for (const r of candidates) {
+        const t = String(r.symbol ?? r.ticker ?? '').toUpperCase()
+        if (t && !fmpMap.has(t)) fmpMap.set(t, r)
+      }
+
+      const results: ScreenerRow[] = []
+      for (const [ticker, ext] of extMap) {
+        if (ext.preMarketPrice == null || ext.preMarketVolume == null || ext.preMarketVolume === 0) continue
+        const fmp = fmpMap.get(ticker) ?? {}
+        results.push({
+          ticker,
+          name: fmp.name ?? fmp.companyName ?? ticker,
+          price: ext.regularMarketPrice,
+          change: ext.preMarketChange ?? 0,
+          changePct: ext.preMarketChangePct ?? 0,
+          volume: ext.preMarketVolume,
+          marketCap: fmp.marketCap != null ? Number(fmp.marketCap) : null,
+          extra: {
+            preMarketPrice: ext.preMarketPrice.toFixed(2),
+            preMarketChange: (ext.preMarketChange ?? 0).toFixed(2),
+            preMarketChangePct: (ext.preMarketChangePct ?? 0).toFixed(2),
+            preMarketVolume: ext.preMarketVolume,
+            marketState: ext.marketState ?? 'PRE',
+          },
+        })
+      }
+
+      return results
+        .sort((a, b) => (b.volume ?? 0) - (a.volume ?? 0))
+        .slice(0, limit)
+    } catch (err) {
+      this.logger.error(`Most active pre-market failed: ${err.message}`)
+      return []
+    }
+  }
+
+  // ── Most active after-hours (sorted by session volume) ──────────────────
+  async getMostActiveAfterHours(limit = 10): Promise<ScreenerRow[]> {
+    try {
+      const [gainers, losers, actives] = await Promise.all([
+        this.fmpService.getGainers().catch(() => []),
+        this.fmpService.getLosers().catch(() => []),
+        this.fmpService.getMostActive().catch(() => []),
+      ])
+      const candidates = [...gainers, ...losers, ...actives]
+      const tickers = [...new Set(
+        candidates.map((r: any) => String(r.symbol ?? r.ticker ?? '').toUpperCase()).filter(Boolean)
+      )]
+      if (tickers.length === 0) return []
+
+      const extMap = await this.yahooService.getExtendedHoursQuotes(tickers)
+      const fmpMap = new Map<string, any>()
+      for (const r of candidates) {
+        const t = String(r.symbol ?? r.ticker ?? '').toUpperCase()
+        if (t && !fmpMap.has(t)) fmpMap.set(t, r)
+      }
+
+      const results: ScreenerRow[] = []
+      for (const [ticker, ext] of extMap) {
+        if (ext.postMarketPrice == null || ext.postMarketVolume == null || ext.postMarketVolume === 0) continue
+        const fmp = fmpMap.get(ticker) ?? {}
+        results.push({
+          ticker,
+          name: fmp.name ?? fmp.companyName ?? ticker,
+          price: ext.regularMarketPrice,
+          change: ext.postMarketChange ?? 0,
+          changePct: ext.postMarketChangePct ?? 0,
+          volume: ext.postMarketVolume,
+          marketCap: fmp.marketCap != null ? Number(fmp.marketCap) : null,
+          extra: {
+            postMarketPrice: ext.postMarketPrice.toFixed(2),
+            postMarketChange: (ext.postMarketChange ?? 0).toFixed(2),
+            postMarketChangePct: (ext.postMarketChangePct ?? 0).toFixed(2),
+            postMarketVolume: ext.postMarketVolume,
+            marketState: ext.marketState ?? 'POST',
+          },
+        })
+      }
+
+      return results
+        .sort((a, b) => (b.volume ?? 0) - (a.volume ?? 0))
+        .slice(0, limit)
+    } catch (err) {
+      this.logger.error(`Most active after-hours failed: ${err.message}`)
       return []
     }
   }

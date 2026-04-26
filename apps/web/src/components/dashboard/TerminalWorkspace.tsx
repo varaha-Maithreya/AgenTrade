@@ -110,7 +110,7 @@ export function TerminalWorkspace({ data }: Props) {
       case 'MACRO':
         return <MacroWindow />
       case 'SECTOR':
-        return <SectorWindow slug={widget.params?.slug} mode={widget.params?.mode as 'static' | 'dynamic' | undefined} />
+        return <SectorWindow slug={widget.params?.slug} />
       case 'QUANT':
         return <QuantWindow ticker={widget.params?.ticker} />
       case 'BACKTEST':

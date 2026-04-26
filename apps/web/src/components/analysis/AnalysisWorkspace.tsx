@@ -871,6 +871,13 @@ function AnalysisHeader({
   changePct: number
   embedded: boolean
 }) {
+  const quote = data?.quote
+  const preMarket = quote?.preMarketPrice ?? null
+  const afterHours = quote?.afterHoursPrice ?? null
+  const extendedPrice = afterHours ?? preMarket
+  const extendedLabel = afterHours != null ? 'After-hours' : preMarket != null ? 'Pre-market' : null
+  const extendedChangePct = extendedPrice != null && currentPrice ? ((extendedPrice - currentPrice) / currentPrice) * 100 : null
+
   return embedded ? (
     <header className="rounded-[24px] border border-white/10 bg-white/[0.03] p-4 shadow-[0_20px_50px_rgba(0,0,0,0.25)]">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -889,9 +896,16 @@ function AnalysisHeader({
           </div>
         </div>
 
-        <div className="grid min-w-[280px] gap-3 sm:grid-cols-3">
+        <div className={cn('grid gap-3', extendedLabel ? 'min-w-[360px] sm:grid-cols-4' : 'min-w-[280px] sm:grid-cols-3')}>
           <MetricTile label="Price" value={formatPrice(currentPrice)} />
           <MetricTile label="Move" value={`${changePct >= 0 ? '+' : ''}${changePct.toFixed(2)}%`} tone={changeColor(changePct)} />
+          {extendedLabel && extendedPrice != null && (
+            <MetricTile
+              label={extendedLabel}
+              value={`${formatPrice(extendedPrice)}${extendedChangePct != null ? ` (${extendedChangePct >= 0 ? '+' : ''}${extendedChangePct.toFixed(2)}%)` : ''}`}
+              tone={extendedChangePct != null ? changeColor(extendedChangePct) : 'text-text-muted'}
+            />
+          )}
           <MetricTile label="Score" value={formatScore(data.multiFactorScore?.finalScore)} tone={scoreColor(data.multiFactorScore?.finalScore)} />
         </div>
       </div>
@@ -914,9 +928,16 @@ function AnalysisHeader({
           </div>
         </div>
 
-        <div className="grid min-w-[320px] gap-3 md:grid-cols-3">
+        <div className={cn('grid gap-3', extendedLabel ? 'min-w-[420px] md:grid-cols-4' : 'min-w-[320px] md:grid-cols-3')}>
           <MetricTile label="Price" value={formatPrice(currentPrice)} />
           <MetricTile label="Move" value={`${changePct >= 0 ? '+' : ''}${changePct.toFixed(2)}%`} tone={changeColor(changePct)} />
+          {extendedLabel && extendedPrice != null && (
+            <MetricTile
+              label={extendedLabel}
+              value={`${formatPrice(extendedPrice)}${extendedChangePct != null ? ` (${extendedChangePct >= 0 ? '+' : ''}${extendedChangePct.toFixed(2)}%)` : ''}`}
+              tone={extendedChangePct != null ? changeColor(extendedChangePct) : 'text-text-muted'}
+            />
+          )}
           <MetricTile label="Score" value={formatScore(data.multiFactorScore?.finalScore)} tone={scoreColor(data.multiFactorScore?.finalScore)} />
         </div>
       </div>

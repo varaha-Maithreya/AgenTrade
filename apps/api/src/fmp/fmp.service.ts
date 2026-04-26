@@ -26,6 +26,35 @@ export class FmpService {
     return this.requestStable('quote-short', { symbol: symbol.toUpperCase() })
   }
 
+  /**
+   * Fetch live quotes for multiple symbols in parallel.
+   * Uses individual stable/quote calls (the only plan-safe batch approach).
+   * Silently drops any failed or empty results.
+   */
+  async getQuotesParallel(symbols: string[]): Promise<Array<{
+    ticker: string; name: string; price: number; changePct: number; marketCap: number
+  }>> {
+    const results = await Promise.allSettled(
+      symbols.map(s => this.requestStable('quote', { symbol: s.toUpperCase() })),
+    )
+    return results
+      .map((r, i) => ({ sym: symbols[i], r }))
+      .filter(({ r }) => r.status === 'fulfilled')
+      .map(({ sym, r }) => {
+        const raw = (r as PromiseFulfilledResult<any>).value
+        const q = Array.isArray(raw) ? raw[0] : raw
+        if (!q || !q.symbol) return null
+        return {
+          ticker: String(q.symbol ?? sym).toUpperCase(),
+          name: String(q.name ?? sym),
+          price: Number(q.price ?? 0),
+          changePct: Number(q.changePercentage ?? q.changesPercentage ?? 0),
+          marketCap: Number(q.marketCap ?? 0),
+        }
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null)
+  }
+
   async getRealtimeChart(symbol: string, interval: string, limit?: number) {
     try {
       const intraday = await this.requestStable(`historical-chart/${interval}`, {
@@ -81,6 +110,75 @@ export class FmpService {
     return this.requestStable('batch-exchange-quote', { exchange: exchange.toUpperCase() })
   }
 
+  /**
+   * Fetch live quotes for a set of tickers using exchange batch endpoints.
+   * Makes exactly 2 upstream calls (NYSE + NASDAQ) regardless of how many tickers
+   * are requested, then filters the results to the requested set.
+   * Falls back to individual parallel calls only if batch calls fail entirely.
+   */
+  async getQuotesForTickers(tickers: string[]): Promise<Array<{
+    ticker: string; name: string; price: number; changePct: number; marketCap: number
+  }>> {
+    if (tickers.length === 0) return []
+    const set = new Set(tickers.map(t => t.toUpperCase()))
+
+    const parse = (raw: any): { ticker: string; name: string; price: number; changePct: number; marketCap: number } | null => {
+      const sym = String(raw?.symbol ?? '').toUpperCase()
+      if (!sym || !set.has(sym)) return null
+      return {
+        ticker: sym,
+        name: String(raw.name ?? sym),
+        price: Number(raw.price ?? 0),
+        changePct: Number(raw.changesPercentage ?? raw.changePercentage ?? 0),
+        marketCap: Number(raw.marketCap ?? 0),
+      }
+    }
+
+    // Fetch NYSE and NASDAQ batch quotes in parallel — 2 calls total
+    const [nyse, nasdaq] = await Promise.all([
+      this.requestStable('batch-exchange-quote', { exchange: 'NYSE' }).catch(() => []),
+      this.requestStable('batch-exchange-quote', { exchange: 'NASDAQ' }).catch(() => []),
+    ])
+
+    const results: Array<{ ticker: string; name: string; price: number; changePct: number; marketCap: number }> = []
+    const seen = new Set<string>()
+
+    for (const raw of [...(Array.isArray(nyse) ? nyse : []), ...(Array.isArray(nasdaq) ? nasdaq : [])]) {
+      const parsed = parse(raw)
+      if (parsed && !seen.has(parsed.ticker)) {
+        seen.add(parsed.ticker)
+        results.push(parsed)
+      }
+    }
+
+    // If batch calls returned nothing at all, fall back to individual calls
+    if (results.length === 0 && tickers.length > 0) {
+      return this.getQuotesParallel(tickers)
+    }
+
+    return results
+  }
+
+  /**
+   * Fetch full quotes (with yearHigh, yearLow, priceAvg50, priceAvg200) for a
+   * small list of tickers in parallel. Use for enrichment only — not for large lists.
+   * Returns a map of ticker → quote object.
+   */
+  async getFullQuotesMap(tickers: string[]): Promise<Map<string, any>> {
+    if (tickers.length === 0) return new Map()
+    const results = await Promise.allSettled(
+      tickers.map(s => this.requestStable('quote', { symbol: s.toUpperCase() }))
+    )
+    const map = new Map<string, any>()
+    for (let i = 0; i < tickers.length; i++) {
+      const r = results[i]
+      if (r.status !== 'fulfilled') continue
+      const raw = Array.isArray(r.value) ? r.value[0] : r.value
+      if (raw?.symbol) map.set(String(raw.symbol).toUpperCase(), raw)
+    }
+    return map
+  }
+
   async getStockNewsLatest(page = 0, limit = 50) {
     return this.requestStable('news/stock-latest', { page, limit })
   }
@@ -114,12 +212,8 @@ export class FmpService {
   }
 
   async getSectorPerformance(): Promise<any[]> {
-    try {
-      const data = await this.requestStable('sector-performance')
-      return Array.isArray(data) ? data : []
-    } catch {
-      return []
-    }
+    // `sector-performance` doesn't exist in the stable API — delegate to the snapshot method
+    return this.getSectorPerformanceSnapshot()
   }
 
   // ── Screener ─────────────────────────────────────────────────────
@@ -160,7 +254,7 @@ export class FmpService {
 
   async getStockNews(symbol: string, limit = 20) {
     try {
-      const data = await this.requestStable('news/stock', { symbol: symbol.toUpperCase(), limit })
+      const data = await this.requestStable('news/stock', { symbols: symbol.toUpperCase(), limit })
       return Array.isArray(data) ? data : []
     } catch {
       return []
@@ -178,7 +272,7 @@ export class FmpService {
 
   async getInsiderTrading(symbol: string) {
     try {
-      const data = await this.requestStable('insider-trading', { symbol: symbol.toUpperCase() })
+      const data = await this.requestStable('insider-trading/search', { symbol: symbol.toUpperCase() })
       return Array.isArray(data) ? data : []
     } catch {
       return []
@@ -207,7 +301,7 @@ export class FmpService {
       const query: Record<string, QueryValue> = {}
       if (from) query.from = from
       if (to) query.to = to
-      const data = await this.requestStable('earning-calendar', query)
+      const data = await this.requestStable('earnings-calendar', query)
       return Array.isArray(data) ? data : []
     } catch {
       return []
@@ -228,6 +322,195 @@ export class FmpService {
     } catch {
       return []
     }
+  }
+
+  // ── Financial statements ─────────────────────────────────────────
+  async getIncomeStatement(symbol: string, period: 'annual' | 'quarter' = 'annual', limit = 5) {
+    try {
+      return await this.requestStable('income-statement', { symbol: symbol.toUpperCase(), period, limit })
+    } catch {
+      return []
+    }
+  }
+
+  async getBalanceSheet(symbol: string, period: 'annual' | 'quarter' = 'annual', limit = 5) {
+    try {
+      return await this.requestStable('balance-sheet-statement', { symbol: symbol.toUpperCase(), period, limit })
+    } catch {
+      return []
+    }
+  }
+
+  async getCashFlowStatement(symbol: string, period: 'annual' | 'quarter' = 'annual', limit = 5) {
+    try {
+      return await this.requestStable('cash-flow-statement', { symbol: symbol.toUpperCase(), period, limit })
+    } catch {
+      return []
+    }
+  }
+
+  // ── Technical indicators ─────────────────────────────────────────
+  async getTechnicalIndicators(symbol: string, type: string, period = 14) {
+    try {
+      // FMP stable TI endpoints: technical-indicators/{sma|ema|rsi|macd|adx|williams|wma|dema|tema|standarddeviation}
+      const indicator = type.toLowerCase().replace(/-/g, '')
+      return await this.requestStable(`technical-indicators/${indicator}`, {
+        symbol: symbol.toUpperCase(),
+        periodLength: period,
+        timeframe: '1day',
+      })
+    } catch {
+      return []
+    }
+  }
+
+  // ── Valuation & targets ──────────────────────────────────────────
+  async getDcfValuation(symbol: string) {
+    try {
+      return await this.requestStable('discounted-cash-flow', { symbol: symbol.toUpperCase() })
+    } catch {
+      return null
+    }
+  }
+
+  async getAnalystPriceTargets(symbol: string) {
+    try {
+      return await this.requestStable('price-target-summary', { symbol: symbol.toUpperCase() })
+    } catch {
+      return []
+    }
+  }
+
+  // ── Dividends & earnings ─────────────────────────────────────────
+  async getDividendHistory(symbol: string) {
+    try {
+      return await this.requestStable('dividends', { symbol: symbol.toUpperCase() })
+    } catch {
+      return []
+    }
+  }
+
+  async getHistoricalEarnings(symbol: string, limit = 10) {
+    try {
+      return await this.requestStable('earnings', { symbol: symbol.toUpperCase(), limit })
+    } catch {
+      return []
+    }
+  }
+
+  // ── SEC filings & ownership ──────────────────────────────────────
+  async getSecFilings(symbol: string, limit = 10) {
+    try {
+      return await this.requestStable('sec-filings-search/symbol', { symbol: symbol.toUpperCase(), limit })
+    } catch {
+      return []
+    }
+  }
+
+  async getInstitutionalOwnership(symbol: string) {
+    try {
+      // Positions summary: how many institutions hold, shares held, % ownership
+      const now = new Date()
+      const quarter = Math.ceil((now.getMonth() + 1) / 3)
+      const year = now.getFullYear()
+      return await this.requestStable('institutional-ownership/symbol-positions-summary', {
+        symbol: symbol.toUpperCase(),
+        year,
+        quarter,
+      })
+    } catch {
+      return []
+    }
+  }
+
+  // ── Extended hours quote ─────────────────────────────────────────
+  async getExtendedHoursQuote(symbol: string) {
+    try {
+      return await this.requestStable('aftermarket-quote', { symbol: symbol.toUpperCase() })
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * Fetch S&P 500 constituent list from FMP.
+   * Result is cached in-process (refreshes every 24 h) so parallel sector
+   * requests only trigger one upstream call.
+   * Each item: { symbol, name, sector, subSector, headQuarter, founded, ... }
+   */
+  private sp500Cache: { data: any[]; fetchedAt: number } | null = null
+
+  async getSp500Constituents(): Promise<any[]> {
+    const TTL = 24 * 60 * 60 * 1000 // 24 hours
+    if (this.sp500Cache && Date.now() - this.sp500Cache.fetchedAt < TTL) {
+      return this.sp500Cache.data
+    }
+    try {
+      const raw = await this.requestStable('sp500-constituent')
+      const data = Array.isArray(raw) ? raw : []
+      this.sp500Cache = { data, fetchedAt: Date.now() }
+      return data
+    } catch {
+      return this.sp500Cache?.data ?? []
+    }
+  }
+
+  /**
+   * Sector performance snapshot — returns averageChange for every sector in ONE call.
+   * Tries today's date, falls back to yesterday if no data returned.
+   */
+  async getSectorPerformanceSnapshot(date?: string): Promise<Array<{ date: string; sector: string; exchange: string; averageChange: number }>> {
+    const tryDate = async (d: string) => {
+      try {
+        const data = await this.requestStable('sector-performance-snapshot', { date: d })
+        return Array.isArray(data) ? data as any[] : []
+      } catch {
+        return []
+      }
+    }
+    const iso = (d: Date) => d.toISOString().split('T')[0]
+    const today = date ?? iso(new Date())
+    let result = await tryDate(today)
+    if (result.length === 0) {
+      const yesterday = iso(new Date(Date.now() - 24 * 60 * 60 * 1000))
+      result = await tryDate(yesterday)
+    }
+    if (result.length === 0) {
+      const twoDaysAgo = iso(new Date(Date.now() - 2 * 24 * 60 * 60 * 1000))
+      result = await tryDate(twoDaysAgo)
+    }
+    return result.map((r: any) => ({
+      date: String(r.date ?? ''),
+      sector: String(r.sector ?? ''),
+      exchange: String(r.exchange ?? ''),
+      averageChange: Number(r.averageChange ?? 0),
+    }))
+  }
+
+  /**
+   * Sector P/E snapshot — returns P/E ratio for every sector in ONE call.
+   * Tries today's date, falls back to yesterday/two-days-ago if no data.
+   */
+  async getSectorPeSnapshot(date?: string): Promise<Array<{ date: string; sector: string; exchange: string; pe: number }>> {
+    const tryDate = async (d: string) => {
+      try {
+        const data = await this.requestStable('sector-pe-snapshot', { date: d })
+        return Array.isArray(data) ? data as any[] : []
+      } catch {
+        return []
+      }
+    }
+    const iso = (d: Date) => d.toISOString().split('T')[0]
+    const today = date ?? iso(new Date())
+    let result = await tryDate(today)
+    if (result.length === 0) result = await tryDate(iso(new Date(Date.now() - 24 * 60 * 60 * 1000)))
+    if (result.length === 0) result = await tryDate(iso(new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)))
+    return result.map((r: any) => ({
+      date: String(r.date ?? ''),
+      sector: String(r.sector ?? ''),
+      exchange: String(r.exchange ?? ''),
+      pe: Number(r.pe ?? 0),
+    }))
   }
 
   async proxyStableEndpoint(endpoint: string, query: Record<string, QueryValue> = {}) {

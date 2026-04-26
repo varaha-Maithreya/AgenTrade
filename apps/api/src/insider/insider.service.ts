@@ -34,84 +34,103 @@ export class InsiderService {
   }
 
   async fetchInsiderTransactions(ticker: string, companyName: string) {
-    const key = this.config.get('FINNHUB_KEY')
-    if (!key || key === 'your_finnhub_key_here') return
+    const key = this.config.get('FMP_KEY')
+    if (!key) return
 
-    // Finnhub provides SEC insider transactions for free
+    // FMP stable insider-trading/search endpoint — correct path (not /insider-trading)
     const { data } = await axios.get(
-  'https://financialmodelingprep.com/stable/insider-trading',
-  {
-    params:  { symbol: ticker, apikey: this.config.get('FMP_KEY') },
-    timeout: 8000,
-  }
-)
+      'https://financialmodelingprep.com/stable/insider-trading/search',
+      {
+        params:  { symbol: ticker, limit: 100, apikey: key },
+        timeout: 8000,
+      }
+    )
 
-    if (!data?.data || data.data.length === 0) return
+    if (!Array.isArray(data) || data.length === 0) return
 
     // Only process last 90 days
     const cutoff = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000)
 
-    for (const tx of data.data) {
+    for (const tx of data) {
       const txDate = new Date(tx.transactionDate)
       if (txDate < cutoff) continue
+
+      // Only care about open market buys (P) and sells (S/F) — skip grants/exercises
+      const txType = this.classifyTransaction(tx.transactionType, tx.acquisitionOrDisposition)
+      if (!txType) continue
+
+      const sharesAbs = Math.abs(tx.securitiesTransacted || 0)
+      if (sharesAbs === 0) continue
 
       // Skip if already exists
       const existing = await this.prisma.insiderTransaction.findFirst({
         where: {
           ticker,
-          insiderName:     tx.name,
+          insiderName:     tx.reportingName,
           transactionDate: txDate,
-          shares:          tx.share,
+          shares:          sharesAbs,
         },
       })
       if (existing) continue
 
-      // Only care about buys and sells — not grants or option exercises
-      const txType = this.classifyTransaction(tx.transactionCode)
-      if (!txType) continue
+      const price      = tx.price && tx.price > 0 ? tx.price : null
+      const totalValue = price && sharesAbs ? sharesAbs * price : null
 
-      // FMP stable insider trading field names
-await this.prisma.insiderTransaction.create({
-  data: {
-    ticker,
-    companyName,
-    insiderName:     tx.reportingName    || 'Unknown',
-    insiderTitle:    tx.typeOfOwner      || 'Unknown',
-    relationship:    tx.transactionType  || 'direct',
-    transactionType: tx.acquistionOrDisposition === 'A' ? 'buy' : 'sell',
-    shares:          Math.abs(tx.securitiesTransacted || 0),
-    pricePerShare:   tx.price            || null,
-    totalValue:      tx.price ? Math.abs((tx.securitiesTransacted || 0) * tx.price) : null,
-    transactionDate: new Date(tx.transactionDate),
-    filingDate:      new Date(tx.filingDate || tx.transactionDate),
-    sharesOwnedAfter:tx.securitiesOwned  || null,
-    isOpenMarket:    tx.acquistionOrDisposition !== null,
-    source:          'fmp',
-  },
-})
+      await this.prisma.insiderTransaction.create({
+        data: {
+          ticker,
+          companyName,
+          insiderName:      tx.reportingName  || 'Unknown',
+          insiderTitle:     tx.typeOfOwner    || 'Unknown',
+          relationship:     tx.directOrIndirect === 'D' ? 'direct' : 'indirect',
+          transactionType:  txType,
+          shares:           sharesAbs,
+          pricePerShare:    price,
+          totalValue:       totalValue,
+          transactionDate:  txDate,
+          filingDate:       new Date(tx.filingDate || tx.transactionDate),
+          sharesOwnedAfter: tx.securitiesOwned || null,
+          isOpenMarket:     txType === 'buy' || txType === 'sell',
+          source:           'fmp',
+        },
+      })
     }
   }
 
-  private classifyTransaction(code: string): string | null {
-    // SEC transaction codes
-    const buyTypes  = ['P']           // P = open market purchase (most meaningful)
-    const sellTypes = ['S']           // S = open market sale
-    const grantTypes= ['A', 'M', 'X'] // grants, exercises — less meaningful
-
-    if (buyTypes.includes(code))   return 'buy'
-    if (sellTypes.includes(code))  return 'sell'
-    if (grantTypes.includes(code)) return 'grant'
+  private classifyTransaction(txType: string, disposition?: string): string | null {
+    // FMP uses full strings: "P-Purchase", "S-Sale", "F-InKind", "M-Exempt", etc.
+    // Open market purchase
+    if (txType === 'P-Purchase') return 'buy'
+    // Open market sale
+    if (txType === 'S-Sale') return 'sell'
+    // Tax withholding / payment of exercise (effectively a sell)
+    if (txType === 'F-InKind' && disposition === 'D') return 'sell'
+    // Everything else (M-Exempt=exercise, A=grant, G=gift, etc.) is noise
     return null
   }
 
   async getInsiderActivity(ticker: string, days = 90) {
     const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000)
 
-    const transactions = await this.prisma.insiderTransaction.findMany({
+    let transactions = await this.prisma.insiderTransaction.findMany({
       where:   { ticker, transactionDate: { gte: since } },
       orderBy: { transactionDate: 'desc' },
       take:    20,
     })
+
+    // On-demand fetch if DB has no data for this ticker yet
+    if (transactions.length === 0) {
+      try {
+        await this.fetchInsiderTransactions(ticker, ticker)
+        transactions = await this.prisma.insiderTransaction.findMany({
+          where:   { ticker, transactionDate: { gte: since } },
+          orderBy: { transactionDate: 'desc' },
+          take:    20,
+        })
+      } catch (err) {
+        this.logger.warn(`[INSIDER] On-demand fetch failed for ${ticker}: ${err.message}`)
+      }
+    }
 
     // Summarise the activity
     const buys  = transactions.filter(t => t.transactionType === 'buy')

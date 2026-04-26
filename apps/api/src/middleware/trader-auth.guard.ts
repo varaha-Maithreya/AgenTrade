@@ -21,8 +21,11 @@ export class TraderAuthGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
     const request = context.switchToHttp().getRequest()
     
-    // 1. Skip auth for health checks
+    // 1. Skip auth for health checks and OPTIONS preflight
     if (request.url === '/health' || request.url === '/api/health') {
+      return true
+    }
+    if (request.method === 'OPTIONS') {
       return true
     }
 

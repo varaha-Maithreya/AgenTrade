@@ -15,12 +15,14 @@ import {
 import {
   getAnalysis,
   getFmpRealtimeChart,
+  getExtendedHoursBars,
   getKalman,
   getKalmanCompute,
   getMonteCarloStock,
   getRegressionForecast,
   getTimesFMForecast,
   type AnalysisData,
+  type ExtendedHoursBars,
   type FmpIntradayBar,
   type GarchResult,
   type KalmanResult,
@@ -514,6 +516,7 @@ export function ProMarketChart({
   const [lastUpdated, setLastUpdated] = useState<string | null>(null)
   const [chartVersion, setChartVersion] = useState(0)
   const [visibleTimeRange, setVisibleTimeRange] = useState<{ from: number; to: number } | null>(null)
+  const [extendedHoursBars, setExtendedHoursBars] = useState<ExtendedHoursBars | null>(null)
 
   const timeframeConfig = TIMEFRAME_CONFIG[timeframe]
   const normalizedTicker = ticker.toUpperCase()
@@ -616,13 +619,32 @@ export function ProMarketChart({
     const activeConfig = TIMEFRAME_CONFIG[activeTimeframe]
     setLoadingBars(true)
     setError(null)
+    // Clear extended hours when switching away from intraday
+    if (activeConfig.kind !== 'intraday') {
+      setExtendedHoursBars(null)
+    }
     try {
       if (activeConfig.kind === 'intraday' && activeConfig.interval && activeConfig.limit) {
-        const intradayBars = await getFmpRealtimeChart(normalizedTicker, activeConfig.interval, activeConfig.limit)
-        startTransition(() => {
-          setBars(mapIntradayBars(intradayBars))
-          setLastUpdated(new Date().toISOString())
-        })
+        // Fetch FMP intraday + Yahoo extended hours in parallel
+        const [intradayBars] = await Promise.all([
+          getFmpRealtimeChart(normalizedTicker, activeConfig.interval, activeConfig.limit),
+          getExtendedHoursBars(normalizedTicker).then(setExtendedHoursBars).catch(() => null),
+        ])
+        // Fallback: intraday unavailable (market closed / free FMP plan) — show EOD slice instead of blanking
+        if (!intradayBars || intradayBars.length === 0) {
+          const fallback = history && history.length > 0
+            ? history.slice(-activeConfig.analysisDays)
+            : (await getAnalysis(normalizedTicker, activeConfig.analysisDays)).priceHistory ?? []
+          startTransition(() => {
+            setBars(fallback)
+            setLastUpdated(new Date().toISOString())
+          })
+        } else {
+          startTransition(() => {
+            setBars(mapIntradayBars(intradayBars))
+            setLastUpdated(new Date().toISOString())
+          })
+        }
       } else if (history && history.length > 0 && history.length >= activeConfig.analysisDays) {
         startTransition(() => {
           setBars(history.slice(-activeConfig.analysisDays))
@@ -630,9 +652,8 @@ export function ProMarketChart({
         })
       } else {
         const payload = await getAnalysis(
-          normalizedTicker, 
+          normalizedTicker,
           activeConfig.analysisDays,
-          historicalRange ? { start: historicalRange.start, end: historicalRange.end } : undefined
         )
         startTransition(() => {
           setBars(payload.priceHistory ?? [])
@@ -641,11 +662,12 @@ export function ProMarketChart({
         })
       }
     } catch (caught) {
+      // On error, keep existing bars visible rather than blanking the chart
       setError(caught instanceof Error ? caught.message : 'Chart data request failed')
     } finally {
       setLoadingBars(false)
     }
-  }, [history, historicalRange, normalizedTicker, timeframe])
+  }, [history, normalizedTicker, timeframe])
 
   const loadOverlays = useCallback(async (spotHint?: number) => {
     setLoadingOverlays(true)
@@ -875,6 +897,33 @@ export function ProMarketChart({
       addIndicatorLine(indicators.bollinger, (bar) => bar.bollingerMiddle, 'rgba(148,163,184,0.8)', 1)
       addIndicatorLine(indicators.bollinger, (bar) => bar.bollingerLower, 'rgba(125,211,252,0.6)', 1, 2)
 
+      // Extended hours overlay (pre-market + after-hours from Yahoo Finance)
+      // Only shown on intraday timeframes where timestamps align with FMP bars
+      if (timeframeConfig.kind === 'intraday' && extendedHoursBars) {
+        if (extendedHoursBars.preMarket.length > 0) {
+          const preSeries = chart.addLineSeries({
+            color: 'rgba(147, 160, 187, 0.6)',
+            lineWidth: 1,
+            priceLineVisible: false,
+            lastValueVisible: false,
+          })
+          preSeries.setData(
+            extendedHoursBars.preMarket.map((bar) => ({ time: bar.time as UTCTimestamp, value: bar.close })),
+          )
+        }
+        if (extendedHoursBars.postMarket.length > 0) {
+          const postSeries = chart.addLineSeries({
+            color: 'rgba(251, 191, 36, 0.6)',
+            lineWidth: 1,
+            priceLineVisible: false,
+            lastValueVisible: false,
+          })
+          postSeries.setData(
+            extendedHoursBars.postMarket.map((bar) => ({ time: bar.time as UTCTimestamp, value: bar.close })),
+          )
+        }
+      }
+
       const anchor = overlayAnchor ?? hydratedBars[hydratedBars.length - 1]
 
       if (!anchor) {
@@ -1011,7 +1060,7 @@ export function ProMarketChart({
       chartRef.current = null
       mainSeriesRef.current = null
     }
-  }, [chartStyle, garchOverlay.series, hydratedBars, indicators, mode, overlayAnchor, overlayState, quantOverlays, settings, timeframeConfig.kind])
+  }, [chartStyle, extendedHoursBars, garchOverlay.series, hydratedBars, indicators, mode, overlayAnchor, overlayState, quantOverlays, settings, timeframeConfig.kind])
 
   const projectedDrawings = useMemo(() => {
     if (!overlaySize.width || !overlaySize.height || drawings.length === 0) {

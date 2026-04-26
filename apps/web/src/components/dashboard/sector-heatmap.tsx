@@ -1,35 +1,41 @@
 'use client'
 
 import type { SectorHeat } from '@/lib/api'
-import { scoreColor, formatScore } from '@/lib/utils'
 import { dispatchOpenWindow } from '@/lib/contexts/WorkspaceContext'
-import { LineChart, Line, ResponsiveContainer } from 'recharts'
 
 interface Props {
   sectors: SectorHeat[]
 }
 
-function seededRandom(seed: number) {
-  let s = seed >>> 0
-  return () => {
-    s = ((Math.imul(s, 1664525) + 1013904223) >>> 0)
-    return s / 0x100000000
-  }
+function ChangeBar({ value }: { value: number }) {
+  const clamped = Math.min(Math.abs(value), 5) / 5 // 0-1, max 5%
+  const isPos = value >= 0
+  return (
+    <div className="flex items-center gap-1 w-full">
+      <div className="flex-1 h-1 bg-white/5 rounded-full overflow-hidden">
+        <div
+          className={`h-full rounded-full ${isPos ? 'bg-bullish' : 'bg-bearish'}`}
+          style={{ width: `${clamped * 100}%` }}
+        />
+      </div>
+    </div>
+  )
 }
 
-function generateSparkline(slug: string, avgScore: number, direction: string): { v: number }[] {
-  const isBullish = direction?.toLowerCase().includes('bull')
-  const isBearish = direction?.toLowerCase().includes('bear')
-  const trend = isBullish ? 1.5 : isBearish ? -1.5 : 0.3
-  const slugSeed = slug.split('').reduce((a, c, i) => (a + c.charCodeAt(0) * (i + 1)) >>> 0, 1)
-  const rand = seededRandom(slugSeed)
-  const points: { v: number }[] = []
-  let val = avgScore - trend * 3
-  for (let i = 0; i < 7; i++) {
-    val += trend + (rand() * 2 - 1) * 4
-    points.push({ v: Math.max(5, Math.min(95, val)) })
+function DirectionBadge({ direction, change }: { direction: string; change: number | null | undefined }) {
+  const eff = change !== null && change !== undefined
+    ? (change > 0.3 ? 'bullish' : change < -0.3 ? 'bearish' : 'neutral')
+    : direction
+  const colors: Record<string, string> = {
+    bullish: 'text-bullish bg-bullish/10 border-bullish/30',
+    bearish: 'text-bearish bg-bearish/10 border-bearish/30',
+    neutral: 'text-text-muted bg-white/5 border-white/10',
   }
-  return points
+  return (
+    <span className={`text-[7px] font-black uppercase tracking-widest px-1 py-0.5 border ${colors[eff] ?? colors.neutral}`}>
+      {eff}
+    </span>
+  )
 }
 
 export function SectorHeatmap({ sectors }: Props) {
@@ -37,99 +43,81 @@ export function SectorHeatmap({ sectors }: Props) {
     return (
       <div className="flex h-full items-center justify-center bg-bg-base">
         <span className="text-[10px] uppercase tracking-widest text-text-muted animate-pulse">
-          Loading Sector Heat...
+          Loading Sector Intelligence...
         </span>
       </div>
     )
   }
 
-  const maxArticles = Math.max(...sectors.map(s => s.articleCount ?? s.signalCount ?? 0), 1)
-
   return (
     <div className="flex flex-col h-full bg-bg-base overflow-hidden">
+      {/* Header bar */}
+      <div className="shrink-0 px-3 py-1.5 border-b border-white/5 flex items-center justify-between bg-bg-header/50">
+        <span className="text-[8px] font-black text-text-muted uppercase tracking-[0.2em]">Sector Heat — Live FMP Data</span>
+        <span className="text-[8px] font-mono text-accent">{sectors.length} SECTORS</span>
+      </div>
+
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-px bg-border-subtle flex-1 min-h-0 overflow-y-auto custom-scrollbar">
         {sectors.map(sector => {
           const score = sector.avgScore ?? sector.score ?? 50
-          const inferredChange = Number((((score - 50) / 50) * 2).toFixed(2))
-          const sectorChange = sector.realtimeChange != null ? Number(sector.realtimeChange) : inferredChange
-          const isPositive = sectorChange >= 0
-          // When realtimeChange is known, bias the sparkline to match actual direction
-          const effectiveDirection = sector.realtimeChange != null
-            ? (sector.realtimeChange > 0.5 ? 'bullish' : sector.realtimeChange < -0.5 ? 'bearish' : 'neutral')
-            : sector.direction
-          const sparkData = generateSparkline(sector.slug, score, effectiveDirection)
-          const strokeColor = isPositive ? '#00e699' : '#ff4d4d'
-          const topTicker = sector.topTicker
+          const change = sector.realtimeChange ?? null
+          const pe = sector.pe ?? null
+          const isPositive = (change ?? 0) >= 0
+          const hasLiveChange = change !== null
 
           return (
             <button
               key={sector.slug}
               onClick={() => dispatchOpenWindow('SECTOR', sector.sectorName ?? sector.name ?? '', { slug: sector.slug })}
-              className="group relative p-2 bg-bg-card hover:bg-bg-elevated transition-colors flex flex-col justify-between min-h-[90px] text-left w-full"
+              className="group relative p-3 bg-bg-card hover:bg-bg-elevated transition-colors flex flex-col gap-2 min-h-[100px] text-left w-full overflow-hidden"
             >
-              <div 
-                className="absolute inset-0 pointer-events-none opacity-[0.08]" 
-                style={{ 
-                  background: isPositive ? '#00e699' : '#ff4d4d' 
-                }} 
+              {/* Subtle glow behind card */}
+              <div
+                className="absolute inset-0 pointer-events-none opacity-[0.06] transition-opacity group-hover:opacity-[0.12]"
+                style={{ background: isPositive ? '#00e699' : '#ff4d4d' }}
               />
-              
-              <div className="relative z-10">
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-[10px] font-bold text-text-primary truncate leading-tight uppercase tracking-tight">
-                    {sector.sectorName ?? sector.name}
-                  </span>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <span className={`text-[9px] font-bold ${sectorChange >= 0 ? 'text-bullish' : 'text-bearish'}`}>
-                      {sectorChange >= 0 ? '+' : ''}{sectorChange.toFixed(2)}%
+
+              {/* Top row: name + change % */}
+              <div className="relative z-10 flex items-start justify-between gap-1">
+                <span className="text-[10px] font-black text-text-primary uppercase tracking-tight leading-tight line-clamp-2 flex-1">
+                  {sector.sectorName ?? sector.name}
+                </span>
+                <div className="flex flex-col items-end shrink-0">
+                  {hasLiveChange ? (
+                    <span className={`text-[11px] font-black tabular-nums ${isPositive ? 'text-bullish' : 'text-bearish'}`}>
+                      {change! >= 0 ? '+' : ''}{change!.toFixed(2)}%
                     </span>
-                    <span className={`text-[10px] tabular-nums font-bold shrink-0 ml-1 ${scoreColor(score)}`}>
-                      {formatScore(score)}
-                    </span>
-                  </div>
-                </div>
-                
-                <div className="flex items-center gap-1.5 mt-0.5">
-                  {topTicker && (
-                    <span className="text-[8px] font-bold text-accent px-1 py-0.5 bg-accent/10 border border-accent/20">
-                      {topTicker}
-                    </span>
+                  ) : (
+                    <span className="text-[9px] font-mono text-text-disabled">---</span>
                   )}
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      dispatchOpenWindow('SECTOR', sector.sectorName ?? sector.name ?? '', {
-                        slug: sector.slug,
-                        mode: 'dynamic',
-                      })
-                    }}
-                    className="text-[8px] font-bold text-bullish px-1 py-0.5 bg-bullish/10 border border-bullish/25 hover:bg-bullish/20"
-                  >
-                    DYNAMIC
-                  </button>
+                  {pe !== null && pe > 0 && (
+                    <span className="text-[8px] font-mono text-text-muted">P/E {pe.toFixed(1)}</span>
+                  )}
                 </div>
               </div>
 
-              <div className="relative z-10">
-                <div className="h-[20px] w-full mt-1">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={sparkData}>
-                      <Line
-                        type="monotone"
-                        dataKey="v"
-                        stroke={strokeColor}
-                        strokeWidth={1.5}
-                        dot={false}
-                        isAnimationActive={false}
-                      />
-                    </LineChart>
-                  </ResponsiveContainer>
+              {/* Change bar */}
+              {hasLiveChange && (
+                <div className="relative z-10">
+                  <ChangeBar value={change!} />
                 </div>
-                <div className="flex items-center justify-between text-[8px] text-text-muted mt-1 uppercase font-mono">
-                  <span>{sector.direction}</span>
-                  <span className="opacity-60">{sector.articleCount ?? sector.signalCount ?? 0} SIG</span>
+              )}
+
+              {/* Bottom row: sentiment score + signals + direction */}
+              <div className="relative z-10 flex items-center justify-between mt-auto">
+                <div className="flex items-center gap-1.5">
+                  <div className={`text-[9px] font-black tabular-nums px-1 py-0.5 ${
+                    score >= 60 ? 'text-bullish bg-bullish/10' :
+                    score <= 40 ? 'text-bearish bg-bearish/10' :
+                    'text-text-muted bg-white/5'
+                  }`}>
+                    {score.toFixed(0)}
+                  </div>
+                  <span className="text-[8px] font-mono text-text-disabled">
+                    {sector.signalCount ?? sector.articleCount ?? 0} SIG
+                  </span>
                 </div>
+                <DirectionBadge direction={sector.direction} change={change} />
               </div>
             </button>
           )

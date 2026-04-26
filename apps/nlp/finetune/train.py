@@ -1,5 +1,6 @@
 # train.py
-# Fine-tunes ProsusAI/finbert on the prepared financial sentiment dataset
+# Fine-tunes mrm8488/distilroberta-finetuned-financial-news-sentiment-analysis
+# on the prepared financial sentiment dataset
 # using the HuggingFace Trainer API.  Saves the best checkpoint to output/.
 
 import json
@@ -30,7 +31,7 @@ DATA_DIR = SCRIPT_DIR / "data"
 OUTPUT_DIR = SCRIPT_DIR / "output"
 OUTPUT_DIR.mkdir(exist_ok=True)
 
-BASE_MODEL = "ProsusAI/finbert"
+BASE_MODEL = "mrm8488/distilroberta-finetuned-financial-news-sentiment-analysis"
 LABEL2ID = {"negative": 0, "neutral": 1, "positive": 2}
 ID2LABEL = {v: k for k, v in LABEL2ID.items()}
 NUM_LABELS = len(LABEL2ID)

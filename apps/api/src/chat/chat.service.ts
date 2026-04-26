@@ -21,6 +21,7 @@ import { WebullRagService } from '../webull/webull-rag.service'
 import { DataSourceManager } from '../data-sources/data-source.manager'
 import { KnowledgeService } from '../knowledge/knowledge.service'
 import { ScreenerService, VolatilityUniverse } from '../screener/screener.service'
+import { FmpService } from '../fmp/fmp.service'
 import axios from 'axios'
 
 /**
@@ -85,6 +86,7 @@ export class ChatService {
     private memory: MemoryService,
     private knowledgeService: KnowledgeService,
     private screenerService: ScreenerService,
+    private fmpService: FmpService,
   ) {
     this.tools = this.buildToolRegistry()
   }
@@ -672,7 +674,94 @@ ${toolList}`
               : 'combined'
           return this.screenerService.getHighestVolatility(this.parseIntParam(p.limit, 10), universe)
         }
-      }
+      },
+      // ── FMP Financial Statements ──────────────────────────────────────────
+      {
+        name: 'get_income_statement',
+        description: 'Get income statement (revenue, gross profit, EBITDA, net income, EPS). Essential for fundamental trading decisions.',
+        parameters: 'ticker (req), period (opt: annual|quarter), limit (opt)',
+        execute: async (p) => this.fmpService.getIncomeStatement(
+          (p.ticker || '').toUpperCase(),
+          (p.period === 'quarter' ? 'quarter' : 'annual'),
+          this.parseIntParam(p.limit, 5),
+        )
+      },
+      {
+        name: 'get_balance_sheet',
+        description: 'Get balance sheet (assets, liabilities, debt, equity, cash). Use to assess financial health and leverage.',
+        parameters: 'ticker (req), period (opt: annual|quarter), limit (opt)',
+        execute: async (p) => this.fmpService.getBalanceSheet(
+          (p.ticker || '').toUpperCase(),
+          (p.period === 'quarter' ? 'quarter' : 'annual'),
+          this.parseIntParam(p.limit, 5),
+        )
+      },
+      {
+        name: 'get_cash_flow',
+        description: 'Get cash flow statement (operating, investing, financing cash flows, free cash flow). Critical for valuation.',
+        parameters: 'ticker (req), period (opt: annual|quarter), limit (opt)',
+        execute: async (p) => this.fmpService.getCashFlowStatement(
+          (p.ticker || '').toUpperCase(),
+          (p.period === 'quarter' ? 'quarter' : 'annual'),
+          this.parseIntParam(p.limit, 5),
+        )
+      },
+      // ── FMP Technical Indicators ──────────────────────────────────────────
+      {
+        name: 'get_technical_indicator',
+        description: 'Get technical indicator values from FMP (rsi, sma, ema, macd, bollinger, wma, dema, tema, williams, adx). Use for entry/exit timing.',
+        parameters: 'ticker (req), type (req: rsi|sma|ema|macd|bollinger|adx), period (opt)',
+        execute: async (p) => this.fmpService.getTechnicalIndicators(
+          (p.ticker || '').toUpperCase(),
+          (p.type || 'rsi').toLowerCase(),
+          this.parseIntParam(p.period, 14),
+        )
+      },
+      // ── FMP Valuation ─────────────────────────────────────────────────────
+      {
+        name: 'get_dcf_valuation',
+        description: 'Get DCF (discounted cash flow) intrinsic value estimate from FMP. Compare to current price to find over/undervalued stocks.',
+        parameters: 'ticker (req)',
+        execute: async (p) => this.fmpService.getDcfValuation((p.ticker || '').toUpperCase())
+      },
+      {
+        name: 'get_analyst_price_targets',
+        description: 'Get analyst price target history. Shows consensus PT, upside/downside vs current price.',
+        parameters: 'ticker (req)',
+        execute: async (p) => this.fmpService.getAnalystPriceTargets((p.ticker || '').toUpperCase())
+      },
+      // ── FMP Dividends & Earnings ──────────────────────────────────────────
+      {
+        name: 'get_dividend_history',
+        description: 'Get historical dividend payments. Use to assess dividend yield, growth rate, and payout consistency.',
+        parameters: 'ticker (req)',
+        execute: async (p) => this.fmpService.getDividendHistory((p.ticker || '').toUpperCase())
+      },
+      {
+        name: 'get_earnings_history',
+        description: 'Get historical EPS actuals vs estimates with surprise %. Use to assess earnings consistency and beat rate.',
+        parameters: 'ticker (req), limit (opt)',
+        execute: async (p) => this.fmpService.getHistoricalEarnings(
+          (p.ticker || '').toUpperCase(),
+          this.parseIntParam(p.limit, 10),
+        )
+      },
+      // ── FMP SEC & Ownership ───────────────────────────────────────────────
+      {
+        name: 'get_sec_filings',
+        description: 'Get recent SEC filings (10-K, 10-Q, 8-K, DEF 14A). Use to find material events and regulatory disclosures.',
+        parameters: 'ticker (req), limit (opt)',
+        execute: async (p) => this.fmpService.getSecFilings(
+          (p.ticker || '').toUpperCase(),
+          this.parseIntParam(p.limit, 10),
+        )
+      },
+      {
+        name: 'get_institutional_ownership',
+        description: 'Get institutional holders (funds, ETFs, institutions) and their position sizes. Use to assess smart money flow.',
+        parameters: 'ticker (req)',
+        execute: async (p) => this.fmpService.getInstitutionalOwnership((p.ticker || '').toUpperCase())
+      },
     ]
   }
 

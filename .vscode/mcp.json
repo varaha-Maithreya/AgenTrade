@@ -1,8 +1,15 @@
 {
-  "mcpServers": {
+  "servers": {
+    "fmp": {
+      "type": "http",
+      "url": "https://financialmodelingprep.com/mcp?apikey=g7hla1CxxzBpOrOOirhpMqPIIVE6bmyI"
+    },
     "agentrade": {
-      "type": "streamable-http",
-      "url": "http://localhost:3001/api/mcp"
+      "type": "http",
+      "url": "http://localhost:3001/api/mcp",
+      "headers": {
+        "X-TRADER-KEY": "your_secure_trader_key_here"
+      }
     },
     "agentrade-stdio": {
       "type": "stdio",
@@ -25,6 +32,7 @@
       }
     },
     "webull": {
+      "type": "stdio",
       "command": "uvx",
       "args": ["webull-openapi-mcp", "serve"],
       "env": {
