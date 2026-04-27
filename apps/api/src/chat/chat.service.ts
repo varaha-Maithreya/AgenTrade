@@ -22,6 +22,7 @@ import { DataSourceManager } from '../data-sources/data-source.manager'
 import { KnowledgeService } from '../knowledge/knowledge.service'
 import { ScreenerService, VolatilityUniverse } from '../screener/screener.service'
 import { FmpService } from '../fmp/fmp.service'
+import { PriceService } from '../prices/price.service'
 import axios from 'axios'
 
 /**
@@ -87,6 +88,7 @@ export class ChatService {
     private knowledgeService: KnowledgeService,
     private screenerService: ScreenerService,
     private fmpService: FmpService,
+    private priceService: PriceService,
   ) {
     this.tools = this.buildToolRegistry()
   }
@@ -411,59 +413,84 @@ ${toolList}`
         name: 'get_price',
         description: 'Get latest stock quote.',
         parameters: 'ticker (req)',
-        execute: async (p) => this.prisma.stockQuote.findFirst({ where: { ticker: p.ticker?.toUpperCase() }, orderBy: { fetchedAt: 'desc' } })
+        execute: async (p) => {
+          const t = p.ticker?.toUpperCase() || ''
+          await this.priceService.ensurePriceData(t)
+          return this.prisma.stockQuote.findFirst({ where: { ticker: t }, orderBy: { fetchedAt: 'desc' } })
+        }
       },
       {
         name: 'get_garch_volatility',
         description: 'Advanced volatility clustering model.',
         parameters: 'ticker (req)',
-        execute: async (p) => this.garchService.analyze(p.ticker?.toUpperCase() || '')
+        execute: async (p) => {
+          const t = p.ticker?.toUpperCase() || ''
+          await this.priceService.ensurePriceData(t)
+          return this.garchService.analyze(t)
+        }
       },
       {
         name: 'get_kalman_trend',
         description: 'Adaptive Bayesian trend filter.',
         parameters: 'ticker (req)',
-        execute: async (p) => this.kalmanService.analyze(p.ticker?.toUpperCase() || '')
+        execute: async (p) => {
+          const t = p.ticker?.toUpperCase() || ''
+          await this.priceService.ensurePriceData(t)
+          return this.kalmanService.analyze(t)
+        }
       },
       {
         name: 'get_regression_forecast',
         description: 'OLS-based price regression forecast with confidence intervals.',
         parameters: 'ticker (req), lookback_days (opt), forecast_days (opt)',
-        execute: async (p) => this.regressionService.forecast(
-          (p.ticker || '').toUpperCase(),
-          this.parseIntParam(p.lookback_days || p.lookbackDays, 90),
-          this.parseIntParam(p.forecast_days || p.forecastDays, 30),
-        )
+        execute: async (p) => {
+          const t = (p.ticker || '').toUpperCase()
+          await this.priceService.ensurePriceData(t)
+          return this.regressionService.forecast(
+            t,
+            this.parseIntParam(p.lookback_days || p.lookbackDays, 90),
+            this.parseIntParam(p.forecast_days || p.forecastDays, 30),
+          )
+        }
       },
       {
         name: 'get_monte_carlo_stock',
         description: 'Monte Carlo stock simulation with confidence bands and end-price percentiles.',
         parameters: 'ticker (req), days (opt), num_simulations (opt), current_price (opt)',
-        execute: async (p) => this.monteCarloService.runSingleStockSimulation({
-          ticker: (p.ticker || '').toUpperCase(),
-          days: this.parseIntParam(p.days, 30),
-          numSimulations: this.parseIntParam(p.num_simulations || p.numSimulations, 4000),
-          currentPrice: p.current_price || p.currentPrice ? this.parseFloatParam(p.current_price || p.currentPrice, 0) : undefined,
-        })
+        execute: async (p) => {
+          const t = (p.ticker || '').toUpperCase()
+          await this.priceService.ensurePriceData(t)
+          return this.monteCarloService.runSingleStockSimulation({
+            ticker: t,
+            days: this.parseIntParam(p.days, 30),
+            numSimulations: this.parseIntParam(p.num_simulations || p.numSimulations, 4000),
+            currentPrice: p.current_price || p.currentPrice ? this.parseFloatParam(p.current_price || p.currentPrice, 0) : undefined,
+          })
+        }
       },
       {
         name: 'get_hmm_regime',
         description: 'Hidden Markov Model market regime detection (bull/bear/neutral).',
         parameters: 'ticker (req), lookback_days (opt), num_states (opt)',
-        execute: async (p) => this.hmmService.analyze(
-          (p.ticker || '').toUpperCase(),
-          this.parseIntParam(p.lookback_days || p.lookbackDays, 252),
-          this.parseIntParam(p.num_states || p.numStates, 2),
-        )
+        execute: async (p) => {
+          const t = (p.ticker || '').toUpperCase()
+          await this.priceService.ensurePriceData(t)
+          return this.hmmService.analyze(
+            t,
+            this.parseIntParam(p.lookback_days || p.lookbackDays, 252),
+            this.parseIntParam(p.num_states || p.numStates, 2),
+          )
+        }
       },
       {
         name: 'get_timesfm_forecast',
         description: 'TimesFM foundation-model forecast for the specified ticker.',
         parameters: 'ticker (req), horizon (opt)',
-        execute: async (p) => this.timesFMService.forecast(
-          (p.ticker || '').toUpperCase(),
-          this.parseIntParam(p.horizon, 32),
-        )
+        execute: async (p) => {
+          const t = (p.ticker || '').toUpperCase()
+          await this.priceService.ensurePriceData(t)
+          return this.timesFMService.forecast(t, this.parseIntParam(p.horizon, 32))
+        }
       },
       {
         name: 'get_quant_portfolio_risk',
@@ -480,6 +507,7 @@ ${toolList}`
             .split(',')
             .map((s: string) => s.trim().toUpperCase())
             .filter(Boolean)
+          await Promise.all(tickers.map((t: string) => this.priceService.ensurePriceData(t)))
           return this.quantService.getCorrelationMatrix(tickers)
         }
       },
@@ -487,10 +515,12 @@ ${toolList}`
         name: 'compare_relative_value',
         description: 'Compare relative value and composite factors between two tickers.',
         parameters: 'ticker1 (req), ticker2 (req)',
-        execute: async (p) => this.quantService.compareRelativeValue(
-          (p.ticker1 || '').toUpperCase(),
-          (p.ticker2 || '').toUpperCase(),
-        )
+        execute: async (p) => {
+          const t1 = (p.ticker1 || '').toUpperCase()
+          const t2 = (p.ticker2 || '').toUpperCase()
+          await Promise.all([this.priceService.ensurePriceData(t1), this.priceService.ensurePriceData(t2)])
+          return this.quantService.compareRelativeValue(t1, t2)
+        }
       },
       {
         name: 'price_option_black_scholes',

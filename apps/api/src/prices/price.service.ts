@@ -23,24 +23,29 @@ export class PriceService {
 
   async ensureTickerExists(ticker: string): Promise<string> {
     const t = ticker.toUpperCase()
-    let company = await this.prisma.company.findUnique({ where: { ticker: t } })
-    if (!company) {
-      let sector = await this.prisma.sector.findUnique({ where: { slug: 'miscellaneous' } })
-      if (!sector) {
-        sector = await this.prisma.sector.create({
-          data: { name: 'Miscellaneous', slug: 'miscellaneous', description: 'Unclassified tickers' }
-        })
-      }
-      company = await this.prisma.company.create({
-        data: {
-          ticker: t,
-          name: t,
-          sectorId: sector.id,
-          isActive: true,
-        }
+    const existing = await this.prisma.company.findUnique({ where: { ticker: t } })
+    if (existing) return existing.id
+
+    // Upsert sector to avoid race conditions
+    const sector = await this.prisma.sector.upsert({
+      where: { slug: 'miscellaneous' },
+      update: {},
+      create: { name: 'Miscellaneous', slug: 'miscellaneous', description: 'Unclassified tickers' },
+    })
+
+    try {
+      const company = await this.prisma.company.create({
+        data: { ticker: t, name: t, sectorId: sector.id, isActive: true },
       })
+      return company.id
+    } catch (err: any) {
+      // Another concurrent call already created it — fetch and return
+      if (err?.code === 'P2002') {
+        const company = await this.prisma.company.findUnique({ where: { ticker: t } })
+        if (company) return company.id
+      }
+      throw err
     }
-    return company.id
   }
 
   async ensurePriceData(
