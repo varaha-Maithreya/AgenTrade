@@ -90,6 +90,10 @@ interface SingleStockSimulationParams {
   days: number
   numSimulations?: number
   currentPrice?: number
+  /** Daily drift adjustment from news sentiment. Range -0.05 to +0.05. Positive = bullish bias. */
+  sentimentBias?: number
+  /** Volatility multiplier for event risk (earnings, macro). 1.0 = no change, 1.5 = 50% higher vol. */
+  eventVolMultiplier?: number
 }
 
 export interface Scenario {
@@ -142,6 +146,10 @@ export interface SingleStockOutcome {
   currentPrice: number
   mu: number
   sigma: number
+  adjustedMu?: number
+  adjustedSigma?: number
+  sentimentBias?: number
+  eventVolMultiplier?: number
   days: number
   numSimulations: number
   endPricePercentiles: {
@@ -258,10 +266,16 @@ export class MonteCarloService {
     const { mu, sigma, currentPrice } = p
     const finalPrice = params.currentPrice || currentPrice
 
+    // Apply event/sentiment adjustments to GBM parameters
+    const sentimentBias = Math.max(-0.05, Math.min(0.05, params.sentimentBias ?? 0))
+    const eventVolMultiplier = Math.max(0.5, Math.min(5.0, params.eventVolMultiplier ?? 1.0))
+    const adjustedMu = mu + sentimentBias / 252  // Convert annual bias to daily
+    const adjustedSigma = sigma * eventVolMultiplier
+
     // Run simulations — store full daily paths for confidence bands
     const dailyPaths: number[][] = []
     for (let s = 0; s < numSimulations; s++) {
-      dailyPaths.push(simulateGbmPathDaily(mu, sigma, days))
+      dailyPaths.push(simulateGbmPathDaily(adjustedMu, adjustedSigma, days))
     }
 
     // Compute confidence bands for each day
@@ -296,6 +310,10 @@ export class MonteCarloService {
       currentPrice: finalPrice,
       mu: Number(mu.toFixed(6)),
       sigma: Number(sigma.toFixed(6)),
+      adjustedMu: Number(adjustedMu.toFixed(6)),
+      adjustedSigma: Number(adjustedSigma.toFixed(6)),
+      sentimentBias,
+      eventVolMultiplier,
       days,
       numSimulations,
       endPricePercentiles: {

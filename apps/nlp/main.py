@@ -290,6 +290,79 @@ async def timesfm_forecast(request: TimesFMRequest):
         return {"error": str(e)}
 
 
+# ── Ticker News Endpoint ────────────────────────────────────
+
+@app.get("/ticker-news")
+def get_ticker_news(ticker: str, limit: int = 10):
+    """
+    Fetch live news articles for a ticker using yfinance, with
+    DistilRoBERTa sentiment scoring applied to each article.
+    """
+    try:
+        t = yf.Ticker(ticker.upper())
+        raw_news = t.news or []
+
+        results = []
+        for item in raw_news[:limit]:
+            content_meta = item.get('content', {})
+            title = (content_meta.get('title') if isinstance(content_meta, dict) else None) or item.get('title', '') or ''
+            summary = (content_meta.get('summary') if isinstance(content_meta, dict) else None) or item.get('summary', '') or ''
+            publisher = ''
+            if isinstance(content_meta, dict):
+                pub = content_meta.get('provider', {})
+                publisher = pub.get('displayName', '') if isinstance(pub, dict) else ''
+            publisher = publisher or item.get('publisher', '')
+            link = ''
+            if isinstance(content_meta, dict):
+                link = content_meta.get('canonicalUrl', {}).get('url', '') if isinstance(content_meta.get('canonicalUrl'), dict) else ''
+            link = link or item.get('link', '') or item.get('url', '')
+            pub_time = item.get('pubDate') or item.get('providerPublishTime')
+            if isinstance(pub_time, (int, float)):
+                published = datetime.utcfromtimestamp(pub_time).isoformat()
+            elif isinstance(pub_time, str):
+                published = pub_time
+            else:
+                published = ''
+
+            try:
+                text = f"{title}. {summary}".strip() if summary else title
+                sentiment = analyze_sentiment(text) if text else {'label': 'neutral', 'score': 0.0, 'confidence': 0.0}
+            except Exception:
+                sentiment = {'label': 'neutral', 'score': 0.0, 'confidence': 0.0}
+
+            results.append({
+                'title': title,
+                'publisher': publisher,
+                'link': link,
+                'published': published,
+                'summary': summary[:300] if summary else '',
+                'sentiment_label': sentiment.get('label', 'neutral'),
+                'sentiment_score': round(float(sentiment.get('score', 0.0)), 4),
+                'sentiment_confidence': round(float(sentiment.get('confidence', 0.0)), 4),
+            })
+
+        bullish = sum(1 for r in results if r['sentiment_label'] == 'positive')
+        bearish = sum(1 for r in results if r['sentiment_label'] == 'negative')
+        neutral = sum(1 for r in results if r['sentiment_label'] == 'neutral')
+        avg_score = round(sum(r['sentiment_score'] for r in results) / len(results), 4) if results else 0.0
+
+        return {
+            'ticker': ticker.upper(),
+            'count': len(results),
+            'articles': results,
+            'sentiment_summary': {
+                'bullish': bullish,
+                'bearish': bearish,
+                'neutral': neutral,
+                'avg_score': avg_score,
+                'overall_bias': 'bullish' if bullish > bearish else ('bearish' if bearish > bullish else 'neutral'),
+            },
+        }
+    except Exception as e:
+        print(traceback.format_exc())
+        return {'ticker': ticker.upper(), 'count': 0, 'articles': [], 'error': str(e)}
+
+
 # ── Code Execution Endpoint ──────────────────────────────────
 
 class ExecuteRequest(BaseModel):

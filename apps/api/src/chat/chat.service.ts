@@ -404,6 +404,39 @@ ${toolList}`
         execute: async (p) => this.searchService.query(p.query, p.ticker)
       },
       {
+        name: 'fetch_ticker_news',
+        description: 'Fetch live news articles for a specific ticker using yfinance with DistilRoBERTa sentiment scoring applied to each article. Returns titles, links, publisher, published date, summary, and per-article sentiment (positive/negative/neutral). Also returns an overall sentiment_summary with bullish/bearish counts and avg score.',
+        parameters: 'ticker (req), limit (opt, default 10)',
+        execute: async (p) => {
+          const nlpUrl = process.env.NLP_SERVICE_URL || 'http://nlp:8000'
+          const ticker = (p.ticker || '').toUpperCase()
+          if (!ticker) throw new Error('ticker is required')
+          const limit = this.parseIntParam(p.limit, 10)
+          const resp = await axios.get(`${nlpUrl}/ticker-news`, { params: { ticker, limit }, timeout: 30000 })
+          return resp.data
+        }
+      },
+      {
+        name: 'analyze_news_sentiment',
+        description: 'Run DistilRoBERTa financial sentiment analysis on a text snippet (headline or article body). Returns label (positive/negative/neutral), score (-1 to +1), and confidence.',
+        parameters: 'text (req)',
+        execute: async (p) => {
+          const nlpUrl = process.env.NLP_SERVICE_URL || 'http://nlp:8000'
+          const text = (p.text || '').slice(0, 1000)
+          if (!text) throw new Error('text is required')
+          const resp = await axios.post(`${nlpUrl}/analyze`, {
+            article_id: 'on-demand',
+            title: text,
+            summary: '',
+          }, { timeout: 15000 })
+          return {
+            label: resp.data.sentiment_label,
+            score: resp.data.sentiment_score,
+            confidence: resp.data.sentiment_confidence,
+          }
+        }
+      },
+      {
         name: 'web_search',
         description: 'Live web search for latest news/data.',
         parameters: 'query (req)',
@@ -455,8 +488,8 @@ ${toolList}`
       },
       {
         name: 'get_monte_carlo_stock',
-        description: 'Monte Carlo stock simulation with confidence bands and end-price percentiles.',
-        parameters: 'ticker (req), days (opt), num_simulations (opt), current_price (opt)',
+        description: 'Monte Carlo stock simulation with confidence bands and end-price percentiles. Optionally apply news-driven sentiment bias and event volatility multiplier to the GBM model.',
+        parameters: 'ticker (req), days (opt), num_simulations (opt), current_price (opt), sentiment_bias (opt, -0.05 to 0.05 daily drift adj), event_vol_multiplier (opt, 1.0=no change, 1.5=earnings, 2.0=high uncertainty)',
         execute: async (p) => {
           const t = (p.ticker || '').toUpperCase()
           await this.priceService.ensurePriceData(t)
@@ -465,6 +498,8 @@ ${toolList}`
             days: this.parseIntParam(p.days, 30),
             numSimulations: this.parseIntParam(p.num_simulations || p.numSimulations, 4000),
             currentPrice: p.current_price || p.currentPrice ? this.parseFloatParam(p.current_price || p.currentPrice, 0) : undefined,
+            sentimentBias: p.sentiment_bias != null ? this.parseFloatParam(p.sentiment_bias, 0) : undefined,
+            eventVolMultiplier: p.event_vol_multiplier != null ? this.parseFloatParam(p.event_vol_multiplier, 1.0) : undefined,
           })
         }
       },
