@@ -37,8 +37,9 @@ export class YahooService {
 
   /**
    * Fetch pre/post-market prices for a list of tickers in parallel.
-   * Uses Yahoo Finance v8/chart with includePrePost=true — no API key required.
-   * Returns null for pre/postMarketPrice during regular trading hours (correct behaviour).
+   * Uses Yahoo Finance v8/chart with range=5d so that weekend queries still
+   * include Friday's after-hours bars (meta.postMarketPrice is null on weekends
+   * but the bar data is present — we derive the price from the last post-market bar).
    */
   async getExtendedHoursQuotes(tickers: string[]): Promise<Map<string, ExtendedHoursQuote>> {
     if (tickers.length === 0) return new Map()
@@ -48,7 +49,10 @@ export class YahooService {
         axios.get(
           `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}`,
           {
-            params: { interval: '1m', range: '1d', includePrePost: 'true' },
+            // range=5d ensures post-market bars from the last trading day are
+            // included even when queried on a weekend.  5m granularity keeps
+            // payload manageable (~200 bars/day × 5 days = ~1000 bars).
+            params: { interval: '5m', range: '5d', includePrePost: 'true' },
             headers: this.headers,
             timeout: 8000,
           }
@@ -71,43 +75,75 @@ export class YahooService {
         const regularPrice: number = Number(meta.regularMarketPrice ?? 0)
         const prevClose: number = Number(meta.chartPreviousClose ?? regularPrice)
 
-        const prePrice = meta.preMarketPrice != null ? Number(meta.preMarketPrice) : null
-        const postPrice = meta.postMarketPrice != null ? Number(meta.postMarketPrice) : null
+        // tradingPeriods.regular is an array-of-arrays (one per trading day in
+        // the range).  Use the LAST day so that volumes and bar-derived prices
+        // are scoped to the most recent session.
+        const regularPeriods: any[] = meta.tradingPeriods?.regular ?? []
+        const lastPeriod = Array.isArray(regularPeriods) && regularPeriods.length > 0
+          ? regularPeriods[regularPeriods.length - 1][0]
+          : null
+        const regularStart: number = lastPeriod?.start ?? 0
+        const regularEnd: number   = lastPeriod?.end   ?? 0
 
-        const preChange = prePrice != null ? prePrice - prevClose : null
-        const prePct = preChange != null && prevClose > 0 ? (preChange / prevClose) * 100 : null
-
-        const postChange = postPrice != null ? postPrice - regularPrice : null
-        const postPct = postChange != null && regularPrice > 0 ? (postChange / regularPrice) * 100 : null
-
-        // Sum per-minute bar volumes to get session volumes
         const timestamps: number[] = chartResult?.timestamp ?? []
-        const barVolumes: number[] = chartResult?.indicators?.quote?.[0]?.volume ?? []
-        const regularStart: number = meta.tradingPeriods?.regular?.[0]?.[0]?.start ?? 0
-        const regularEnd: number   = meta.tradingPeriods?.regular?.[0]?.[0]?.end   ?? 0
+        const quote = chartResult?.indicators?.quote?.[0] ?? {}
+        const barVolumes: number[] = quote.volume ?? []
+        const barCloses: number[]  = quote.close  ?? []
 
-        let preMarketVolume = 0
+        // Derive post-market price: prefer meta field, fall back to last bar
+        // after regularEnd (covers weekends when meta.postMarketPrice is null).
+        let postPrice: number | null = meta.postMarketPrice != null ? Number(meta.postMarketPrice) : null
+        if (postPrice === null && regularEnd > 0) {
+          for (let j = timestamps.length - 1; j >= 0; j--) {
+            if (timestamps[j] >= regularEnd) {
+              const c = barCloses[j]
+              if (c != null && Number.isFinite(Number(c))) { postPrice = Number(c); break }
+            }
+          }
+        }
+
+        // Pre-market price: prefer meta, fall back to first bar of the last
+        // pre-market window (4:00 AM – market open on the last trading day).
+        const preMarketWindowStart = regularStart > 0 ? regularStart - 5.5 * 3600 : 0
+        let prePrice: number | null = meta.preMarketPrice != null ? Number(meta.preMarketPrice) : null
+        if (prePrice === null && regularStart > 0) {
+          for (let j = 0; j < timestamps.length; j++) {
+            if (timestamps[j] >= preMarketWindowStart && timestamps[j] < regularStart) {
+              const c = barCloses[j]
+              if (c != null && Number.isFinite(Number(c))) { prePrice = Number(c); break }
+            }
+          }
+        }
+
+        const preChange  = prePrice  != null ? prePrice  - prevClose    : null
+        const prePct     = preChange  != null && prevClose    > 0 ? (preChange  / prevClose)    * 100 : null
+        const postChange = postPrice  != null ? postPrice  - regularPrice : null
+        const postPct    = postChange != null && regularPrice > 0 ? (postChange / regularPrice) * 100 : null
+
+        // Sum volumes only within the last session's pre/post windows so that
+        // earlier days' bars don't inflate the counts.
+        let preMarketVolume  = 0
         let postMarketVolume = 0
         for (let j = 0; j < timestamps.length; j++) {
           const ts  = timestamps[j]
           const vol = Number(barVolumes[j] ?? 0)
           if (!Number.isFinite(vol) || vol < 0) continue
-          if (regularStart > 0 && ts < regularStart) preMarketVolume += vol
+          if (regularStart > 0 && ts >= preMarketWindowStart && ts < regularStart) preMarketVolume  += vol
           else if (regularEnd > 0 && ts >= regularEnd) postMarketVolume += vol
         }
 
         map.set(ticker, {
           ticker,
           regularMarketPrice: regularPrice,
-          preMarketPrice: prePrice,
-          preMarketChange: preChange,
-          preMarketChangePct: prePct,
-          preMarketVolume: prePrice != null ? preMarketVolume : null,
-          postMarketPrice: postPrice,
-          postMarketChange: postChange,
+          preMarketPrice:      prePrice,
+          preMarketChange:     preChange,
+          preMarketChangePct:  prePct,
+          preMarketVolume:     prePrice  != null ? preMarketVolume  : null,
+          postMarketPrice:     postPrice,
+          postMarketChange:    postChange,
           postMarketChangePct: postPct,
-          postMarketVolume: postPrice != null ? postMarketVolume : null,
-          marketState: meta.marketState ?? null,
+          postMarketVolume:    postPrice != null ? postMarketVolume : null,
+          marketState:         meta.marketState ?? null,
         })
       } catch {
         // skip malformed response

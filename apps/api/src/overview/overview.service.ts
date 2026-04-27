@@ -290,17 +290,21 @@ export class OverviewService {
         const db = dbMap.get(q.ticker)
         const signal = db?.signals?.[0]
         const mf = db?.multiFactorScores?.[0]
+        // FMP batch returns changesPercentage=0 on weekends/after-hours.
+        // Fall back to last stored changePct from DB so the column is never blank.
+        const dbQuote = db?.quotes?.[0]
+        const changePct = q.changePct !== 0 ? q.changePct : (dbQuote?.changePct ?? 0)
         return {
           ticker: q.ticker,
           name: db?.name ?? q.name,
           score: signal?.score ?? 50,
-          label: signal?.label ?? (q.changePct > 0 ? 'BUY' : q.changePct < 0 ? 'SELL' : 'WATCH'),
+          label: signal?.label ?? (changePct > 0 ? 'BUY' : changePct < 0 ? 'SELL' : 'WATCH'),
           signalSummary: signal?.explanation ?? `Live constituent — ${sector.name}`,
-          price: q.price || null,
-          changePct: q.changePct,
+          price: q.price || dbQuote?.price || null,
+          changePct,
           finalScore: mf?.finalScore ?? 50,
-          finalLabel: mf?.finalLabel ?? (q.changePct > 0 ? 'BUY' : q.changePct < 0 ? 'SELL' : 'WATCH'),
-          _changePct: q.changePct,
+          finalLabel: mf?.finalLabel ?? (changePct > 0 ? 'BUY' : changePct < 0 ? 'SELL' : 'WATCH'),
+          _changePct: changePct,
           _marketCap: q.marketCap,
         }
       })

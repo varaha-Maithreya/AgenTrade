@@ -57,24 +57,85 @@ export class ScreenerService {
     private readonly yahooService: YahooService,
   ) {}
 
+  // ── DB fallback helpers ─────────────────────────────────────────────────
+  // Used when FMP endpoints return empty (weekends, market closed, plan limits).
+
+  private async dbFallbackGainers(limit: number): Promise<ScreenerRow[]> {
+    const rows = await this.prisma.stockQuote.findMany({
+      where: { fetchedAt: { gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) }, changePct: { gt: 0 } },
+      orderBy: { changePct: 'desc' },
+      take: limit * 3,
+      distinct: ['ticker'],
+      include: { company: { select: { name: true } } },
+    })
+    return rows.slice(0, limit).map(r => ({
+      ticker: r.ticker, name: r.company.name, price: r.price,
+      change: r.change ?? 0, changePct: r.changePct ?? 0,
+      volume: r.volume ?? null, marketCap: r.marketCap ?? null,
+    }))
+  }
+
+  private async dbFallbackLosers(limit: number): Promise<ScreenerRow[]> {
+    const rows = await this.prisma.stockQuote.findMany({
+      where: { fetchedAt: { gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) }, changePct: { lt: 0 } },
+      orderBy: { changePct: 'asc' },
+      take: limit * 3,
+      distinct: ['ticker'],
+      include: { company: { select: { name: true } } },
+    })
+    return rows.slice(0, limit).map(r => ({
+      ticker: r.ticker, name: r.company.name, price: r.price,
+      change: r.change ?? 0, changePct: r.changePct ?? 0,
+      volume: r.volume ?? null, marketCap: r.marketCap ?? null,
+    }))
+  }
+
+  private async dbFallbackVolume(limit: number): Promise<ScreenerRow[]> {
+    const rows = await this.prisma.stockQuote.findMany({
+      where: { fetchedAt: { gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) }, volume: { gt: 0 } },
+      orderBy: { volume: 'desc' },
+      take: limit * 3,
+      distinct: ['ticker'],
+      include: { company: { select: { name: true } } },
+    })
+    return rows.slice(0, limit).map(r => ({
+      ticker: r.ticker, name: r.company.name, price: r.price,
+      change: r.change ?? 0, changePct: r.changePct ?? 0,
+      volume: r.volume ?? null, marketCap: r.marketCap ?? null,
+      extra: { volumeRatio: r.volume != null ? Number(r.volume).toLocaleString() : '' },
+    }))
+  }
+
+  /** Recent DB tickers for use as Yahoo extended-hours candidate universe */
+  private async dbTickerUniverse(limit = 60): Promise<string[]> {
+    const rows = await this.prisma.stockQuote.findMany({
+      where: { fetchedAt: { gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) } },
+      orderBy: { fetchedAt: 'desc' },
+      take: limit * 3,
+      distinct: ['ticker'],
+      select: { ticker: true },
+    })
+    return rows.slice(0, limit).map(r => r.ticker)
+  }
+
   async getGainers(limit = 10): Promise<ScreenerRow[]> {
     try {
       const data = await this.fmpService.getGainers()
-      return data.slice(0, limit).map(mapMover)
+      if (data.length > 0) return data.slice(0, limit).map(mapMover)
     } catch (err) {
-      this.logger.error(`Gainers failed: ${err.message}`)
-      return []
+      this.logger.error(`Gainers FMP failed: ${err.message}`)
     }
+    return this.dbFallbackGainers(limit)
   }
 
   async getLosers(limit = 10): Promise<ScreenerRow[]> {
     try {
       const data = await this.fmpService.getLosers()
-      return data.slice(0, limit).map(mapMover)
+      if (data.length > 0) return data.slice(0, limit).map(mapMover)
     } catch (err) {
-      this.logger.error(`Losers failed: ${err.message}`)
-      return []
+      this.logger.error(`Losers FMP failed: ${err.message}`)
     }
+    return this.dbFallbackLosers(limit)
   }
 
   async getHighestVolatility(limit = 10, universe: VolatilityUniverse = 'combined'): Promise<ScreenerRow[]> {
@@ -118,11 +179,11 @@ export class ScreenerService {
   async getHighVolume(limit = 10): Promise<ScreenerRow[]> {
     try {
       const data = await this.fmpService.getMostActive()
-      return data.slice(0, limit).map(mapMover)
+      if (data.length > 0) return data.slice(0, limit).map(mapMover)
     } catch (err) {
-      this.logger.error(`High volume failed: ${err.message}`)
-      return []
+      this.logger.error(`High volume FMP failed: ${err.message}`)
     }
+    return this.dbFallbackVolume(limit)
   }
 
   async get52wHighs(limit = 10): Promise<ScreenerRow[]> {
@@ -131,11 +192,13 @@ export class ScreenerService {
         this.fmpService.getGainers().catch(() => []),
         this.fmpService.getMostActive().catch(() => []),
       ])
-      const tickers = [...new Set(
+      const fmpTickers = [...new Set(
         [...gainers, ...actives]
           .map((r: any) => String(r.symbol ?? r.ticker ?? '').toUpperCase())
           .filter(Boolean)
       )]
+      // If FMP is empty (weekend), fall back to DB tickers
+      const tickers = fmpTickers.length >= 3 ? fmpTickers : await this.dbTickerUniverse(50)
       if (tickers.length === 0) return []
 
       const quotesMap = await this.fmpService.getFullQuotesMap(tickers)
@@ -171,11 +234,13 @@ export class ScreenerService {
         this.fmpService.getLosers().catch(() => []),
         this.fmpService.getMostActive().catch(() => []),
       ])
-      const tickers = [...new Set(
+      const fmpTickers = [...new Set(
         [...losers, ...actives]
           .map((r: any) => String(r.symbol ?? r.ticker ?? '').toUpperCase())
           .filter(Boolean)
       )]
+      // If FMP is empty (weekend), fall back to DB tickers
+      const tickers = fmpTickers.length >= 3 ? fmpTickers : await this.dbTickerUniverse(50)
       if (tickers.length === 0) return []
 
       const quotesMap = await this.fmpService.getFullQuotesMap(tickers)
@@ -358,7 +423,7 @@ export class ScreenerService {
 
   // ── Pre-market movers ────────────────────────────────────────────────────
   // Gets the FMP mover universe then enriches each ticker with Yahoo pre-market price.
-  // Returns empty when market is in regular hours (pre-market prices are null).
+  // Falls back to DB ticker universe when FMP returns empty (weekends/market closed).
   async getPreMarketMovers(limit = 10): Promise<ScreenerRow[]> {
     try {
       const [gainers, losers, actives] = await Promise.all([
@@ -367,9 +432,11 @@ export class ScreenerService {
         this.fmpService.getMostActive().catch(() => []),
       ])
       const candidates = [...gainers, ...losers, ...actives]
-      const tickers = [...new Set(
+      const fmpTickers = [...new Set(
         candidates.map((r: any) => String(r.symbol ?? r.ticker ?? '').toUpperCase()).filter(Boolean)
       )]
+      // Fall back to DB universe when FMP is empty (weekends)
+      const tickers = fmpTickers.length >= 3 ? fmpTickers : await this.dbTickerUniverse(60)
       if (tickers.length === 0) return []
 
       const extMap = await this.yahooService.getExtendedHoursQuotes(tickers)
@@ -411,7 +478,7 @@ export class ScreenerService {
 
   // ── After-hours movers ───────────────────────────────────────────────────
   // Gets the FMP mover universe then enriches each ticker with Yahoo post-market price.
-  // Returns empty during regular and pre-market hours.
+  // Falls back to DB ticker universe when FMP returns empty (weekends/market closed).
   async getAfterHoursMovers(limit = 10): Promise<ScreenerRow[]> {
     try {
       const [gainers, losers, actives] = await Promise.all([
@@ -420,9 +487,11 @@ export class ScreenerService {
         this.fmpService.getMostActive().catch(() => []),
       ])
       const candidates = [...gainers, ...losers, ...actives]
-      const tickers = [...new Set(
+      const fmpTickers = [...new Set(
         candidates.map((r: any) => String(r.symbol ?? r.ticker ?? '').toUpperCase()).filter(Boolean)
       )]
+      // Fall back to DB universe when FMP is empty (weekends)
+      const tickers = fmpTickers.length >= 3 ? fmpTickers : await this.dbTickerUniverse(60)
       if (tickers.length === 0) return []
 
       const extMap = await this.yahooService.getExtendedHoursQuotes(tickers)
@@ -471,9 +540,10 @@ export class ScreenerService {
         this.fmpService.getMostActive().catch(() => []),
       ])
       const candidates = [...gainers, ...losers, ...actives]
-      const tickers = [...new Set(
+      const fmpTickers = [...new Set(
         candidates.map((r: any) => String(r.symbol ?? r.ticker ?? '').toUpperCase()).filter(Boolean)
       )]
+      const tickers = fmpTickers.length >= 3 ? fmpTickers : await this.dbTickerUniverse(60)
       if (tickers.length === 0) return []
 
       const extMap = await this.yahooService.getExtendedHoursQuotes(tickers)
@@ -523,9 +593,10 @@ export class ScreenerService {
         this.fmpService.getMostActive().catch(() => []),
       ])
       const candidates = [...gainers, ...losers, ...actives]
-      const tickers = [...new Set(
+      const fmpTickers = [...new Set(
         candidates.map((r: any) => String(r.symbol ?? r.ticker ?? '').toUpperCase()).filter(Boolean)
       )]
+      const tickers = fmpTickers.length >= 3 ? fmpTickers : await this.dbTickerUniverse(60)
       if (tickers.length === 0) return []
 
       const extMap = await this.yahooService.getExtendedHoursQuotes(tickers)
