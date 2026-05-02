@@ -816,7 +816,7 @@ model ArticleSummary {
   keyPoints   String   
   sentiment   String?  
   impact      String?  
-  model       String   @default("mistral")
+  model       String   @default("gemma-4-31b-it")
   generatedAt DateTime @default(now())
   
   @@index([articleId])

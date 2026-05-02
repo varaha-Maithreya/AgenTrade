@@ -27,7 +27,7 @@ export class CopilotCliSessionManager {
 
     const initial: CopilotCliSessionState = {
       groupId,
-      model: this.config.get<string>('COPILOT_CLI_DEFAULT_MODEL', 'gpt-4.1'),
+      model: this.config.get<string>('COPILOT_CLI_DEFAULT_MODEL', 'gemma-4-31b-it'),
       planMode: false,
       commandHints: [],
       updatedAt: Date.now(),
@@ -66,7 +66,7 @@ export class CopilotCliSessionManager {
   }
 
   async reset(groupId: string): Promise<CopilotCliSessionState> {
-    const model = this.config.get<string>('COPILOT_CLI_DEFAULT_MODEL', 'gpt-4.1')
+    const model = this.config.get<string>('COPILOT_CLI_DEFAULT_MODEL', 'gemma-4-31b-it')
     const next: CopilotCliSessionState = {
       groupId,
       model,
@@ -85,7 +85,7 @@ export class CopilotCliSessionManager {
 
       return {
         groupId,
-        model: raw.model || this.config.get<string>('COPILOT_CLI_DEFAULT_MODEL', 'gpt-4.1'),
+        model: raw.model || this.config.get<string>('COPILOT_CLI_DEFAULT_MODEL', 'gemma-4-31b-it'),
         planMode: raw.planMode === 'true',
         commandHints: raw.commandHints ? JSON.parse(raw.commandHints) : [],
         updatedAt: Number(raw.updatedAt || Date.now()),

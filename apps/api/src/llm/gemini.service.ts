@@ -50,7 +50,7 @@ export class GeminiService implements OnModuleInit {
     this.apiKey = this.config.get('GEMINI_API_KEY') || ''
     this.groqApiKey = this.config.get('GROQ_API_KEY') || ''
     this.githubApiKey = this.config.get('GITHUB_TOKEN') || this.config.get('GITHUB_API_KEY') || ''
-    this.model = this.config.get('GEMINI_MODEL') || 'gemini-2.0-flash'
+    this.model = this.config.get('GEMINI_MODEL') || 'gemma-4-31b-it'
     this.embeddingModel = this.config.get('GEMINI_EMBEDDING_MODEL') || 'text-embedding-004'
   }
 
@@ -130,6 +130,14 @@ export class GeminiService implements OnModuleInit {
   ): Promise<string> {
     this.stats.requests++
     try {
+      // Prioritize Gemini if available to ensure gemma-4-31b-it is used
+      if (this.apiKey) {
+        const geminiResponse = await this.chatGemini(messages, options)
+        if (!this.isUnavailableMessage(geminiResponse)) {
+          return geminiResponse
+        }
+      }
+
       if (this.githubApiKey) {
         const githubResponse = await this.chatGitHub(messages, options)
         if (!this.isUnavailableMessage(githubResponse)) {
@@ -144,9 +152,6 @@ export class GeminiService implements OnModuleInit {
         }
       }
 
-      if (this.apiKey) {
-        return await this.chatGemini(messages, options)
-      }
       return this.unavailableMessage()
     } catch (err: any) {
       this.stats.errors++
@@ -349,9 +354,9 @@ export class GeminiService implements OnModuleInit {
   }
 
   preferredProvider(): 'github' | 'groq' | 'gemini' | 'none' {
+    if (this.apiKey) return 'gemini'
     if (this.githubApiKey) return 'github'
     if (this.groqApiKey) return 'groq'
-    if (this.apiKey) return 'gemini'
     return 'none'
   }
 

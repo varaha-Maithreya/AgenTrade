@@ -29,7 +29,7 @@ export class BenchmarkService {
   private readonly logger = new Logger(BenchmarkService.name)
 
   private readonly benchmarkModels = [
-    'gemini-2.0-flash',
+    'gemma-4-31b-it',
   ]
 
   private readonly sentimentTestCases: SentimentTestCase[] = [
@@ -132,7 +132,7 @@ export class BenchmarkService {
     })
 
     if (results.length === 0) {
-      return 'gemini-2.0-flash'
+      return 'gemma-4-31b-it'
     }
 
     const modelScores: { [model: string]: { total: number; count: number } } = {}

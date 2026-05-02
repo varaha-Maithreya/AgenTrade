@@ -68,7 +68,7 @@ export class SummarizationService {
         keyPoints: JSON.stringify(keyPoints),
         sentiment,
         impact,
-        model: 'gemini-2.0-flash',
+        model: 'gemma-4-31b-it',
       },
     })
 

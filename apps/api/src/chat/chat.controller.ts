@@ -233,7 +233,7 @@ export class ChatController {
    */
   @Post('benchmark/run')
   async runBenchmark(@Body() body: { model?: string }) {
-    const model = body.model || 'mistral'
+    const model = body.model || 'gemma-4-31b-it'
     try {
       const results = await this.benchmarkService.runBenchmark(model)
       return { model, results }

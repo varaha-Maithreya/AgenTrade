@@ -101,7 +101,7 @@ export class ChatService {
     const preferred = this.gemini.preferredProvider()
     return {
       available: this.gemini.available,
-      model: preferred === 'groq' ? 'groq/llama-3.3-70b' : preferred === 'gemini' ? 'gemini-2.0-flash' : 'unavailable',
+      model: preferred === 'groq' ? 'groq/llama-3.3-70b' : preferred === 'gemini' ? 'gemma-4-31b-it' : 'unavailable',
       preferredProvider: preferred,
       stats: this.gemini.getTokenStats()
     }
@@ -133,7 +133,7 @@ export class ChatService {
           response: llmResponse, 
           toolsUsed: toolsInvoked,
           toolsCount: toolCallCount, 
-          model: this.gemini.preferredProvider() === 'groq' ? 'groq/llama-3.3-70b' : 'gemini-2.0-flash',
+          model: this.gemini.preferredProvider() === 'groq' ? 'groq/llama-3.3-70b' : 'gemma-4-31b-it',
           timestamp: new Date().toISOString() 
         }
       }
@@ -163,7 +163,7 @@ export class ChatService {
       response: finalResponse, 
       toolsUsed: toolsInvoked,
       toolsCount: toolCallCount, 
-      model: this.gemini.preferredProvider() === 'groq' ? 'groq/llama-3.3-70b' : 'gemini-2.0-flash',
+      model: this.gemini.preferredProvider() === 'groq' ? 'groq/llama-3.3-70b' : 'gemma-4-31b-it',
       timestamp: new Date().toISOString() 
     }
   }
@@ -193,7 +193,7 @@ export class ChatService {
           response: llmResponse, 
           toolsUsed: toolsInvoked,
           toolsCount: toolCallCount, 
-          model: this.gemini.preferredProvider() === 'groq' ? 'groq/llama-3.3-70b' : 'gemini-2.0-flash',
+          model: this.gemini.preferredProvider() === 'groq' ? 'groq/llama-3.3-70b' : 'gemma-4-31b-it',
           timestamp: new Date().toISOString() 
         }
       }
@@ -223,7 +223,7 @@ export class ChatService {
       response: finalTickerResponse, 
       toolsUsed: toolsInvoked,
       toolsCount: toolCallCount, 
-      model: this.gemini.preferredProvider() === 'groq' ? 'groq/llama-3.3-70b' : 'gemini-2.0-flash',
+      model: this.gemini.preferredProvider() === 'groq' ? 'groq/llama-3.3-70b' : 'gemma-4-31b-it',
       timestamp: new Date().toISOString() 
     }
   }
