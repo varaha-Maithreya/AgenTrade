@@ -1,4 +1,5 @@
-'use client'
+ 'use client'
+import { FinvizTable } from './FinvizTable'
 
 import React, { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
@@ -26,7 +27,6 @@ import { TechnicalPanel } from '@/components/analysis/technical-panel'
 import { EntryExit } from '@/components/analysis/entry-exit'
 import { InsiderPanel } from '@/components/analysis/insider-panel'
 import { SignalHistory } from '@/components/analysis/signal-history'
-import { PythonTerminal } from '@/components/analysis/PythonTerminal'
 import {
   changeColor,
   cn,
@@ -39,7 +39,7 @@ import {
   sentimentColor,
 } from '@/lib/utils'
 
-type TabId = 'overview' | 'technical' | 'fundamentals' | 'news' | 'options' | 'insider' | 'signals' | 'quant'
+type TabId = 'overview' | 'technical' | 'fundamentals' | 'news' | 'options' | 'insider' | 'signals'
 
 type SupplementalData = {
   profile: Record<string, unknown> | null
@@ -59,17 +59,6 @@ type AnalysisWorkspaceProps = {
   onTickerSelect?: (ticker: string) => void
 }
 
-type SharedQuantParams = {
-  monte: { days: number; sims: number }
-  regression: { lookback: number; forecast: number; confidence: number }
-  garch: { rangeMode: 'chart' | 'custom'; lookback: number; omega: number; alpha: number; beta: number }
-}
-
-const DEFAULT_SHARED_QUANT_PARAMS: SharedQuantParams = {
-  monte: { days: 30, sims: 2000 },
-  regression: { lookback: 120, forecast: 20, confidence: 95 },
-  garch: { rangeMode: 'chart', lookback: 120, omega: 0.000002, alpha: 0.1, beta: 0.85 },
-}
 
 const TABS: Array<{ id: TabId; label: string }> = [
   { id: 'overview', label: 'Overview' },
@@ -79,7 +68,6 @@ const TABS: Array<{ id: TabId; label: string }> = [
   { id: 'options', label: 'Options' },
   { id: 'insider', label: 'Insider' },
   { id: 'signals', label: 'Signals' },
-  { id: 'quant', label: 'Quant' },
 ]
 
 const EMPTY_SUPPLEMENTAL: SupplementalData = {
@@ -218,17 +206,13 @@ function OptionChainTable({ contracts }: { contracts: any[] }) {
 function OverviewTab({
   data,
   supplemental,
-  quantParams,
   embedded = false,
   onTickerSelect,
-  liveSimulation,
 }: {
   data: AnalysisData
   supplemental: SupplementalData
-  quantParams: SharedQuantParams
   embedded?: boolean
   onTickerSelect?: (ticker: string) => void
-  liveSimulation: boolean
 }) {
   const keyMetrics = supplemental.keyMetrics[0] ?? null
   const profile = asObject<Record<string, any>>(supplemental.profile)
@@ -243,22 +227,7 @@ function OverviewTab({
           ticker={data.ticker}
           history={data.priceHistory ?? []}
           analysis={data}
-          mode="analysis"
-          liveSimulation={liveSimulation}
-          quantOverlayPreset={{ monte: true, regression: true, timesfm: false, kalman: true, garch: false }}
-          quantParams={{
-            monteDays: quantParams.monte.days,
-            monteSimulations: quantParams.monte.sims,
-            regressionLookbackDays: quantParams.regression.lookback,
-            regressionForecastDays: quantParams.regression.forecast,
-            regressionConfidenceLevel: quantParams.regression.confidence,
-            garchRangeMode: quantParams.garch.rangeMode,
-            garchLookbackBars: quantParams.garch.lookback,
-            garchOmega: quantParams.garch.omega,
-            garchAlpha: quantParams.garch.alpha,
-            garchBeta: quantParams.garch.beta,
-          }}
-          className="min-h-[460px]"
+          mode="analysis"          className="min-h-[460px]"
         />
         <div className="space-y-4">
           <FactorBreakdown mf={data.multiFactorScore} fundamental={data.fundamental} />
@@ -369,8 +338,11 @@ function FundamentalsTab({
           </div>
         </Panel>
       ) : null}
-
+      <Panel title='Deep Fundamentals'>
+        <FinvizTable ticker={data.ticker} />
+      </Panel>
       {growthRows.length > 0 ? (
+
         <Panel title="Growth history">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[760px] text-left text-xs">
@@ -572,294 +544,6 @@ function InsiderTab({ data }: { data: AnalysisData }) {
   )
 }
 
-const QUANT_MODELS = [
-  { id: 'monte', label: 'Monte Carlo', description: 'Stochastic path simulation', doc: 'Simulates thousands of random price paths (Geometric Brownian Motion) to estimate the probability of future price levels and risk.', color: '#38bdf8' },
-  { id: 'regression', label: 'Regression', description: 'Linear drift forecast', doc: 'Calculates the best-fit linear trend line for a historical period and projects it forward to identify trajectory bias.', color: '#f59e0b' },
-  { id: 'garch', label: 'GARCH Vol', description: 'Volatility regime detection', doc: 'Generalized Autoregressive Conditional Heteroskedasticity. Models time-varying volatility to identify high-risk regimes.', color: '#e879f9' },
-  { id: 'kalman', label: 'Kalman Filter', description: 'Adaptive trend tracking', doc: 'A recursive mathematical filter that reduces market noise while remaining highly responsive to actual trend changes.', color: '#f97316' },
-  { id: 'timesfm', label: 'TimesFM', description: 'Google foundation model forecast', doc: "Institutional-grade zero-shot forecasting model trained on 100B+ data points for non-linear pattern recognition.", color: '#a78bfa' },
-]
-
-class QuantErrorBoundary extends React.Component<
-  { children: React.ReactNode },
-  { hasError: boolean; errorMessage: string }
-> {
-  constructor(props: { children: React.ReactNode }) {
-    super(props)
-    this.state = { hasError: false, errorMessage: '' }
-  }
-
-  static getDerivedStateFromError(error: unknown) {
-    return {
-      hasError: true,
-      errorMessage: error instanceof Error ? error.message : 'Unknown render error',
-    }
-  }
-
-  override render() {
-    if (this.state.hasError) {
-      return (
-        <div className="rounded-[28px] border border-bearish/20 bg-bearish/5 p-8 text-center">
-          <div className="text-[11px] font-bold uppercase tracking-widest text-bearish mb-2">Quant module error</div>
-          <div className="text-[11px] text-text-muted mb-4">{this.state.errorMessage}</div>
-          <button
-            onClick={() => this.setState({ hasError: false, errorMessage: '' })}
-            className="px-4 py-1.5 rounded-full border border-white/10 text-[10px] uppercase tracking-widest hover:bg-white/5 transition-colors"
-          >
-            Retry
-          </button>
-        </div>
-      )
-    }
-    return this.props.children
-  }
-}
-
-function QuantTab({
-  ticker,
-  data,
-  quantParams,
-  onApplyQuantParams,
-  liveSimulation,
-  onToggleLive,
-  historicalRange,
-  onRangeChange,
-}: {
-  ticker: string
-  data: AnalysisData
-  quantParams: SharedQuantParams
-  onApplyQuantParams: (next: SharedQuantParams) => void
-  liveSimulation: boolean
-  onToggleLive: (val: boolean) => void
-  historicalRange: { start: string; end: string }
-  onRangeChange: (range: { start: string; end: string }) => void
-}) {
-  const [draftParams, setDraftParams] = useState<SharedQuantParams>(quantParams)
-
-  useEffect(() => {
-    setDraftParams(quantParams)
-  }, [quantParams])
-
-  return (
-    <div className="space-y-4">
-      <ProMarketChart
-        ticker={ticker}
-        history={data.priceHistory ?? []}
-        analysis={data}
-        mode="quant"
-        liveSimulation={liveSimulation}
-        historicalRange={historicalRange}
-        quantParams={{
-          monteDays: quantParams.monte.days,
-          monteSimulations: quantParams.monte.sims,
-          regressionLookbackDays: quantParams.regression.lookback,
-          regressionForecastDays: quantParams.regression.forecast,
-          regressionConfidenceLevel: quantParams.regression.confidence,
-          garchRangeMode: quantParams.garch.rangeMode,
-          garchLookbackBars: quantParams.garch.lookback,
-          garchOmega: quantParams.garch.omega,
-          garchAlpha: quantParams.garch.alpha,
-          garchBeta: quantParams.garch.beta,
-        }}
-        className="min-h-[520px]"
-      />
-
-      <div className="grid gap-3 lg:grid-cols-3">
-        <Panel 
-          title="Execution mode" 
-          right={
-            <div className={cn("px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest", liveSimulation ? "bg-accent/20 text-accent animate-pulse" : "bg-white/5 text-text-muted")}>
-              {liveSimulation ? 'Streaming' : 'Static'}
-            </div>
-          }
-        >
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="text-[11px] font-semibold text-white">Live Data Analysis</div>
-                <div className="text-[10px] text-text-muted">Re-run simulations on each new bar</div>
-              </div>
-              <button
-                onClick={() => onToggleLive(!liveSimulation)}
-                className={cn(
-                  'h-6 w-11 rounded-full border transition-colors relative',
-                  liveSimulation ? 'border-accent bg-accent/25' : 'border-white/10 bg-white/5',
-                )}
-              >
-                <div className={cn('absolute top-1 left-1 h-3.5 w-3.5 rounded-full bg-white transition-transform', liveSimulation ? 'translate-x-5' : 'translate-x-0')} />
-              </button>
-            </div>
-            <div className="pt-2 border-t border-white/5">
-              <div className="text-[10px] uppercase tracking-widest text-text-muted mb-2">Historical Backtest</div>
-              <div className="grid grid-cols-2 gap-2">
-                <input 
-                  type="date" 
-                  value={historicalRange.start}
-                  onChange={(e) => onRangeChange({ ...historicalRange, start: e.target.value })}
-                  className="bg-black/40 border border-white/10 rounded-lg px-2 py-1.5 text-[10px] text-white focus:outline-none focus:border-accent/50" 
-                />
-                <input 
-                  type="date" 
-                  value={historicalRange.end}
-                  onChange={(e) => onRangeChange({ ...historicalRange, end: e.target.value })}
-                  className="bg-black/40 border border-white/10 rounded-lg px-2 py-1.5 text-[10px] text-white focus:outline-none focus:border-accent/50" 
-                />
-              </div>
-              <button 
-                onClick={() => onToggleLive(false)}
-                className="w-full mt-2 py-1.5 rounded-lg border border-white/10 text-[9px] uppercase font-bold tracking-widest hover:bg-white/5 transition-colors"
-              >
-                Run Backtest
-              </button>
-            </div>
-          </div>
-        </Panel>
-
-        <Panel title="Model parameters">
-          <div className="space-y-3">
-            <div>
-              <div className="mb-1 flex items-center justify-between text-[10px] uppercase tracking-[0.2em] text-text-muted">
-                <span>Monte Carlo simulation days</span>
-                <span className="font-mono text-white">{draftParams.monte.days}</span>
-              </div>
-              <input type="range" min="5" max="90" value={draftParams.monte.days} onChange={(e) => setDraftParams((p) => ({ ...p, monte: { ...p.monte, days: Number(e.target.value) } }))} className="w-full accent-[#38bdf8]" />
-            </div>
-            <div>
-              <div className="mb-1 flex items-center justify-between text-[10px] uppercase tracking-[0.2em] text-text-muted">
-                <span>Monte Carlo paths</span>
-                <span className="font-mono text-white">{draftParams.monte.sims}</span>
-              </div>
-              <input type="range" min="500" max="10000" step="500" value={draftParams.monte.sims} onChange={(e) => setDraftParams((p) => ({ ...p, monte: { ...p.monte, sims: Number(e.target.value) } }))} className="w-full accent-[#38bdf8]" />
-            </div>
-            <div>
-              <div className="mb-1 flex items-center justify-between text-[10px] uppercase tracking-[0.2em] text-text-muted">
-                <span>Regression analysis range</span>
-                <span className="font-mono text-white">{draftParams.regression.lookback}d</span>
-              </div>
-              <input type="range" min="20" max="365" value={draftParams.regression.lookback} onChange={(e) => setDraftParams((p) => ({ ...p, regression: { ...p.regression, lookback: Number(e.target.value) } }))} className="w-full accent-[#f59e0b]" />
-            </div>
-            <div>
-              <div className="mb-1 flex items-center justify-between text-[10px] uppercase tracking-[0.2em] text-text-muted">
-                <span>Regression forecast days</span>
-                <span className="font-mono text-white">{draftParams.regression.forecast}d</span>
-              </div>
-              <input type="range" min="5" max="90" value={draftParams.regression.forecast} onChange={(e) => setDraftParams((p) => ({ ...p, regression: { ...p.regression, forecast: Number(e.target.value) } }))} className="w-full accent-[#f59e0b]" />
-            </div>
-            <div>
-              <div className="mb-1 flex items-center justify-between text-[10px] uppercase tracking-[0.2em] text-text-muted">
-                <span>Regression confidence</span>
-                <span className="font-mono text-white">{draftParams.regression.confidence}%</span>
-              </div>
-              <input type="range" min="90" max="99" step="1" value={draftParams.regression.confidence} onChange={(e) => setDraftParams((p) => ({ ...p, regression: { ...p.regression, confidence: Number(e.target.value) } }))} className="w-full accent-[#f59e0b]" />
-            </div>
-            <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-              <div className="mb-2 text-[10px] uppercase tracking-[0.2em] text-text-muted">GARCH filter</div>
-              <div className="mb-2 flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setDraftParams((p) => ({ ...p, garch: { ...p.garch, rangeMode: 'chart' } }))}
-                  className={cn('rounded-full border px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.18em]', draftParams.garch.rangeMode === 'chart' ? 'border-accent bg-accent/15 text-accent' : 'border-white/10 text-text-muted')}
-                >
-                  Use chart range
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDraftParams((p) => ({ ...p, garch: { ...p.garch, rangeMode: 'custom' } }))}
-                  className={cn('rounded-full border px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.18em]', draftParams.garch.rangeMode === 'custom' ? 'border-accent bg-accent/15 text-accent' : 'border-white/10 text-text-muted')}
-                >
-                  Custom range
-                </button>
-              </div>
-              {draftParams.garch.rangeMode === 'custom' ? (
-                <div className="mb-2">
-                  <div className="mb-1 flex items-center justify-between text-[10px] uppercase tracking-[0.2em] text-text-muted">
-                    <span>Lookback bars</span>
-                    <span className="font-mono text-white">{draftParams.garch.lookback}</span>
-                  </div>
-                  <input type="range" min="30" max="365" step="5" value={draftParams.garch.lookback} onChange={(e) => setDraftParams((p) => ({ ...p, garch: { ...p.garch, lookback: Number(e.target.value) } }))} className="w-full accent-[#e879f9]" />
-                </div>
-              ) : null}
-              <div className="mb-2">
-                <div className="mb-1 flex items-center justify-between text-[10px] uppercase tracking-[0.2em] text-text-muted">
-                  <span>Omega</span>
-                  <span className="font-mono text-white">{draftParams.garch.omega.toFixed(6)}</span>
-                </div>
-                <input type="range" min="0.000001" max="0.00005" step="0.000001" value={draftParams.garch.omega} onChange={(e) => setDraftParams((p) => ({ ...p, garch: { ...p.garch, omega: Number(e.target.value) } }))} className="w-full accent-[#e879f9]" />
-              </div>
-              <div className="mb-2">
-                <div className="mb-1 flex items-center justify-between text-[10px] uppercase tracking-[0.2em] text-text-muted">
-                  <span>Alpha</span>
-                  <span className="font-mono text-white">{draftParams.garch.alpha.toFixed(2)}</span>
-                </div>
-                <input type="range" min="0.05" max="0.4" step="0.01" value={draftParams.garch.alpha} onChange={(e) => setDraftParams((p) => ({ ...p, garch: { ...p.garch, alpha: Number(e.target.value) } }))} className="w-full accent-[#e879f9]" />
-              </div>
-              <div>
-                <div className="mb-1 flex items-center justify-between text-[10px] uppercase tracking-[0.2em] text-text-muted">
-                  <span>Beta</span>
-                  <span className="font-mono text-white">{draftParams.garch.beta.toFixed(2)}</span>
-                </div>
-                <input type="range" min="0.5" max="0.98" step="0.01" value={draftParams.garch.beta} onChange={(e) => setDraftParams((p) => ({ ...p, garch: { ...p.garch, beta: Number(e.target.value) } }))} className="w-full accent-[#e879f9]" />
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                const alpha = draftParams.garch.alpha
-                const maxBeta = Math.max(0.5, 0.995 - alpha)
-                const constrained: SharedQuantParams = {
-                  ...draftParams,
-                  garch: {
-                    ...draftParams.garch,
-                    beta: Math.min(draftParams.garch.beta, maxBeta),
-                  },
-                }
-                onApplyQuantParams(constrained)
-              }}
-              className="w-full rounded-xl border border-accent/40 bg-accent/10 py-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-accent transition-colors hover:bg-accent/20"
-            >
-              Apply parameters to chart
-            </button>
-            <div className="text-[10px] text-text-muted">
-              Active: regression {quantParams.regression.lookback}d/{quantParams.regression.forecast}d @ {quantParams.regression.confidence}% | GARCH {quantParams.garch.rangeMode === 'chart' ? 'chart range' : `${quantParams.garch.lookback} bars`}
-            </div>
-          </div>
-        </Panel>
-
-        <Panel title="Active overlays">
-          <div className="space-y-2">
-            {QUANT_MODELS.map((model) => (
-              <div key={model.id} className="group flex items-start gap-3 rounded-2xl border border-white/10 bg-black/20 px-3 py-2 transition-colors hover:border-white/20">
-                <div className="mt-1 h-2.5 w-2.5 rounded-full" style={{ backgroundColor: model.color }} />
-                <div className="flex-1">
-                  <div className="flex items-center justify-between">
-                    <div className="text-xs font-semibold text-white">{model.label}</div>
-                    <div className="relative">
-                      <div className="peer p-1 cursor-help opacity-40 hover:opacity-100 transition-opacity">
-                        <BookOpen size={10} className="text-accent" />
-                      </div>
-                      <div className="absolute bottom-full right-0 mb-2 w-48 p-2 bg-bg-elevated border border-white/10 rounded-lg text-[9px] text-text-secondary leading-relaxed opacity-0 pointer-events-none peer-hover:opacity-100 transition-opacity z-50 shadow-2xl">
-                        {model.doc}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="text-[10px] text-text-muted">{model.description}</div>
-                </div>
-              </div>
-            ))}
-            <div className="pt-2 text-[9px] text-text-disabled uppercase tracking-widest text-center italic">
-              Toggle overlays in chart indicators
-            </div>
-          </div>
-        </Panel>
-      </div>
-
-      <Panel title="Python coder" right={<div className="text-[11px] text-text-muted">Interactive research scratchpad</div>}>
-        <PythonTerminal ticker={ticker} prices={data.priceHistory} />
-      </Panel>
-    </div>
-  )
-}
-
 function AnalysisHeader({
   data,
   currentPrice,
@@ -951,12 +635,6 @@ export function AnalysisWorkspace({ ticker, embedded = false, onTickerSelect }: 
   const [loading, setLoading] = useState(true)
   const [data, setData] = useState<AnalysisData | null>(null)
   const [supplemental, setSupplemental] = useState<SupplementalData>(EMPTY_SUPPLEMENTAL)
-  const [quantParams, setQuantParams] = useState<SharedQuantParams>(DEFAULT_SHARED_QUANT_PARAMS)
-  const [isLiveSimulation, setIsLiveSimulation] = useState(true)
-  const [historicalRange, setHistoricalRange] = useState<{ start: string; end: string }>({
-    start: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-    end: new Date().toISOString().split('T')[0],
-  })
 
   useEffect(() => {
     setActiveTab('overview')
@@ -1087,14 +765,16 @@ export function AnalysisWorkspace({ ticker, embedded = false, onTickerSelect }: 
         <AnalysisHeader data={data} currentPrice={currentPrice} changePct={changePct} embedded={embedded} />
 
         <div className={tabsClassName}>
-          {TABS.map((tab) => (
-            <TabButton key={tab.id} active={activeTab === tab.id} label={tab.label} onClick={() => setActiveTab(tab.id)} />
+          {TABS.map((t) => (
+            <TabButton key={t.id} active={activeTab === t.id} label={t.label} onClick={() => setActiveTab(t.id)} />
           ))}
         </div>
 
-        {activeTab === 'overview' ? <OverviewTab data={data} supplemental={supplemental} quantParams={quantParams} embedded={embedded} onTickerSelect={onTickerSelect} liveSimulation={isLiveSimulation} /> : null}
+        {activeTab === 'overview' && (
+          <OverviewTab data={data} supplemental={supplemental} embedded={embedded} onTickerSelect={onTickerSelect} />
+        )}
 
-        {activeTab === 'technical' ? (
+        {activeTab === 'technical' && (
           <div className="space-y-4">
             <TechnicalChart technical={data.technical} />
             <div className="grid gap-4 lg:grid-cols-2">
@@ -1102,28 +782,17 @@ export function AnalysisWorkspace({ ticker, embedded = false, onTickerSelect }: 
               <EntryExit data={data.entryExit} currentPrice={currentPrice} />
             </div>
           </div>
-        ) : null}
+        )}
 
-        {activeTab === 'fundamentals' ? <FundamentalsTab data={data} supplemental={supplemental} /> : null}
-        {activeTab === 'news' ? <NewsTab supplemental={supplemental} /> : null}
-        {activeTab === 'options' ? <OptionsTab optionsChain={supplemental.optionsChain} /> : null}
-        {activeTab === 'insider' ? <InsiderTab data={data} /> : null}
-        {activeTab === 'signals' ? <SignalHistory signals={data.signals} /> : null}
-        {activeTab === 'quant' ? (
-          <QuantErrorBoundary>
-            <QuantTab 
-              ticker={normalizedTicker} 
-              data={data} 
-              quantParams={quantParams} 
-              onApplyQuantParams={setQuantParams} 
-              liveSimulation={isLiveSimulation} 
-              onToggleLive={setIsLiveSimulation}
-              historicalRange={historicalRange}
-              onRangeChange={setHistoricalRange}
-            />
-          </QuantErrorBoundary>
-        ) : null}
+        {activeTab === 'fundamentals' && <FundamentalsTab data={data} supplemental={supplemental} />}
+        {activeTab === 'news' && <NewsTab supplemental={supplemental} />}
+        {activeTab === 'options' && <OptionsTab optionsChain={supplemental.optionsChain} />}
+        {activeTab === 'insider' && <InsiderTab data={data} />}
+        {activeTab === 'signals' && <SignalHistory signals={data.signals} />}
       </div>
     </div>
   )
 }
+
+
+

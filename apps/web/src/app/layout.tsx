@@ -1,5 +1,7 @@
 import type { Metadata } from 'next'
 import './globals.css'
+import { AuthDialog } from '@/components/auth/AuthDialog'
+import { AuthProvider } from '@/components/auth/AuthProvider'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { ToastProvider, ToastContainer } from '@/components/Toast'
 import { ThemeProvider } from '@/lib/theme'
@@ -35,30 +37,33 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body className="min-h-screen bg-bg-primary text-text-primary antialiased">
         <ThemeProvider>
-          <WorkspaceProvider>
-            <PortfolioProvider>
-              <TickerDrawerProvider>
-                <ToastProvider>
-                  <ErrorBoundary>
-                    <div className="flex h-screen overflow-hidden">
-                      <GlobalSearch />
-                      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-                        <MarketStrip />
-                        <div className="flex-1 flex overflow-hidden">
-                          <main className="flex-1 overflow-y-auto relative">
-                            {children}
-                          </main>
-                          <ChatPanel />
+          <AuthProvider>
+            <WorkspaceProvider>
+              <PortfolioProvider>
+                <TickerDrawerProvider>
+                  <ToastProvider>
+                    <ErrorBoundary>
+                      <div className="flex h-screen overflow-hidden">
+                        <GlobalSearch />
+                        <AuthDialog />
+                        <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+                          <MarketStrip />
+                          <div className="flex-1 flex overflow-hidden">
+                            <main className="flex-1 overflow-y-auto relative">
+                              {children}
+                            </main>
+                            <ChatPanel />
+                          </div>
                         </div>
                       </div>
-                    </div>
-                    <KeyboardShortcuts />
-                  </ErrorBoundary>
-                  <ToastContainer />
-                </ToastProvider>
-              </TickerDrawerProvider>
-            </PortfolioProvider>
-          </WorkspaceProvider>
+                      <KeyboardShortcuts />
+                    </ErrorBoundary>
+                    <ToastContainer />
+                  </ToastProvider>
+                </TickerDrawerProvider>
+              </PortfolioProvider>
+            </WorkspaceProvider>
+          </AuthProvider>
         </ThemeProvider>
       </body>
     </html>

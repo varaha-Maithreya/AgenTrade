@@ -1,4 +1,5 @@
 ﻿import { NextRequest, NextResponse } from 'next/server'
+import { fetchAPI } from '@/lib/api'
 
 const VALID_TICKERS = new Set(['SPY', 'QQQ', 'IWM', 'DIA', 'VXX'])
 
@@ -20,17 +21,12 @@ export async function GET(req: NextRequest) {
   const days = rangeToDays[range] ?? 30
 
   // Primary: NestJS backend (has FMP key, works inside Docker)
-  const apiUrl = process.env.API_URL || 'http://localhost:3001'
   try {
-    const res = await fetch(`${apiUrl}/api/prices/chart?ticker=${ticker}&days=${days}`, {
-      headers: { 'X-TRADER-KEY': process.env.TRADER_API_KEY || process.env.NEXT_PUBLIC_TRADER_KEY || '' },
+    const json = await fetchAPI<any>(`/prices/chart?ticker=${ticker}&days=${days}`, {
       next: { revalidate: 300 },
     })
-    if (res.ok) {
-      const json = await res.json()
-      if (json.data && Array.isArray(json.data) && json.data.length > 0) {
-        return NextResponse.json(json)
-      }
+    if (json.data && Array.isArray(json.data) && json.data.length > 0) {
+      return NextResponse.json(json)
     }
   } catch {
     // Fall through

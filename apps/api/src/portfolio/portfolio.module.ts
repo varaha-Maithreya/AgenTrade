@@ -2,10 +2,10 @@ import { Module } from '@nestjs/common'
 import { ConfigModule } from '@nestjs/config'
 import { PortfolioService } from './portfolio.service'
 import { PortfolioController } from './portfolio.controller'
-import { PrismaService } from '../prisma/prisma.service'
+import { AuthModule } from '../auth/auth.module'
 
 @Module({
-  imports: [ConfigModule],
+  imports: [ConfigModule, AuthModule],
   controllers: [PortfolioController],
   providers: [PortfolioService],
 })

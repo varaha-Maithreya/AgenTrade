@@ -12,8 +12,9 @@ export class PortfolioService {
     private config: ConfigService,
   ) {}
 
-  async getHoldings() {
-    return this.prisma.portfolioHolding.findMany({
+  async getHoldings(userId: string) {
+    const holdings = await this.prisma.userPortfolioHolding.findMany({
+      where: { userId },
       include: {
         company: {
           include: {
@@ -27,9 +28,27 @@ export class PortfolioService {
       },
       orderBy: { weight: 'desc' },
     })
+
+    return holdings.map((holding) => {
+      const latestQuote = holding.company.quotes[0]
+      const currentPrice = latestQuote?.price ?? null
+      const quantity = holding.quantity ?? null
+      const avgCost = holding.avgCost ?? null
+      const pnl = currentPrice != null && quantity != null && avgCost != null
+        ? (currentPrice - avgCost) * quantity
+        : null
+
+      return {
+        ...holding,
+        companyName: holding.company.name,
+        currentPrice,
+        currentValue: currentPrice != null && quantity != null ? currentPrice * quantity : null,
+        pnl,
+      }
+    })
   }
 
-  async addHolding(data: {
+  async addHolding(userId: string, data: {
     ticker: string
     name?: string
     weight: number
@@ -49,9 +68,10 @@ export class PortfolioService {
       company = await this.autoCreateCompany(upperTicker, data.name)
     }
 
-    return this.prisma.portfolioHolding.upsert({
-      where:  { companyId: company.id },
+    return this.prisma.userPortfolioHolding.upsert({
+      where:  { userId_companyId: { userId, companyId: company.id } },
       create: {
+        userId,
         companyId: company.id,
         ticker:    company.ticker,
         weight:    data.weight,
@@ -68,27 +88,43 @@ export class PortfolioService {
     })
   }
 
-  async removeHolding(ticker: string) {
+  async removeHolding(userId: string, ticker: string) {
     const company = await this.prisma.company.findUnique({
       where: { ticker: ticker.toUpperCase() },
     })
     if (!company) throw new Error(`Ticker ${ticker} not found`)
 
-    return this.prisma.portfolioHolding.delete({
-      where: { companyId: company.id },
+    return this.prisma.userPortfolioHolding.delete({
+      where: { userId_companyId: { userId, companyId: company.id } },
     })
   }
 
-  async getPortfolioImpact() {
-    const holdings = await this.prisma.portfolioHolding.findMany({
-      include: { company: true },
+  async getPortfolioImpact(userId: string) {
+    const holdings = await this.prisma.userPortfolioHolding.findMany({
+      where: { userId },
+      include: {
+        company: {
+          include: {
+            quotes: {
+              orderBy: { fetchedAt: 'desc' },
+              take: 1,
+            },
+          },
+        },
+      },
     })
 
     if (holdings.length === 0) {
       return {
+        totalValue: 0,
+        dayChange: 0,
+        dayChangePct: 0,
         netScore:  50,
         label:     'No holdings',
         breakdown: [],
+        topGainer: '',
+        topLoser: '',
+        riskLevel: 'LOW',
       }
     }
 
@@ -114,18 +150,40 @@ export class PortfolioService {
     // Calculate weighted portfolio score
     let weightedSum  = 0
     let totalWeight  = 0
-    const breakdown  = []
+    let totalValue = 0
+    let totalDayChange = 0
+    const breakdown: Array<{
+      ticker: string
+      name: string
+      weight: number
+      score: number
+      dayChange: number
+      label: string
+    }> = []
 
     for (const holding of holdings) {
       const score = bestSignalPerTicker.get(holding.ticker) ?? 50
       weightedSum += score * holding.weight
       totalWeight += holding.weight
 
+      const quote = holding.company.quotes[0]
+      const currentPrice = quote?.price ?? null
+      const previousClose = quote?.prevClose ?? null
+      const quantity = holding.quantity ?? 0
+      const currentValue = currentPrice != null ? currentPrice * quantity : 0
+      const dayChange = currentPrice != null && previousClose != null
+        ? (currentPrice - previousClose) * quantity
+        : 0
+
+      totalValue += currentValue
+      totalDayChange += dayChange
+
       breakdown.push({
         ticker:  holding.ticker,
         name:    holding.company.name,
         weight:  holding.weight,
         score,
+        dayChange,
         label:
           score >= 80 ? 'STRONG_BUY' :
           score >= 65 ? 'BUY'        :
@@ -138,12 +196,21 @@ export class PortfolioService {
       ? Math.round(weightedSum / totalWeight)
       : 50
 
+    const rankedByScore = [...breakdown].sort((a, b) => b.score - a.score)
+    const rankedByDayChange = [...breakdown].sort((a, b) => b.dayChange - a.dayChange)
+
     return {
+      totalValue,
+      dayChange: totalDayChange,
+      dayChangePct: totalValue > 0 ? (totalDayChange / Math.max(totalValue - totalDayChange, 1)) * 100 : 0,
       netScore,
       label:
         netScore >= 65 ? 'Net bullish' :
         netScore >= 45 ? 'Neutral'     : 'Net bearish',
-      breakdown: breakdown.sort((a, b) => b.score - a.score),
+      breakdown: rankedByScore,
+      topGainer: rankedByDayChange[0]?.ticker ?? '',
+      topLoser: rankedByDayChange.at(-1)?.ticker ?? '',
+      riskLevel: netScore >= 65 ? 'LOW' : netScore >= 45 ? 'MEDIUM' : 'HIGH',
     }
   }
 

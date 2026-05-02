@@ -56,7 +56,7 @@ export class PriceService {
     const companyId = await this.ensureTickerExists(normalizedTicker)
     
     const latest = await this.getLatestQuote(normalizedTicker)
-    const fifteenMinsAgo = new Date(Date.now() - 15 * 60 * 1000)
+    const fifteenMinsAgo = new Date(Date.now() - 1 * 60 * 1000)
     
     if (!latest || latest.fetchedAt < fifteenMinsAgo) {
       await this.fetchSingleQuote(companyId, normalizedTicker)
@@ -79,14 +79,22 @@ export class PriceService {
 
   async fetchSingleQuote(companyId: string, ticker: string) {
     try {
-      const { data } = await axios.get(`https://financialmodelingprep.com/stable/quote`, {
-        params:  { symbol: ticker, apikey: this.key },
-        timeout: 8000,
-      })
+      let quote: any = null
+      let fmpError = false
+      if (this.key) {
+        try {
+          const { data } = await axios.get(`https://financialmodelingprep.com/api/v3/quote/${ticker}`, {
+            params:  { apikey: this.key },
+            timeout: 8000,
+          })
+          quote = Array.isArray(data) ? data[0] : data
+        } catch (err: any) {
+          this.logger.warn(`FMP quote failed for ${ticker}: ${err.message}`)
+          fmpError = true
+        }
+      }
 
-      const quote = Array.isArray(data) ? data[0] : data
-      
-      if (!quote || !quote.price) {
+      if (!quote || !quote.price || fmpError || !this.key) {
         const gQuote = await scrapeGoogleQuote(ticker)
         if (gQuote) {
           await this.prisma.stockQuote.create({
@@ -157,11 +165,13 @@ export class PriceService {
         let source = 'fmp'
 
         try {
-          const { data } = await axios.get(`https://financialmodelingprep.com/stable/quote`, {
-            params:  { symbol: company.ticker, apikey: this.key },
-            timeout: 5000,
-          })
-          quote = Array.isArray(data) ? data[0] : data
+          if (this.key) {
+            const { data } = await axios.get(`https://financialmodelingprep.com/api/v3/quote/${company.ticker}`, {
+              params:  { apikey: this.key },
+              timeout: 5000,
+            })
+            quote = Array.isArray(data) ? data[0] : data
+          }
         } catch (fmpErr) {
           // fallback handles it
         }

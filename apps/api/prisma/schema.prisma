@@ -7,6 +7,54 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model User {
+  id                 String                 @id @default(uuid())
+  email              String                 @unique
+  displayName        String?
+  passwordHash       String
+  passwordSalt       String
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+  sessions           UserSession[]
+  apiKeys            UserApiKey[]
+  portfolioHoldings  UserPortfolioHolding[]
+  watchlistThemes    UserWatchlistTheme[]
+  watchlistCompanies UserWatchlistCompany[]
+}
+
+model UserSession {
+  id         String   @id @default(uuid())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId     String
+  tokenHash  String   @unique
+  expiresAt  DateTime
+  userAgent  String?
+  ipAddress  String?
+  lastSeenAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model UserApiKey {
+  id         String   @id @default(uuid())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId     String
+  name       String
+  keyPrefix  String   @unique
+  keyHash    String   @unique
+  scopes     String[]
+  expiresAt  DateTime?
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
 model Sector {
   id          String         @id @default(uuid())
   name        String         @unique
@@ -41,6 +89,7 @@ model Company {
   technicalAnalysis  TechnicalAnalysis[]
   fundamentalData    FundamentalData?
   multiFactorScores  MultiFactorScore[]
+  userHoldings       UserPortfolioHolding[]
 }
 
 model PortfolioHolding {
@@ -59,6 +108,25 @@ model PortfolioHolding {
   updatedAt     DateTime @updatedAt
 
   @@unique([companyId])
+}
+
+model UserPortfolioHolding {
+  id        String   @id @default(uuid())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  company   Company  @relation(fields: [companyId], references: [id])
+  companyId String
+  ticker    String
+  weight    Float
+  quantity  Float?
+  avgCost   Float?
+  notes     String?
+  addedAt   DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, companyId])
+  @@index([userId])
+  @@index([ticker])
 }
 
 model StockQuote {
@@ -375,6 +443,45 @@ model WatchlistSignal {
 
   @@index([ticker])
   @@index([generatedAt])
+  @@index([themeId])
+}
+
+model UserWatchlistTheme {
+  id          String               @id @default(uuid())
+  user        User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId      String
+  name        String
+  slug        String
+  description String?
+  emoji       String?
+  isActive    Boolean              @default(true)
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+  companies   UserWatchlistCompany[]
+
+  @@unique([userId, slug])
+  @@index([userId, isActive])
+}
+
+model UserWatchlistCompany {
+  id                  String              @id @default(uuid())
+  user                User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId              String
+  ticker              String
+  name                String
+  exchange            String              @default("NYSE")
+  country             String              @default("US")
+  theme               UserWatchlistTheme? @relation(fields: [themeId], references: [id], onDelete: SetNull)
+  themeId             String?
+  thesis              String?
+  targetPrice         Float?
+  addedAt             DateTime            @default(now())
+  isActive            Boolean             @default(true)
+  isInDefaultUniverse Boolean             @default(false)
+
+  @@unique([userId, ticker])
+  @@index([userId])
+  @@index([ticker])
   @@index([themeId])
 }
 
@@ -836,4 +943,57 @@ model AgentReflection {
 
   @@index([score])
   @@index([createdAt])
+}
+
+model GroupChatSession {
+  id            String             @id @default(uuid())
+  groupId       String             @unique
+  selectedModel String             @default("auto")
+  resetVersion  Int                @default(0)
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  lastMessageAt DateTime?
+  messages      GroupChatMessage[]
+}
+
+model GroupChatMessage {
+  id         String           @id @default(uuid())
+  sessionId  String
+  groupId    String
+  seq        Int
+  role       String
+  content    String
+  command    String?
+  rawPayload Json?
+  createdAt  DateTime         @default(now())
+  session    GroupChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, seq, role])
+  @@index([groupId, createdAt])
+  @@index([sessionId, createdAt])
+}
+
+model OutboundSendAudit {
+  id                   String   @id @default(uuid())
+  transport            String
+  groupId              String
+  recipient            String
+  messagePreview       String
+  payloadJson          Json?
+  status               String   @default("QUEUED")
+  queueJobId           String?
+  attempts             Int      @default(0)
+  maxAttempts          Int      @default(1)
+  providerMessageId    String?
+  providerError        String?
+  correlationMessageId String?
+  queuedAt             DateTime @default(now())
+  firstAttemptAt       DateTime?
+  sentAt               DateTime?
+  failedAt             DateTime?
+  deadLetteredAt       DateTime?
+
+  @@index([transport, queuedAt])
+  @@index([groupId, queuedAt])
+  @@index([status, queuedAt])
 }

@@ -4,8 +4,8 @@ WORKDIR /app
 # Allow npm/prisma to work through corporate SSL inspection proxies
 ENV NODE_TLS_REJECT_UNAUTHORIZED=0
 
-# Install OpenSSL so Prisma generates the correct linux-musl-openssl-3.0.x binary
-RUN apk add --no-cache openssl
+# Install build dependencies for native modules (node-pty needs python, make, g++)
+RUN apk add --no-cache openssl python3 make g++
 
 COPY package*.json ./
 RUN npm ci --legacy-peer-deps
@@ -18,8 +18,8 @@ RUN npm run build
 FROM node:20-alpine AS production
 WORKDIR /app
 
-# Install curl for healthcheck + openssl for Prisma migration engine
-RUN apk add --no-cache curl openssl
+# Install dependencies for native modules and healthcheck
+RUN apk add --no-cache curl openssl python3 make g++
 
 # SSL bypass for corporate proxy environments
 ENV NODE_TLS_REJECT_UNAUTHORIZED=0

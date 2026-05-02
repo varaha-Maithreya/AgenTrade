@@ -163,10 +163,10 @@ const DEFAULT_INDICATORS: IndicatorState = {
 }
 
 const DEFAULT_QUANT: QuantOverlayState = {
-  monte: true,
-  regression: true,
-  timesfm: true,
-  kalman: true,
+  monte: false,
+  regression: false,
+  timesfm: false,
+  kalman: false,
   garch: false,
 }
 
@@ -930,102 +930,6 @@ export function ProMarketChart({
         return
       }
 
-      if (quantOverlays.monte && overlayState.monte?.confidenceBands?.length) {
-        const monteBands = overlayState.monte.confidenceBands.slice(1) // Removed hardcoded .slice(1, 16)
-        
-        // Confidence Bands
-        const p10Series = chart.addLineSeries({ color: 'rgba(239, 68, 68, 0.4)', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false })
-        const p50Series = chart.addLineSeries({ color: '#38bdf8', lineWidth: 2, priceLineVisible: false, lastValueVisible: true })
-        const p90Series = chart.addLineSeries({ color: 'rgba(34, 197, 94, 0.4)', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false })
-
-        const monteAnchorPt = { time: toUtcTimestamp(anchor.date), value: anchor.close }
-        p10Series.setData([monteAnchorPt, ...monteBands
-          .map((point) => ({ time: toUtcTimestamp(shiftIsoDays(anchor.date, point.day)), value: anchor.close * (1 + point.p10) }))
-          .filter((p) => Number.isFinite(p.value) && p.time > 0)])
-        p50Series.setData([monteAnchorPt, ...monteBands
-          .map((point) => ({ time: toUtcTimestamp(shiftIsoDays(anchor.date, point.day)), value: anchor.close * (1 + point.p50) }))
-          .filter((p) => Number.isFinite(p.value) && p.time > 0)])
-        p90Series.setData([monteAnchorPt, ...monteBands
-          .map((point) => ({ time: toUtcTimestamp(shiftIsoDays(anchor.date, point.day)), value: anchor.close * (1 + point.p90) }))
-          .filter((p) => Number.isFinite(p.value) && p.time > 0)])
-
-        // Multi-Path Simulation (Individual Paths)
-        if (overlayState.monte.paths && overlayState.monte.paths.length > 0) {
-          overlayState.monte.paths.forEach((path, i) => {
-            const pathSeries = chart.addLineSeries({
-              color: i % 2 === 0 ? 'rgba(56, 189, 248, 0.15)' : 'rgba(167, 139, 250, 0.15)',
-              lineWidth: 1,
-              priceLineVisible: false,
-              lastValueVisible: false,
-            })
-            pathSeries.setData([
-              { time: toUtcTimestamp(anchor.date), value: anchor.close },
-              ...path.slice(1)
-                .map((val, d) => ({
-                  time: toUtcTimestamp(shiftIsoDays(anchor.date, d + 1)),
-                  value: anchor.close * (1 + val),
-                }))
-                .filter((p) => Number.isFinite(p.value) && p.time > 0),
-            ])
-          })
-        }
-      }
-
-      if (quantOverlays.regression && overlayState.regression?.forecast?.length) {
-        const regressionSeries = chart.addLineSeries({ color: '#f59e0b', lineWidth: 2, priceLineVisible: false, lastValueVisible: true })
-        const upperSeries = chart.addLineSeries({ color: 'rgba(245,158,11,0.25)', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false })
-        const lowerSeries = chart.addLineSeries({ color: 'rgba(245,158,11,0.25)', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false })
-
-        const regressionAnchorPt = { time: toUtcTimestamp(anchor.date), value: anchor.close }
-        const forecastData = overlayState.regression.forecast
-          .map((point) => ({ time: alignForecastDateToAnchorTime(anchor.date, point.date), value: Number(point.price) }))
-          .filter((p) => Number.isFinite(p.value) && p.time > 0)
-        const upperData = overlayState.regression.forecast
-          .map((point) => ({ time: alignForecastDateToAnchorTime(anchor.date, point.date), value: Number(point.upper95) }))
-          .filter((p) => Number.isFinite(p.value) && p.time > 0)
-        const lowerData = overlayState.regression.forecast
-          .map((point) => ({ time: alignForecastDateToAnchorTime(anchor.date, point.date), value: Number(point.lower95) }))
-          .filter((p) => Number.isFinite(p.value) && p.time > 0)
-
-        regressionSeries.setData([regressionAnchorPt, ...forecastData])
-        upperSeries.setData([regressionAnchorPt, ...upperData])
-        lowerSeries.setData([regressionAnchorPt, ...lowerData])
-      }
-
-      if (quantOverlays.timesfm && overlayState.timesfm?.forecast?.length) {
-        const timesfmSeries = chart.addLineSeries({ color: '#a78bfa', lineWidth: 2, priceLineVisible: false, lastValueVisible: true })
-        timesfmSeries.setData([
-          { time: toUtcTimestamp(anchor.date), value: anchor.close },
-          ...overlayState.timesfm.forecast
-            .map((point) => {
-              const explicitDate = (point as { date?: string }).date
-              return {
-                time: explicitDate ? alignForecastDateToAnchorTime(anchor.date, explicitDate) : toUtcTimestamp(shiftIsoDays(anchor.date, point.step)),
-                value: Number(point.price),
-              }
-            })
-            .filter((p) => Number.isFinite(p.value) && p.time > 0),
-        ])
-      }
-
-      if (quantOverlays.garch && garchOverlay.series.length > 1) {
-        const garchVolSeries = chart.addLineSeries({
-          color: '#e879f9',
-          lineWidth: 2,
-          priceLineVisible: false,
-          lastValueVisible: false,
-          lineStyle: 2,
-          priceScaleId: 'garch-vol',
-        })
-        chart.priceScale('garch-vol').applyOptions({
-          scaleMargins: { top: 0.78, bottom: 0 },
-          visible: false,
-          autoScale: true,
-          alignLabels: false,
-        })
-        garchVolSeries.setData(garchOverlay.series)
-      }
-
       const syncVisibleRange = () => {
         const range = chart.timeScale().getVisibleRange()
         if (!range) return
@@ -1207,7 +1111,6 @@ export function ProMarketChart({
 
           <div className="relative overflow-hidden rounded-[24px] border border-white/10 bg-[#050b14]">
             <div ref={containerRef} className="h-[480px] w-full" />
-            <KalmanChartOverlay kalmanResult={quantOverlays.kalman ? overlayState.kalman : null} hydratedBars={hydratedBars} chartApi={chartRef.current} chartVersion={chartVersion} />
 
             <div
               className={cn('absolute inset-0', drawingTool === 'none' ? 'pointer-events-none' : 'pointer-events-auto cursor-crosshair')}
@@ -1234,12 +1137,6 @@ export function ProMarketChart({
             {(loadingBars || loadingOverlays) && !latestBar ? (
               <div className="absolute inset-0 flex items-center justify-center bg-[#050b14]/88 text-sm text-text-secondary">Loading chart workspace…</div>
             ) : null}
-
-            <div className="absolute left-4 top-4 flex flex-wrap gap-2">
-              {(Object.entries(quantOverlays) as Array<[keyof QuantOverlayState, boolean]>).filter(([, enabled]) => enabled).map(([key]) => (
-                <span key={key} className="rounded-full border border-white/10 bg-black/35 px-3 py-1 text-[10px] uppercase tracking-[0.22em] text-text-secondary">{key}</span>
-              ))}
-            </div>
           </div>
 
           {(indicators.rsiPanel || indicators.macdPanel) ? (
@@ -1290,8 +1187,6 @@ export function ProMarketChart({
             <div className="mt-4 space-y-2 text-sm">
               <div className="flex items-center justify-between text-text-secondary"><span>Bars loaded</span><span className="font-mono text-white">{hydratedBars.length}</span></div>
               <div className="flex items-center justify-between text-text-secondary"><span>Bollinger width</span><span className="font-mono text-white">{indicatorSnapshot.bollingerWidthPct != null ? `${indicatorSnapshot.bollingerWidthPct.toFixed(1)}%` : '--'}</span></div>
-              <div className="flex items-center justify-between text-text-secondary"><span>TimesFM confidence</span><span className="font-mono text-white">{overlayState.timesfm?.metrics?.institutional_confidence != null ? `${(overlayState.timesfm.metrics.institutional_confidence * 100).toFixed(0)}%` : '--'}</span></div>
-              <div className="flex items-center justify-between text-text-secondary"><span>GARCH annualized</span><span className="font-mono text-white">{garchOverlay.annualizedVolPct != null ? `${garchOverlay.annualizedVolPct.toFixed(1)}%` : '--'}</span></div>
             </div>
           </div>
 
@@ -1309,13 +1204,6 @@ export function ProMarketChart({
                   <DrawerSection title="Signal panels">
                     <ToggleRow label="RSI panel" value={indicators.rsiPanel} onChange={(next) => setIndicators((current) => ({ ...current, rsiPanel: next }))} />
                     <ToggleRow label="MACD panel" value={indicators.macdPanel} onChange={(next) => setIndicators((current) => ({ ...current, macdPanel: next }))} />
-                  </DrawerSection>
-                  <DrawerSection title="Quant drawings">
-                    <ToggleRow label="Monte Carlo cone" value={quantOverlays.monte} onChange={(next) => setQuantOverlays((current) => ({ ...current, monte: next }))} />
-                    <ToggleRow label="Regression path" value={quantOverlays.regression} onChange={(next) => setQuantOverlays((current) => ({ ...current, regression: next }))} />
-                    <ToggleRow label="TimesFM path" value={quantOverlays.timesfm} onChange={(next) => setQuantOverlays((current) => ({ ...current, timesfm: next }))} />
-                    <ToggleRow label="Kalman rail" value={quantOverlays.kalman} onChange={(next) => setQuantOverlays((current) => ({ ...current, kalman: next }))} />
-                    <ToggleRow label="GARCH volatility" value={quantOverlays.garch} onChange={(next) => setQuantOverlays((current) => ({ ...current, garch: next }))} />
                   </DrawerSection>
                 </div>
               ) : (
@@ -1352,3 +1240,4 @@ export function ProMarketChart({
     </div>
   )
 }
+

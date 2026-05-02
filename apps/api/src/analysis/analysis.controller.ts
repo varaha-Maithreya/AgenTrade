@@ -147,10 +147,11 @@ export class AnalysisController {
   }
 
   // GET /api/analysis/top/multifactor
-  // Returns top 20 stocks by multi-factor score today
+  // Returns top 20 stocks by multi-factor score
   @Get('top/multifactor')
   async getTopMultiFactor() {
-    const since = new Date(Date.now() - 48 * 60 * 60 * 1000)
+    // Look back 7 days instead of 48h to be more robust for weekends/holidays
+    const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
     return this.prisma.multiFactorScore.findMany({
       where:   { computedAt: { gte: since } },
       orderBy: { finalScore: 'desc' },

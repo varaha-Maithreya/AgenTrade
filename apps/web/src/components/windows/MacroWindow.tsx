@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useState, useMemo } from 'react'
 import { getMacroAnalyses, getMacroNodes, triggerMacroAutoDetect, type MacroAnalysis } from '@/lib/api'
 import MacroGlobe from './MacroGlobe'
 import MacroMap from './MacroMap'
@@ -13,14 +13,15 @@ export function MacroWindow() {
   const [error, setError] = useState(false)
   const [autoDetecting, setAutoDetecting] = useState(false)
   const [activeEvent, setActiveEvent] = useState<MacroAnalysis | null>(null)
+  const [mapBounds, setMapBounds] = useState<{ minLat: number, maxLat: number, minLon: number, maxLon: number } | null>(null)
 
   const load = async () => {
     setLoading(true)
     setError(false)
     try {
       const [analysesData, nodesData] = await Promise.all([
-        getMacroAnalyses(30),
-        getMacroNodes(48) // Last 48 hours of all geo-tagged news
+        getMacroAnalyses(50),
+        getMacroNodes(168) // Last 7 days of all geo-tagged news
       ])
       
       setAnalyses(analysesData)
@@ -37,7 +38,7 @@ export function MacroWindow() {
           .then(() => {
             setTimeout(async () => {
               try {
-                const refreshed = await getMacroAnalyses(30)
+                const refreshed = await getMacroAnalyses(50)
                 setAnalyses(refreshed)
                 if (refreshed.length > 0) setActiveEvent(refreshed[0])
               } catch { /* silent */ }
@@ -55,6 +56,22 @@ export function MacroWindow() {
   }
 
   useEffect(() => { load() }, [])
+
+  const filteredAnalyses = useMemo(() => {
+    if (!mapBounds) return analyses
+    return analyses.filter(a => {
+      if (!a.location) return true
+      const lat = a.location?.lat
+      const lon = a.location?.lon
+      if (lat == null || lon == null) return false
+      return (
+        lat >= mapBounds.minLat &&
+        lat <= mapBounds.maxLat &&
+        lon >= mapBounds.minLon &&
+        lon <= mapBounds.maxLon
+      )
+    })
+  }, [analyses, mapBounds])
 
   if (loading) {
     return (
@@ -77,7 +94,7 @@ export function MacroWindow() {
       <div className="flex-shrink-0 flex items-center justify-between px-3 h-8 border-b border-border bg-bg-secondary/30">
         <span className="panel-label">Macro Intelligence System v4.0</span>
         <div className="flex items-center gap-2">
-          <span className="text-[9px] text-text-muted">{analyses.length} Active Vectors | {geoNodes.length} Raw Nodes</span>
+          <span className="text-[9px] text-text-muted">{filteredAnalyses.length} / {analyses.length} Active Vectors | {geoNodes.length} Raw Nodes</span>
           <button onClick={load} className="text-[9px] text-accent hover:text-white transition-colors">↻ Refresh</button>
         </div>
       </div>
@@ -89,7 +106,8 @@ export function MacroWindow() {
             <MacroMap 
               analyses={[...analyses, ...geoNodes]} 
               onEventClick={setActiveEvent} 
-              activeEvent={activeEvent} 
+              activeEvent={activeEvent}
+              onBoundsChange={setMapBounds}
             />
           </div>
           <div className="flex-1 border-t border-white/5 relative p-2 bg-bg-base/50">
@@ -113,7 +131,7 @@ export function MacroWindow() {
                   <button onClick={() => { setAutoDetecting(true); triggerMacroAutoDetect().then(() => setTimeout(() => load(), 8000)).catch(() => setAutoDetecting(false)) }} className="px-3 py-1 text-[10px] bg-accent/20 text-accent border border-accent/30 rounded-sm hover:bg-accent/30 transition-colors">Run Analysis Now</button>
                 )}
               </div>
-            ) : analyses.map((analysis) => (
+            ) : filteredAnalyses.map((analysis) => (
               <MacroCard 
                 key={analysis.id} 
                 analysis={analysis} 

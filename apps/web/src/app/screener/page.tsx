@@ -193,7 +193,7 @@ function SectionCard({
       })
   }, [section.id])
 
-  const displayed = expanded ? rows : rows.slice(0, 5)
+  const displayed = expanded ? rows : rows.slice(0, 10)
 
   return (
     <div className="bg-[var(--bg-card,var(--bg-secondary))] border border-[var(--border)] rounded-sm overflow-hidden flex flex-col">
@@ -204,12 +204,12 @@ function SectionCard({
           <p className="text-xs font-semibold text-[var(--text-primary)]">{section.title}</p>
           <p className="text-[10px] text-[var(--text-muted)]">{section.description}</p>
         </div>
-        {rows.length > 5 && (
+        {rows.length > 10 && (
           <button
             onClick={() => setExpanded(x => !x)}
             className="text-[10px] text-[var(--accent)] hover:underline flex items-center gap-0.5"
           >
-            {expanded ? 'Less' : `+${rows.length - 5} more`} <ChevronRight className={cn('w-3 h-3 transition-transform', expanded && 'rotate-90')} />
+            {expanded ? 'Less' : `+${rows.length - 10} more`} <ChevronRight className={cn('w-3 h-3 transition-transform', expanded && 'rotate-90')} />
           </button>
         )}
       </div>

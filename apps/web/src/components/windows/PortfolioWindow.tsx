@@ -1,43 +1,59 @@
 'use client'
 
 import React, { useEffect, useState } from 'react'
+import { AuthPrompt } from '@/components/auth/RequireAuth'
+import { useAuth } from '@/components/auth/AuthProvider'
 import { getPortfolio, getPortfolioImpact, type PortfolioHolding, type PortfolioImpact } from '@/lib/api'
 import { PortfolioTable } from '@/components/portfolio/holdings-table'
 import { ImpactGauge } from '@/components/portfolio/impact-gauge'
 
 export function PortfolioWindow() {
+  const { user, loading: authLoading } = useAuth()
   const [holdings, setHoldings] = useState<PortfolioHolding[]>([])
   const [impact, setImpact] = useState<PortfolioImpact | null>(null)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   const load = async () => {
     setLoading(true)
-    setError(false)
+    setError(null)
     try {
       const [h, i] = await Promise.all([getPortfolio(), getPortfolioImpact()])
       setHoldings(h)
       setImpact(i)
-    } catch {
-      setError(true)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load portfolio')
     } finally {
       setLoading(false)
     }
   }
 
-  useEffect(() => { load() }, [])
+  useEffect(() => {
+    if (authLoading) return
+    if (!user) {
+      setHoldings([])
+      setImpact(null)
+      setError(null)
+      setLoading(false)
+      return
+    }
+    void load()
+  }, [authLoading, user?.id])
 
-  if (loading) {
+  if (authLoading || loading) {
     return (
       <div className="h-full flex items-center justify-center bg-bg-base">
         <div className="text-[10px] text-text-muted uppercase tracking-widest animate-pulse">Loading Portfolio...</div>
       </div>
     )
   }
+  if (!user) {
+    return <AuthPrompt feature="portfolio" />
+  }
   if (error) {
     return (
       <div className="h-full flex flex-col items-center justify-center gap-3 bg-bg-base">
-        <p className="text-xs text-text-muted">Failed to load portfolio</p>
+        <p className="text-xs text-text-muted">{error}</p>
         <button onClick={load} className="px-3 py-1 text-[10px] bg-accent text-white rounded-sm">Retry</button>
       </div>
     )

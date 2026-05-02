@@ -18,6 +18,7 @@ import { WatchlistModule } from './watchlist/watchlist.module'
 import { PriceModule }       from './prices/price.module'
 import { TechnicalModule }   from './technical/technical.module'
 import { FundamentalModule } from './fundamentals/fundamental.module'
+import { FundamentalController } from './fundamentals/fundamental.controller'
 import { MultiFactorModule } from './multifactor/multifactor.module'
 import { AnalysisModule }    from './analysis/analysis.module'
 import { CausalModule } from './causal/causal.module'
@@ -57,11 +58,13 @@ import { CorrelationInterceptor } from './common/correlation.interceptor'
 import { CorrelationMiddleware } from './common/logging/correlation.middleware'
 import { Neo4jModule } from './neo4j/neo4j.module'
 import { KnowledgeModule } from './knowledge/knowledge.module'
+import { AuthModule } from './auth/auth.module'
 
 @Module({
   imports: [
     Neo4jModule,
     KnowledgeModule,
+    AuthModule,
     ConfigModule.forRoot({ isGlobal: true }),
     ScheduleModule.forRoot(),
 
@@ -123,6 +126,7 @@ import { KnowledgeModule } from './knowledge/knowledge.module'
     SectorSyncModule,
     DataSourceModule,
   ],
+  controllers: [FundamentalController],
   providers: [
     { provide: APP_GUARD, useClass: TraderAuthGuard },
     { provide: APP_GUARD, useClass: RateLimitGuard },

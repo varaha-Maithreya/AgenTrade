@@ -7,6 +7,7 @@ async function bootstrap() {
   const logger = new Logger('Bootstrap')
   const app = await NestFactory.create(AppModule, {
     logger: ['log', 'error', 'warn'],
+    rawBody: true,
   })
 
   // Allow CORS from configurable origins (comma-separated CORS_ORIGIN env var)

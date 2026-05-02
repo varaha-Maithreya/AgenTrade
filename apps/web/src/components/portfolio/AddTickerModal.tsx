@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { X, Plus } from 'lucide-react'
 import { formatPrice } from '@/lib/utils'
+import { fetchAPI } from '@/lib/api'
 
 interface EntryPoint {
   price: string
@@ -44,9 +45,8 @@ export function AddTickerModal({ onClose }: Props) {
     setLoading(true)
     setError(null)
     try {
-      const res = await fetch('/api/portfolio', {
+      await fetchAPI('/portfolio', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ticker: ticker.toUpperCase().trim(),
           name: name.trim() || undefined,
@@ -55,13 +55,6 @@ export function AddTickerModal({ onClose }: Props) {
           weight: 0.05,
         }),
       })
-      if (!res.ok) {
-        const data: unknown = await res.json().catch(() => ({}))
-        const msg = data && typeof data === 'object' && 'message' in data
-          ? String((data as Record<string, unknown>).message)
-          : `Error ${res.status}`
-        throw new Error(msg)
-      }
       window.location.reload()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to add holding')

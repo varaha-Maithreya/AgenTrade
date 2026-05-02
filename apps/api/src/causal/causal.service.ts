@@ -61,15 +61,15 @@ export class CausalService {
 
   async detectAndAnalyzeHighSeverityEvents() {
     // Find recent high-severity articles not yet analyzed
-    const since = new Date(Date.now() - 6 * 60 * 60 * 1000) // last 6 hours
+    const since = new Date(Date.now() - 48 * 60 * 60 * 1000) // last 48 hours
     const articles = await this.prisma.article.findMany({
       where: {
         fetchedAt:     { gte: since },
-        eventSeverity: { in: ['high', 'critical'] },
+        eventSeverity: { in: ['medium', 'high', 'critical'] },
         // Include unknown eventType — we'll classify it in the analysis prompt
       },
       orderBy: { fetchedAt: 'desc' },
-      take: 5,
+      take: 20,
     })
 
     for (const article of articles) {
@@ -144,7 +144,7 @@ export class CausalService {
     }
   }
 
-  async getGeospatialNodes(hours = 24) {
+  async getGeospatialNodes(hours = 72) {
     if (!this.neo4j.isConfigured) return []
 
     try {
@@ -154,7 +154,7 @@ export class CausalService {
          WHERE a.publishedAt >= datetime($since)
          RETURN a, l
          ORDER BY a.publishedAt DESC
-         LIMIT 1000`,
+         LIMIT 2000`,
         { since }
       )
 

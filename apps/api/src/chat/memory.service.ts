@@ -1,6 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
+import { Prisma } from '@prisma/client'
 import { REDIS_KEYS, REDIS_PREFIX } from '../common/redis-keys'
+import { PrismaService } from '../prisma/prisma.service'
 import Redis from 'ioredis'
 
 export interface ToolCall {
@@ -23,6 +25,41 @@ export interface SessionInfo {
   summary?: string
 }
 
+export interface GroupMessageRecord {
+  id: string
+  groupId: string
+  seq: number
+  role: string
+  content: string
+  command: string | null
+  createdAt: Date
+}
+
+export interface OutboundAuditRecord {
+  id: string
+  transport: string
+  groupId: string
+  recipient: string
+  status: string
+  attempts: number
+  maxAttempts: number
+  providerMessageId: string | null
+  providerError: string | null
+  queuedAt: Date
+  sentAt: Date | null
+  failedAt: Date | null
+  deadLetteredAt: Date | null
+  queueJobId: string | null
+}
+
+function toJsonValue(payload?: Record<string, unknown>) {
+  if (payload === undefined) {
+    return undefined
+  }
+
+  return JSON.parse(JSON.stringify(payload)) as Prisma.InputJsonValue
+}
+
 /**
  * Conversation Memory Service — stores chat history in Redis with TTL.
  * Provides conversation context management, session tracking,
@@ -35,7 +72,10 @@ export class MemoryService {
   private readonly ttl: number
   private readonly autoSummarizeThreshold: number
 
-  constructor(private config: ConfigService) {
+  constructor(
+    private config: ConfigService,
+    private prisma: PrismaService,
+  ) {
     const redisHost = this.config.get<string>('REDIS_HOST', 'localhost')
     const redisPort = this.config.get<number>('REDIS_PORT', 6379)
     this.ttl = parseInt(this.config.get<string>('CHAT_MEMORY_TTL', '86400'), 10)
@@ -368,6 +408,201 @@ export class MemoryService {
       return await this.redis.get(key)
     } catch (err: any) {
       return null
+    }
+  }
+
+  /**
+   * Durable mirror: upsert the current group session state.
+   */
+  async upsertGroupSession(groupId: string, selectedModel: string, resetVersion: number): Promise<void> {
+    try {
+      await this.prisma.groupChatSession.upsert({
+        where: { groupId },
+        create: {
+          groupId,
+          selectedModel,
+          resetVersion,
+          lastMessageAt: new Date(),
+        },
+        update: {
+          selectedModel,
+          resetVersion,
+          lastMessageAt: new Date(),
+        },
+      })
+    } catch (err: any) {
+      this.logger.warn(`Group session mirror skipped for ${groupId}: ${err.message}`)
+    }
+  }
+
+  /**
+   * Durable mirror: append one group message record.
+   */
+  async appendGroupMessage(
+    groupId: string,
+    seq: number,
+    role: 'user' | 'assistant' | 'system',
+    content: string,
+    command?: string | null,
+    rawPayload?: Record<string, unknown>,
+  ): Promise<void> {
+    try {
+      const session = await this.prisma.groupChatSession.upsert({
+        where: { groupId },
+        create: {
+          groupId,
+          selectedModel: 'auto',
+          resetVersion: 0,
+          lastMessageAt: new Date(),
+        },
+        update: {
+          lastMessageAt: new Date(),
+        },
+      })
+
+      await this.prisma.groupChatMessage.create({
+        data: {
+          sessionId: session.id,
+          groupId,
+          seq,
+          role,
+          content,
+          command: command || null,
+          rawPayload: toJsonValue(rawPayload),
+        },
+      })
+    } catch (err: any) {
+      this.logger.warn(`Group message mirror skipped for ${groupId}#${seq}:${role}: ${err.message}`)
+    }
+  }
+
+  /**
+   * Read mirrored group messages in reverse chronology.
+   */
+  async getGroupMessages(groupId: string, limit = 50): Promise<GroupMessageRecord[]> {
+    try {
+      const rows = await this.prisma.groupChatMessage.findMany({
+        where: { groupId },
+        orderBy: [{ createdAt: 'desc' }],
+        take: Math.max(1, Math.min(limit, 200)),
+      })
+
+      return rows.map(row => ({
+        id: row.id,
+        groupId: row.groupId,
+        seq: row.seq,
+        role: row.role,
+        content: row.content,
+        command: row.command,
+        createdAt: row.createdAt,
+      }))
+    } catch (err: any) {
+      this.logger.warn(`Failed to fetch mirrored group messages for ${groupId}: ${err.message}`)
+      return []
+    }
+  }
+
+  async createOutboundAudit(
+    transport: string,
+    groupId: string,
+    recipient: string,
+    messageText: string,
+    payload?: Record<string, unknown>,
+    correlationMessageId?: string,
+  ): Promise<string> {
+    const row = await this.prisma.outboundSendAudit.create({
+      data: {
+        transport,
+        groupId,
+        recipient,
+        messagePreview: messageText.slice(0, 300),
+        payloadJson: toJsonValue(payload),
+        status: 'QUEUED',
+        correlationMessageId: correlationMessageId || null,
+      },
+      select: { id: true },
+    })
+    return row.id
+  }
+
+  async attachOutboundQueueJob(auditId: string, queueJobId: string, maxAttempts: number): Promise<void> {
+    await this.prisma.outboundSendAudit.update({
+      where: { id: auditId },
+      data: {
+        queueJobId,
+        maxAttempts,
+      },
+    })
+  }
+
+  async markOutboundAttempt(auditId: string, attempts: number): Promise<void> {
+    await this.prisma.outboundSendAudit.update({
+      where: { id: auditId },
+      data: {
+        attempts,
+        firstAttemptAt: attempts > 0 ? new Date() : undefined,
+      },
+    })
+  }
+
+  async markOutboundSent(auditId: string, providerMessageId?: string): Promise<void> {
+    await this.prisma.outboundSendAudit.update({
+      where: { id: auditId },
+      data: {
+        status: 'SENT',
+        providerMessageId: providerMessageId || null,
+        providerError: null,
+        sentAt: new Date(),
+      },
+    })
+  }
+
+  async markOutboundFailed(auditId: string, attempts: number, maxAttempts: number, providerError: string): Promise<void> {
+    await this.prisma.outboundSendAudit.update({
+      where: { id: auditId },
+      data: {
+        status: attempts >= maxAttempts ? 'FAILED' : 'RETRYING',
+        attempts,
+        maxAttempts,
+        providerError,
+        failedAt: new Date(),
+      },
+    })
+  }
+
+  async markOutboundDeadLetter(auditId: string, providerError: string): Promise<void> {
+    await this.prisma.outboundSendAudit.update({
+      where: { id: auditId },
+      data: {
+        status: 'DEAD_LETTER',
+        providerError,
+        deadLetteredAt: new Date(),
+      },
+    })
+  }
+
+  async getLastOutboundAudit(transport?: string): Promise<OutboundAuditRecord | null> {
+    const row = await this.prisma.outboundSendAudit.findFirst({
+      where: transport ? { transport } : undefined,
+      orderBy: [{ queuedAt: 'desc' }],
+    })
+
+    if (!row) return null
+    return {
+      id: row.id,
+      transport: row.transport,
+      groupId: row.groupId,
+      recipient: row.recipient,
+      status: row.status,
+      attempts: row.attempts,
+      maxAttempts: row.maxAttempts,
+      providerMessageId: row.providerMessageId,
+      providerError: row.providerError,
+      queuedAt: row.queuedAt,
+      sentAt: row.sentAt,
+      failedAt: row.failedAt,
+      deadLetteredAt: row.deadLetteredAt,
+      queueJobId: row.queueJobId,
     }
   }
 

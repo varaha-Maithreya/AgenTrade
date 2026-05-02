@@ -12,6 +12,7 @@ import {
   getGarchCompute,
   getTimesFMForecast,
   runQuantBacktest,
+  fetchAPI,
   type RiskMetrics,
   type GarchResult,
   type KalmanResult,
@@ -36,8 +37,6 @@ import {
   Waves,
   Zap,
 } from 'lucide-react'
-
-const TRADER_KEY = process.env.NEXT_PUBLIC_TRADER_KEY || 'your_secure_trader_key_here'
 
 function StatRow({ label, value, color = 'text-text-primary' }: { label: string; value: string | number; color?: string }) {
   return (
@@ -67,20 +66,7 @@ function ErrorState({ message }: { message: string }) {
   )
 }
 
-async function fetchJsonOrThrow<T>(input: RequestInfo | URL, init?: RequestInit): Promise<T> {
-  const headers = new Headers(init?.headers)
-  if (!headers.has('X-TRADER-KEY')) headers.set('X-TRADER-KEY', TRADER_KEY)
-  if (!headers.has('Content-Type') && init?.body && !(init.body instanceof FormData)) {
-    headers.set('Content-Type', 'application/json')
-  }
 
-  const res = await fetch(input, { ...init, headers })
-  if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Request failed (${res.status} ${res.statusText})`)
-  }
-  return (await res.json()) as T
-}
 
 type QuantDateRange = '1D' | '5D' | '1M' | '3M' | '6M' | '1Y' | 'ALL'
 function AnimatedOverlayChart({
@@ -390,7 +376,7 @@ function KalmanModule({ ticker }: { ticker: string | null }) {
     setLoading(true)
     setError(null)
     try {
-      const res = await fetchJsonOrThrow<KalmanResult>('/api/quant/kalman/compute', {
+      const res = await fetchAPI<KalmanResult>('/quant/kalman/compute', {
         method: 'POST',
         body: JSON.stringify({
           ticker: normalizedTicker,
@@ -594,7 +580,7 @@ function MonteCarloModule({ ticker }: { ticker: string | null }) {
     setLoading(true)
     setError(null)
     try {
-      const payload = await fetchJsonOrThrow<any>('/api/quant/montecarlo/stock', {
+      const payload = await fetchAPI<any>('/quant/montecarlo/stock', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ticker: normalizedTicker, days: params.days, numSimulations: params.numSimulations }),
@@ -724,7 +710,7 @@ function FactorModule() {
     setLoading(true)
     setError(null)
     try {
-      const payload = await fetchJsonOrThrow<any>('/api/quant/factors/exposure', {
+      const payload = await fetchAPI<any>('/quant/factors/exposure', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ tickers: ['AAPL', 'MSFT', 'NVDA', 'AMZN', 'GOOGL'] }),
@@ -759,7 +745,7 @@ function MVOModule() {
     setLoading(true)
     setError(null)
     try {
-      const payload = await fetchJsonOrThrow<any>('/api/quant/optimize/mvo', {
+      const payload = await fetchAPI<any>('/quant/optimize/mvo', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ tickers: ['AAPL', 'MSFT', 'NVDA', 'AMZN'], targetReturn: 0.15 }),
@@ -806,7 +792,7 @@ function OptionsModule() {
     setLoading(true)
     setError(null)
     try {
-      const payload = await fetchJsonOrThrow<any>('/api/quant/options/bs', {
+      const payload = await fetchAPI<any>('/quant/options/bs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -875,7 +861,7 @@ function CorrelationModule() {
     setLoading(true)
     setError(null)
     try {
-      const payload = await fetchJsonOrThrow<any>('/api/quant/correlation?tickers=AAPL,MSFT,NVDA,AMZN,META,TSLA')
+      const payload = await fetchAPI<any>('/quant/correlation?tickers=AAPL,MSFT,NVDA,AMZN,META,TSLA')
       setData(payload)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Correlation request failed')
@@ -911,7 +897,7 @@ function RegimeModule({ ticker }: { ticker: string | null }) {
     setLoading(true)
     setError(null)
     try {
-      const payload = await fetchJsonOrThrow<any>(`/api/quant/regime?ticker=${symbol.toUpperCase()}`)
+      const payload = await fetchAPI<any>(`/quant/regime?ticker=${symbol.toUpperCase()}`)
       setData(payload)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Regime detection failed')
@@ -957,7 +943,7 @@ function RegressionModule({ ticker }: { ticker: string | null }) {
     setLoading(true)
     setError(null)
     try {
-      const payload = await fetchJsonOrThrow<any>('/api/quant/regression/forecast', {
+      const payload = await fetchAPI<any>('/quant/regression/forecast', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1053,7 +1039,7 @@ function RiskParityModule() {
     setLoading(true)
     setError(null)
     try {
-      const payload = await fetchJsonOrThrow<any>('/api/quant/optimize/risk-parity', {
+      const payload = await fetchAPI<any>('/quant/optimize/risk-parity', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ tickers: ['AAPL', 'MSFT', 'NVDA', 'TLT', 'GLD'] }),
@@ -1089,7 +1075,7 @@ function KellyModule() {
   const run = async () => {
     setError(null)
     try {
-      const payload = await fetchJsonOrThrow<any>('/api/quant/optimize/kelly', {
+      const payload = await fetchAPI<any>('/quant/optimize/kelly', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ticker: form.ticker.toUpperCase(), winRate: form.win, avgWin: form.avgW, avgLoss: form.avgL }),

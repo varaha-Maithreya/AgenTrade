@@ -50,6 +50,12 @@ function mapScreener(r: any, extra?: Record<string, unknown>): ScreenerRow {
 @Injectable()
 export class ScreenerService {
   private readonly logger = new Logger(ScreenerService.name)
+  private readonly defaultTickerUniverse = [
+    'AAPL', 'MSFT', 'NVDA', 'AMZN', 'META', 'GOOGL', 'TSLA', 'AMD', 'NFLX', 'AVGO',
+    'JPM', 'BAC', 'WFC', 'GS', 'XOM', 'CVX', 'UNH', 'LLY', 'JNJ', 'PFE',
+    'WMT', 'COST', 'HD', 'NKE', 'MCD', 'KO', 'PEP', 'ORCL', 'ADBE', 'CRM',
+    'INTC', 'QCOM', 'MU', 'CSCO', 'T', 'VZ', 'DIS', 'UBER', 'ABNB', 'PYPL',
+  ]
 
   constructor(
     private readonly prisma: PrismaService,
@@ -118,6 +124,30 @@ export class ScreenerService {
     return rows.slice(0, limit).map(r => r.ticker)
   }
 
+  private async fallbackTickerUniverse(limit = 60): Promise<string[]> {
+    const dbTickers = await this.dbTickerUniverse(limit)
+    if (dbTickers.length >= Math.max(10, Math.floor(limit / 2))) {
+      return dbTickers.slice(0, limit)
+    }
+
+    const merged = [...new Set([...dbTickers, ...this.defaultTickerUniverse])]
+    return merged.slice(0, limit)
+  }
+
+  private async yahooFallbackRows(limit = 10): Promise<ScreenerRow[]> {
+    const tickers = await this.fallbackTickerUniverse(Math.max(limit * 4, 40))
+    const snapshots = await this.yahooService.getQuoteSnapshots(tickers)
+    return snapshots.map(s => ({
+      ticker: s.ticker,
+      name: s.name,
+      price: s.price,
+      change: s.change,
+      changePct: s.changePct,
+      volume: s.volume,
+      marketCap: s.marketCap,
+    }))
+  }
+
   async getGainers(limit = 10): Promise<ScreenerRow[]> {
     try {
       const data = await this.fmpService.getGainers()
@@ -125,6 +155,18 @@ export class ScreenerService {
     } catch (err) {
       this.logger.error(`Gainers FMP failed: ${err.message}`)
     }
+
+    try {
+      const yahooRows = await this.yahooFallbackRows(limit)
+      if (yahooRows.length > 0) {
+        return yahooRows
+          .sort((a, b) => (b.changePct ?? 0) - (a.changePct ?? 0))
+          .slice(0, limit)
+      }
+    } catch (err) {
+      this.logger.warn(`Gainers Yahoo fallback failed: ${err.message}`)
+    }
+
     return this.dbFallbackGainers(limit)
   }
 
@@ -135,6 +177,18 @@ export class ScreenerService {
     } catch (err) {
       this.logger.error(`Losers FMP failed: ${err.message}`)
     }
+
+    try {
+      const yahooRows = await this.yahooFallbackRows(limit)
+      if (yahooRows.length > 0) {
+        return yahooRows
+          .sort((a, b) => (a.changePct ?? 0) - (b.changePct ?? 0))
+          .slice(0, limit)
+      }
+    } catch (err) {
+      this.logger.warn(`Losers Yahoo fallback failed: ${err.message}`)
+    }
+
     return this.dbFallbackLosers(limit)
   }
 
@@ -183,6 +237,22 @@ export class ScreenerService {
     } catch (err) {
       this.logger.error(`High volume FMP failed: ${err.message}`)
     }
+
+    try {
+      const yahooRows = await this.yahooFallbackRows(limit)
+      if (yahooRows.length > 0) {
+        return yahooRows
+          .sort((a, b) => (b.volume ?? 0) - (a.volume ?? 0))
+          .slice(0, limit)
+          .map(r => ({
+            ...r,
+            extra: { volumeRatio: r.volume != null ? Number(r.volume).toLocaleString() : '' },
+          }))
+      }
+    } catch (err) {
+      this.logger.warn(`High volume Yahoo fallback failed: ${err.message}`)
+    }
+
     return this.dbFallbackVolume(limit)
   }
 
@@ -201,26 +271,65 @@ export class ScreenerService {
       const tickers = fmpTickers.length >= 3 ? fmpTickers : await this.dbTickerUniverse(50)
       if (tickers.length === 0) return []
 
-      const quotesMap = await this.fmpService.getFullQuotesMap(tickers)
       const results: ScreenerRow[] = []
-      for (const [ticker, q] of quotesMap) {
-        const price = Number(q.price ?? 0)
-        const yearHigh = Number(q.yearHigh ?? 0)
-        if (yearHigh > 0 && price >= yearHigh * 0.97) {
-          results.push({
-            ticker,
-            name: q.name ?? ticker,
-            price,
-            change: Number(q.change ?? 0),
-            changePct: Number(q.changePercentage ?? 0),
-            week52High: yearHigh,
-            week52Low: Number(q.yearLow ?? 0) || null,
-            volume: q.volume != null ? Number(q.volume) : null,
-            marketCap: q.marketCap != null ? Number(q.marketCap) : null,
-            extra: { pctFrom52High: (((price / yearHigh) - 1) * 100).toFixed(2) },
-          })
+
+      try {
+        const quotesMap = await this.fmpService.getFullQuotesMap(tickers)
+        if (quotesMap.size > 0) {
+          for (const [ticker, q] of quotesMap) {
+            const price = Number(q.price ?? 0)
+            const yearHigh = Number(q.yearHigh ?? 0)
+            if (yearHigh > 0 && price >= yearHigh * 0.97) {
+              results.push({
+                ticker,
+                name: q.name ?? ticker,
+                price,
+                change: Number(q.change ?? 0),
+                changePct: Number(q.changePercentage ?? 0),
+                week52High: yearHigh,
+                week52Low: Number(q.yearLow ?? 0) || null,
+                volume: q.volume != null ? Number(q.volume) : null,
+                marketCap: q.marketCap != null ? Number(q.marketCap) : null,
+                extra: { pctFrom52High: (((price / yearHigh) - 1) * 100).toFixed(2) },
+              })
+            }
+          }
+        }
+      } catch (err) {
+        this.logger.warn(`52w-highs FMP enrichment failed: ${err.message}`)
+      }
+
+      // If FMP failed or returned nothing, try DB fallback
+      if (results.length === 0) {
+        const dbQuotes = await this.prisma.stockQuote.findMany({
+          where: {
+            fetchedAt: { gte: new Date(Date.now() - 14 * 24 * 60 * 60 * 1000) },
+            week52High: { gt: 0 },
+          },
+          orderBy: { fetchedAt: 'desc' },
+          take: 100,
+          distinct: ['ticker'],
+          include: { company: { select: { name: true } } },
+        })
+
+        for (const q of dbQuotes) {
+          if (q.price >= (q.week52High ?? 0) * 0.97) {
+            results.push({
+              ticker: q.ticker,
+              name: q.company.name,
+              price: q.price,
+              change: q.change ?? 0,
+              changePct: q.changePct ?? 0,
+              week52High: q.week52High,
+              week52Low: q.week52Low,
+              volume: q.volume,
+              marketCap: q.marketCap,
+              extra: { pctFrom52High: (((q.price / (q.week52High ?? 1)) - 1) * 100).toFixed(2) },
+            })
+          }
         }
       }
+
       return results.sort((a, b) => (b.changePct ?? 0) - (a.changePct ?? 0)).slice(0, limit)
     } catch (err) {
       this.logger.error(`52-week highs failed: ${err.message}`)
@@ -243,26 +352,65 @@ export class ScreenerService {
       const tickers = fmpTickers.length >= 3 ? fmpTickers : await this.dbTickerUniverse(50)
       if (tickers.length === 0) return []
 
-      const quotesMap = await this.fmpService.getFullQuotesMap(tickers)
       const results: ScreenerRow[] = []
-      for (const [ticker, q] of quotesMap) {
-        const price = Number(q.price ?? 0)
-        const yearLow = Number(q.yearLow ?? 0)
-        if (yearLow > 0 && price <= yearLow * 1.03) {
-          results.push({
-            ticker,
-            name: q.name ?? ticker,
-            price,
-            change: Number(q.change ?? 0),
-            changePct: Number(q.changePercentage ?? 0),
-            week52High: Number(q.yearHigh ?? 0) || null,
-            week52Low: yearLow,
-            volume: q.volume != null ? Number(q.volume) : null,
-            marketCap: q.marketCap != null ? Number(q.marketCap) : null,
-            extra: { pctFrom52Low: (((price / yearLow) - 1) * 100).toFixed(2) },
-          })
+
+      try {
+        const quotesMap = await this.fmpService.getFullQuotesMap(tickers)
+        if (quotesMap.size > 0) {
+          for (const [ticker, q] of quotesMap) {
+            const price = Number(q.price ?? 0)
+            const yearLow = Number(q.yearLow ?? 0)
+            if (yearLow > 0 && price <= yearLow * 1.03) {
+              results.push({
+                ticker,
+                name: q.name ?? ticker,
+                price,
+                change: Number(q.change ?? 0),
+                changePct: Number(q.changePercentage ?? 0),
+                week52High: Number(q.yearHigh ?? 0) || null,
+                week52Low: yearLow,
+                volume: q.volume != null ? Number(q.volume) : null,
+                marketCap: q.marketCap != null ? Number(q.marketCap) : null,
+                extra: { pctFrom52Low: (((price / yearLow) - 1) * 100).toFixed(2) },
+              })
+            }
+          }
+        }
+      } catch (err) {
+        this.logger.warn(`52w-lows FMP enrichment failed: ${err.message}`)
+      }
+
+      // DB Fallback
+      if (results.length === 0) {
+        const dbQuotes = await this.prisma.stockQuote.findMany({
+          where: {
+            fetchedAt: { gte: new Date(Date.now() - 14 * 24 * 60 * 60 * 1000) },
+            week52Low: { gt: 0 },
+          },
+          orderBy: { fetchedAt: 'desc' },
+          take: 100,
+          distinct: ['ticker'],
+          include: { company: { select: { name: true } } },
+        })
+
+        for (const q of dbQuotes) {
+          if (q.price <= (q.week52Low ?? 0) * 1.03) {
+            results.push({
+              ticker: q.ticker,
+              name: q.company.name,
+              price: q.price,
+              change: q.change ?? 0,
+              changePct: q.changePct ?? 0,
+              week52High: q.week52High,
+              week52Low: q.week52Low,
+              volume: q.volume,
+              marketCap: q.marketCap,
+              extra: { pctFrom52Low: (((q.price / (q.week52Low ?? 1)) - 1) * 100).toFixed(2) },
+            })
+          }
         }
       }
+
       return results.sort((a, b) => (a.changePct ?? 0) - (b.changePct ?? 0)).slice(0, limit)
     } catch (err) {
       this.logger.error(`52-week lows failed: ${err.message}`)

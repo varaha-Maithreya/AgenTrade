@@ -29,6 +29,27 @@ export class OverviewService {
     private fmpService: FmpService,
   ) {}
 
+  private deriveSignalScore(changePct: number, signalScore?: number | null, finalScore?: number | null) {
+    if (typeof finalScore === 'number') return finalScore
+    if (typeof signalScore === 'number') return signalScore
+    return Math.max(20, Math.min(80, 50 + changePct * 5))
+  }
+
+  private deriveSignalLabel(changePct: number, signalLabel?: string | null, finalLabel?: string | null) {
+    if (finalLabel) return finalLabel
+    if (signalLabel) return signalLabel
+    if (changePct >= 3) return 'STRONG_BUY'
+    if (changePct > 0.5) return 'BUY'
+    if (changePct <= -3) return 'STRONG_SELL'
+    if (changePct < -0.5) return 'SELL'
+    return 'WATCH'
+  }
+
+  private buildFallbackSummary(sectorName: string, changePct: number) {
+    const direction = changePct > 0 ? 'up' : changePct < 0 ? 'down' : 'flat'
+    return `Live move ${direction} ${Math.abs(changePct).toFixed(2)}% in ${sectorName}`
+  }
+
   async getOverview() {
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000)
 
@@ -218,28 +239,27 @@ export class OverviewService {
   private async getSectorCompaniesDynamic(slug: string, limit: number) {
     const sector = await this.prisma.sector.findUnique({
       where: { slug },
-      select: { id: true, name: true, slug: true, description: true },
+      include: {
+        companies: {
+          where: { isActive: true },
+          select: { ticker: true },
+          orderBy: { ticker: 'asc' },
+        },
+      },
     })
     if (!sector) return null
 
-    // Fetch S&P 500 constituents (cached 24 h in FmpService).
-    // Filter to the companies in this sector — no hardcoded ticker lists.
-    const fmpSectorName = SLUG_TO_SP500_SECTOR[slug]
-    const constituents: any[] = await this.fmpService.getSp500Constituents().catch(() => [])
+    // Sector detail should reflect the sector's synced company universe.
+    // Fall back to S&P 500 constituents only when the sector has no active DB members.
+    let sectorTickers: string[] = sector.companies.map(c => c.ticker)
 
-    let sectorTickers: string[] = constituents
-      .filter(c => fmpSectorName && (c.sector ?? '').toLowerCase() === fmpSectorName.toLowerCase())
-      .map(c => String(c.symbol ?? '').toUpperCase())
-      .filter(Boolean)
-
-    // If the slug has no SP500 mapping or no constituents matched, fall back to
-    // companies already in the DB for this sector (still no hardcoded list).
     if (sectorTickers.length === 0) {
-      const dbSector = await this.prisma.sector.findUnique({
-        where: { slug },
-        include: { companies: { where: { isActive: true }, select: { ticker: true } } },
-      })
-      sectorTickers = dbSector?.companies.map(c => c.ticker) ?? []
+      const fmpSectorName = SLUG_TO_SP500_SECTOR[slug]
+      const constituents: any[] = await this.fmpService.getSp500Constituents().catch(() => [])
+      sectorTickers = constituents
+        .filter(c => fmpSectorName && (c.sector ?? '').toLowerCase() === fmpSectorName.toLowerCase())
+        .map(c => String(c.symbol ?? '').toUpperCase())
+        .filter(Boolean)
     }
 
     if (sectorTickers.length === 0) {
@@ -271,6 +291,7 @@ export class OverviewService {
           take: 1,
         },
         multiFactorScores: {
+          where: { computedAt: { gte: since } },
           orderBy: { computedAt: 'desc' },
           take: 1,
         },
@@ -294,16 +315,18 @@ export class OverviewService {
         // Fall back to last stored changePct from DB so the column is never blank.
         const dbQuote = db?.quotes?.[0]
         const changePct = q.changePct !== 0 ? q.changePct : (dbQuote?.changePct ?? 0)
+        const derivedScore = this.deriveSignalScore(changePct, signal?.score, mf?.finalScore)
+        const derivedLabel = this.deriveSignalLabel(changePct, signal?.label, mf?.finalLabel)
         return {
           ticker: q.ticker,
           name: db?.name ?? q.name,
-          score: signal?.score ?? 50,
-          label: signal?.label ?? (changePct > 0 ? 'BUY' : changePct < 0 ? 'SELL' : 'WATCH'),
-          signalSummary: signal?.explanation ?? `Live constituent — ${sector.name}`,
+          score: signal?.score ?? derivedScore,
+          label: signal?.label ?? derivedLabel,
+          signalSummary: signal?.explanation ?? this.buildFallbackSummary(sector.name, changePct),
           price: q.price || dbQuote?.price || null,
           changePct,
-          finalScore: mf?.finalScore ?? 50,
-          finalLabel: mf?.finalLabel ?? (changePct > 0 ? 'BUY' : changePct < 0 ? 'SELL' : 'WATCH'),
+          finalScore: derivedScore,
+          finalLabel: derivedLabel,
           _changePct: changePct,
           _marketCap: q.marketCap,
         }
@@ -322,16 +345,18 @@ export class OverviewService {
             : 0)
         const signal = company.signals[0]
         const mf = company.multiFactorScores[0]
+        const derivedScore = this.deriveSignalScore(changePct, signal?.score, mf?.finalScore)
+        const derivedLabel = this.deriveSignalLabel(changePct, signal?.label, mf?.finalLabel)
         return {
           ticker: company.ticker,
           name: company.name,
-          score: signal?.score ?? 50,
-          label: signal?.label ?? (changePct > 0 ? 'BUY' : changePct < 0 ? 'SELL' : 'WATCH'),
-          signalSummary: signal?.explanation ?? `Stored quote — ${sector.name}`,
+          score: signal?.score ?? derivedScore,
+          label: signal?.label ?? derivedLabel,
+          signalSummary: signal?.explanation ?? this.buildFallbackSummary(sector.name, changePct),
           price,
           changePct,
-          finalScore: mf?.finalScore ?? 50,
-          finalLabel: mf?.finalLabel ?? (changePct > 0 ? 'BUY' : changePct < 0 ? 'SELL' : 'WATCH'),
+          finalScore: derivedScore,
+          finalLabel: derivedLabel,
           _changePct: changePct,
           _marketCap: quote?.marketCap ?? 0,
         }

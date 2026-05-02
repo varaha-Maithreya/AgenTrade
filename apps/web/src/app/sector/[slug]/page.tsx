@@ -1,4 +1,4 @@
-import { getSectorOverview, type SectorDetail, type Article } from '@/lib/api'
+import { getSectorOverview, type SectorDetail, type Article, fetchAPI } from '@/lib/api'
 import Link from 'next/link'
 import { formatScore, scoreColor, scoreBgColor, formatPrice, formatPercent, changeColor, formatRelativeTime } from '@/lib/utils'
 import { ArrowLeft } from 'lucide-react'
@@ -36,14 +36,10 @@ export default async function SectorPage({ params }: Props) {
   const tickers = data.companies.map((c: any) => c.ticker).join(',')
   let recentNews: Article[] = []
   try {
-    const newsRes = await fetch(
-      `${process.env.API_URL || 'http://api:3001'}/api/news?tickers=${tickers}&limit=15`,
-      { cache: 'no-store' }
+    const newsData = await fetchAPI<{ articles: Article[]; total: number }>(
+      `/news?tickers=${tickers}&limit=15`
     )
-    if (newsRes.ok) {
-      const newsData = await newsRes.json()
-      recentNews = Array.isArray(newsData) ? newsData : (newsData.articles ?? [])
-    }
+    recentNews = Array.isArray(newsData) ? newsData : (newsData.articles ?? [])
   } catch (err) {
     console.error('Failed to fetch recent news:', err)
   }

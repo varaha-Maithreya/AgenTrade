@@ -1,5 +1,3 @@
-version: '3.9'
-
 networks:
   agentrade:
     driver: bridge
@@ -92,7 +90,7 @@ services:
       - "3001:3001"
       - "9091:9091"
     env_file:
-      - ./apps/api/.env
+      - ./.env
     environment:
       DATABASE_URL: postgresql://agentrade:agentrade_secret@postgres:5432/agentrade
       REDIS_URL: redis://redis:6379
@@ -118,7 +116,6 @@ services:
       dockerfile: Dockerfile
       args:
         API_URL: http://api:3001
-        NEXT_PUBLIC_TRADER_KEY: ${TRADER_API_KEY:-your_secure_trader_key_here}
     container_name: agentrade_web
     restart: unless-stopped
     networks:
@@ -126,10 +123,9 @@ services:
     ports:
       - "3000:3000"
     env_file:
-      - ./apps/api/.env
+      - ./.env
     environment:
       - API_URL=http://api:3001
-      - NEXT_PUBLIC_TRADER_KEY=${TRADER_API_KEY:-your_secure_trader_key_here}
     depends_on:
       api:
         condition: service_healthy

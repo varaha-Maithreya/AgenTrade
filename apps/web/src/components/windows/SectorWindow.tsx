@@ -57,26 +57,32 @@ export function SectorWindow({ slug }: Props) {
   const sector = data.sector
   const apiTickers = Array.isArray(data.tickers) ? data.tickers : []
   const companies = Array.isArray(data.companies) ? data.companies : []
-  const derivedTickers = companies.map((c) => ({
-    ticker: c.ticker,
-    companyName: c.name || c.companyName || c.ticker,
-    price: c.price ?? 0,
-    changePct: c.changePct ?? 0,
-    finalScore: c.finalScore ?? c.score ?? 50,
-    signalSummary: c.signalSummary || 'No recent signal summary',
-    label: c.finalLabel || c.label || 'WATCH',
-  }))
-  const tickers = apiTickers.length > 0
-    ? apiTickers.map((t) => ({
-        ticker: t.ticker,
-        companyName: (t as any).companyName || t.ticker,
-        price: t.price ?? 0,
-        changePct: t.changePct ?? t.changePercent ?? 0,
-        finalScore: (t as any).finalScore ?? 50,
-        signalSummary: 'Live market snapshot',
-        label: 'WATCH',
-      }))
-    : derivedTickers
+  const sourceTickers = companies.length > 0 ? companies : apiTickers
+  const tickers = sourceTickers.map((ticker) => {
+    const row = ticker as {
+      ticker: string
+      name?: string
+      companyName?: string
+      price?: number | null
+      changePct?: number
+      changePercent?: number
+      finalScore?: number
+      score?: number
+      signalSummary?: string
+      finalLabel?: string
+      label?: string
+    }
+
+    return {
+      ticker: row.ticker,
+      companyName: row.name || row.companyName || row.ticker,
+      price: row.price ?? 0,
+      changePct: row.changePct ?? row.changePercent ?? 0,
+      finalScore: row.finalScore ?? row.score ?? 50,
+      signalSummary: row.signalSummary || 'No recent signal summary',
+      label: row.finalLabel || row.label || 'WATCH',
+    }
+  })
   const signals = Array.isArray(data.signals) ? data.signals : []
   const realtimeChange = typeof sector?.realtimeChange === 'number'
     ? sector.realtimeChange

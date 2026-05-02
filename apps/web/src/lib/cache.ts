@@ -1,4 +1,4 @@
-import { swrFetcher } from './api'
+import { swrFetcher, fetchAPI } from './api'
 
 function isFastConnection(): boolean {
   if (typeof navigator === 'undefined') return false
@@ -11,11 +11,10 @@ function isFastConnection(): boolean {
 
 function prefetchSafe(key: string | null) {
   if (!key || typeof window === 'undefined') return
-  fetch(key)
-    .then(res => {
-      if (!res.ok) return
-      return res.json()
-    })
+  
+  // Use fetchAPI for background prefetching with correct headers
+  const path = key.replace(/^\/api/, '')
+  fetchAPI(path)
     .then(data => {
       if (data) {
         const { mutate } = require('swr')

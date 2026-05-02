@@ -30,6 +30,16 @@ export interface ExtendedHoursQuote {
   marketState: string | null
 }
 
+export interface YahooQuoteSnapshot {
+  ticker: string
+  name: string
+  price: number
+  change: number
+  changePct: number
+  volume: number | null
+  marketCap: number | null
+}
+
 @Injectable()
 export class YahooService {
   private readonly logger = new Logger(YahooService.name)
@@ -212,5 +222,56 @@ export class YahooService {
       this.logger.warn(`Yahoo intraday bars failed for ${ticker}: ${err.message}`)
       return { preMarket: [], postMarket: [], marketState: null }
     }
+  }
+
+  /**
+   * Fetch regular-session quote snapshots for many symbols.
+   * Used as a no-key fallback for screener movers when FMP is unavailable.
+   */
+  async getQuoteSnapshots(tickers: string[]): Promise<YahooQuoteSnapshot[]> {
+    if (tickers.length === 0) return []
+
+    const unique = [...new Set(tickers.map(t => String(t).toUpperCase()).filter(Boolean))]
+    const chunkSize = 100
+    const chunks: string[][] = []
+    for (let i = 0; i < unique.length; i += chunkSize) {
+      chunks.push(unique.slice(i, i + chunkSize))
+    }
+
+    const settled = await Promise.allSettled(
+      chunks.map(chunk =>
+        axios.get('https://query1.finance.yahoo.com/v7/finance/quote', {
+          params: { symbols: chunk.join(',') },
+          headers: this.headers,
+          timeout: 8000,
+        }),
+      ),
+    )
+
+    const rows: YahooQuoteSnapshot[] = []
+    for (const result of settled) {
+      if (result.status !== 'fulfilled') continue
+      const quoteRows = result.value.data?.quoteResponse?.result
+      if (!Array.isArray(quoteRows)) continue
+
+      for (const q of quoteRows) {
+        const ticker = String(q?.symbol ?? '').toUpperCase()
+        if (!ticker) continue
+        const price = Number(q?.regularMarketPrice ?? 0)
+        if (!Number.isFinite(price) || price <= 0) continue
+
+        rows.push({
+          ticker,
+          name: String(q?.shortName ?? q?.longName ?? ticker),
+          price,
+          change: Number(q?.regularMarketChange ?? 0),
+          changePct: Number(q?.regularMarketChangePercent ?? 0),
+          volume: q?.regularMarketVolume != null ? Number(q.regularMarketVolume) : null,
+          marketCap: q?.marketCap != null ? Number(q.marketCap) : null,
+        })
+      }
+    }
+
+    return rows
   }
 }

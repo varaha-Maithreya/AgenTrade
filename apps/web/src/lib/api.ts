@@ -2,49 +2,121 @@
  * AgenTrade Web API Client
  */
 
-// In browser, use relative paths (they resolve to current origin). In SSR, use Docker internal URL.
-// The proxy in next.config.js rewrites /api/* to http://api:3001/api/*
-const API_BASE = typeof window === 'undefined' 
-  ? (process.env.API_URL ? `${process.env.API_URL.replace(/\/+$/, '')}/api` : 'http://api:3001/api')  // In SSR, use internal Docker URL
-  : '/api'  // In browser, use /api prefix — Next.js rewrites /api/* → NestJS backend
+const API_BASE = typeof window === 'undefined'
+  ? (process.env.API_URL ? `${process.env.API_URL.replace(/\/+$/, '')}/api` : 'http://api:3001/api')
+  : '/api'
 
-// This key must match TRADER_API_KEY in apps/api/.env
-const TRADER_KEY = process.env.NEXT_PUBLIC_TRADER_KEY || 'your_secure_trader_key_here'
+const SERVER_TRADER_KEY = typeof window === 'undefined'
+  ? process.env.TRADER_API_KEY || ''
+  : ''
+
+function withServerHeaders(headers?: HeadersInit): HeadersInit {
+  const merged = new Headers(headers)
+  if (SERVER_TRADER_KEY) {
+    merged.set('X-TRADER-KEY', SERVER_TRADER_KEY)
+  }
+  return merged
+}
+
+function normalizeApiPath(url: string) {
+  if (!url) return '/'
+  if (url.startsWith('/api/')) {
+    return url.slice(4)
+  }
+  if (url === '/api') {
+    return '/'
+  }
+  return url.startsWith('/') ? url : `/${url}`
+}
+
+async function readErrorMessage(res: Response) {
+  const text = await res.text()
+  try {
+    const payload = JSON.parse(text) as { message?: string | string[]; error?: string }
+    if (Array.isArray(payload.message)) {
+      return payload.message.join(', ')
+    }
+    if (typeof payload.message === 'string') {
+      return payload.message
+    }
+    if (typeof payload.error === 'string') {
+      return payload.error
+    }
+  } catch {
+    // Plain-text or empty body.
+  }
+  return text
+}
 
 export const swrFetcher = (url: string) => {
-  const fullUrl = `${API_BASE}${url}`
+  const fullUrl = `${API_BASE}${normalizeApiPath(url)}`
   return fetch(fullUrl, {
-    headers: { 'X-TRADER-KEY': TRADER_KEY }
+    headers: withServerHeaders(),
+    credentials: 'include',
   }).then(async res => {
     if (!res.ok) {
-      const errorText = await res.text()
+      const errorText = await readErrorMessage(res)
       throw new Error(`HTTP ${res.status}: ${errorText}`)
     }
     return res.json()
   })
 }
 
-async function fetchAPI<T>(endpoint: string, options?: RequestInit): Promise<T> {
-  const path = endpoint.startsWith('/') ? endpoint : `/${endpoint}`
+export async function fetchAPI<T>(endpoint: string, options?: RequestInit): Promise<T> {
+  const path = normalizeApiPath(endpoint)
   const fullUrl = `${API_BASE}${path}`
   
   const res = await fetch(fullUrl, {
     ...options,
-    headers: {
+    credentials: 'include',
+    headers: withServerHeaders({
       'Content-Type': 'application/json',
-      'X-TRADER-KEY': TRADER_KEY,
       ...options?.headers,
-    },
+    }),
   })
   
   if (!res.ok) {
-    const errorText = await res.text()
+    const errorText = await readErrorMessage(res)
     if (res.status === 401) {
-      throw new Error('Institutional Access Denied: Invalid X-TRADER-KEY')
+      throw new Error(errorText || 'Login required')
     }
     throw new Error(errorText || `Error ${res.status}: ${res.statusText}`)
   }
   return res.json()
+}
+
+export interface AuthUser {
+  id: string
+  email: string
+  displayName: string | null
+}
+
+export interface AuthResponse {
+  user: AuthUser
+}
+
+export function getCurrentUser(): Promise<AuthResponse> {
+  return fetchAPI<AuthResponse>('/auth/me')
+}
+
+export function loginUser(data: { email: string; password: string }): Promise<AuthResponse> {
+  return fetchAPI<AuthResponse>('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export function registerUser(data: { email: string; password: string; displayName?: string }): Promise<AuthResponse> {
+  return fetchAPI<AuthResponse>('/auth/register', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export function logoutUser(): Promise<{ success: boolean }> {
+  return fetchAPI<{ success: boolean }>('/auth/logout', {
+    method: 'POST',
+  })
 }
 
 // ── Types ──

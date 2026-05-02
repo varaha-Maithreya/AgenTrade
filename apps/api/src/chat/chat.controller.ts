@@ -1,7 +1,10 @@
-import { Controller, Post, Get, Delete, Param, Body, Logger, Query } from '@nestjs/common'
+import { Controller, Post, Get, Delete, Param, Body, Logger, Query, ValidationPipe } from '@nestjs/common'
 import { ChatService } from './chat.service'
 import { MemoryService } from './memory.service'
 import { BenchmarkService } from './benchmark.service'
+import { GroupChatQueueService } from './group-chat.queue.service'
+import { GroupSessionManager } from './group-session.manager'
+import { InboundGroupMessageDto } from './dto/inbound-group-message.dto'
 
 @Controller('api/chat')
 export class ChatController {
@@ -11,7 +14,45 @@ export class ChatController {
     private chatService: ChatService,
     private memoryService: MemoryService,
     private benchmarkService: BenchmarkService,
+    private groupQueueService: GroupChatQueueService,
+    private groupSessionManager: GroupSessionManager,
   ) {}
+
+  /**
+   * POST /api/chat/groups/inbound
+   * Inbound message entrypoint for transport adapters (e.g. WhatsApp).
+   * Messages are queued and processed in sequence per group.
+   */
+  @Post('groups/inbound')
+  async inboundGroupMessage(
+    @Body(new ValidationPipe({ whitelist: true, transform: true })) body: InboundGroupMessageDto,
+  ) {
+    return this.groupQueueService.enqueueInbound(body)
+  }
+
+  /**
+   * GET /api/chat/groups/:groupId/messages
+   * Retrieve persisted mirrored messages for a group.
+   */
+  @Get('groups/:groupId/messages')
+  async getGroupMessages(
+    @Param('groupId') groupId: string,
+    @Query('limit') limit?: string,
+  ) {
+    const take = limit ? Math.max(1, Math.min(parseInt(limit, 10) || 50, 200)) : 50
+    const messages = await this.memoryService.getGroupMessages(groupId, take)
+    return { groupId, messages, count: messages.length }
+  }
+
+  /**
+   * GET /api/chat/groups/:groupId/session
+   * Returns current persistent group session state.
+   */
+  @Get('groups/:groupId/session')
+  async getGroupSession(@Param('groupId') groupId: string) {
+    const session = await this.groupSessionManager.getOrCreate(groupId)
+    return { groupId, session }
+  }
 
   /**
    * POST /api/chat

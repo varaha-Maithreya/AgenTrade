@@ -11,7 +11,7 @@ import {
   changeColor,
   cn,
 } from '@/lib/utils'
-import type { AnalysisData, Article } from '@/lib/api'
+import { fetchAPI, type AnalysisData, type Article } from '@/lib/api'
 
 interface Props {
   ticker: string | null
@@ -51,18 +51,18 @@ export function TickerDrawer({ ticker, onClose }: Props) {
     setNews([])
     try {
       const [analysisRes, newsRes] = await Promise.allSettled([
-        fetch('/api/analysis/' + t),
-        fetch('/api/news?ticker=' + t + '&limit=25'),
+        fetchAPI<AnalysisData>('/analysis/' + t),
+        fetchAPI<Article[] | { articles: Article[] }>('/news?ticker=' + t + '&limit=25'),
       ])
 
-      if (analysisRes.status === 'fulfilled' && analysisRes.value.ok) {
-        setData(await analysisRes.value.json())
+      if (analysisRes.status === 'fulfilled') {
+        setData(analysisRes.value)
       } else {
         setError('No data for ' + t)
       }
 
-      if (newsRes.status === 'fulfilled' && newsRes.value.ok) {
-        const raw = await newsRes.value.json()
+      if (newsRes.status === 'fulfilled') {
+        const raw = newsRes.value
         setNews(Array.isArray(raw) ? raw : raw.articles ?? [])
       }
     } catch (err) {

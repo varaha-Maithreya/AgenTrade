@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Loader2, Zap, Plus } from 'lucide-react'
+import { fetchAPI } from '@/lib/api'
 
 const PRESET_EVENTS = [
   { title: 'Fed raises interest rates', eventType: 'rate_hike', severity: 'high' },
@@ -23,11 +24,7 @@ export function MacroTrigger() {
     setDetecting(true)
     setError(null)
     try {
-      const res = await fetch('/api/macro/auto-detect', { method: 'POST' })
-      if (!res.ok) {
-        const txt = await res.text()
-        throw new Error(txt || `HTTP ${res.status}`)
-      }
+      await fetchAPI('/macro/auto-detect', { method: 'POST' })
       router.refresh()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to auto-detect')
@@ -42,12 +39,10 @@ export function MacroTrigger() {
     setLoading(true)
     setError(null)
     try {
-      const res = await fetch('/api/macro/analyze', {
+      await fetchAPI('/macro/analyze', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(form),
       })
-      if (!res.ok) throw new Error(await res.text() || `HTTP ${res.status}`)
       setShowForm(false)
       setForm({ title: '', eventType: 'macro', severity: 'high' })
       router.refresh()

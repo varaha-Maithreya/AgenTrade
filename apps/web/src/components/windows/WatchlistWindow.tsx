@@ -2,8 +2,11 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { Plus, X, Search, TrendingUp, TrendingDown, AlertCircle, Target, ChevronDown, ChevronUp, Trash2 } from 'lucide-react'
+import { AuthPrompt } from '@/components/auth/RequireAuth'
+import { useAuth } from '@/components/auth/AuthProvider'
 import { cn, formatPrice, formatScore, scoreColor, scoreBgColor, changeColor } from '@/lib/utils'
 import { dispatchOpenWindow } from '@/lib/contexts/WorkspaceContext'
+import { fetchAPI } from '@/lib/api'
 
 interface WatchlistCompany {
   ticker:       string
@@ -53,15 +56,15 @@ function AddStockModal({ onClose, onAdded }: { onClose: () => void; onAdded: () 
   const [eeLoading, setEeLoading] = useState(false)
 
   useEffect(() => {
-    fetch('/api/watchlist').then(r => r.json()).then(d => setThemes(Array.isArray(d) ? d : [])).catch(() => {})
+    fetchAPI<WatchlistTheme[]>('/watchlist').then(d => setThemes(Array.isArray(d) ? d : [])).catch(() => {})
   }, [])
 
   const lookupEE = useCallback(async (t: string) => {
     if (!t) return
     setEeLoading(true)
     try {
-      const r = await fetch('/api/watchlist/entry-exit/' + t.toUpperCase())
-      if (r.ok) setEe(await r.json())
+      const data = await fetchAPI<EntryExit>('/watchlist/entry-exit/' + t.toUpperCase())
+      setEe(data)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load entry/exit data')
     }
@@ -78,9 +81,8 @@ function AddStockModal({ onClose, onAdded }: { onClose: () => void; onAdded: () 
     setLoading(true)
     setError('')
     try {
-      const r = await fetch('/api/watchlist/companies', {
+      await fetchAPI('/watchlist/companies', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ticker:      ticker.toUpperCase().trim(),
           name:        name.trim(),
@@ -89,7 +91,6 @@ function AddStockModal({ onClose, onAdded }: { onClose: () => void; onAdded: () 
           targetPrice: ee?.exit?.target1 || undefined,
         }),
       })
-      if (!r.ok) throw new Error('Failed to add')
       onAdded()
     } catch {
       setError('Failed to add stock. Check ticker is valid.')
@@ -264,8 +265,9 @@ function WatchlistRow({
   const loadEE = async () => {
     if (eeLoaded) { setExp(x => !x); return }
     try {
-      const r = await fetch('/api/watchlist/entry-exit/' + company.ticker)
-      if (r.ok) { setEe(await r.json()); setLoaded(true) }
+      const data = await fetchAPI<EntryExit>('/watchlist/entry-exit/' + company.ticker)
+      setEe(data)
+      setLoaded(true)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load entry/exit data')
     }
@@ -370,27 +372,39 @@ function WatchlistRow({
 
 // ─── WatchlistWindow ───────────────────────────────────────────
 export function WatchlistWindow() {
+  const { user, loading: authLoading } = useAuth()
   const [themes, setThemes]   = useState<WatchlistTheme[]>([])
   const [loading, setLoading] = useState(true)
   const [showAdd, setShowAdd] = useState(false)
   const [error, setError]     = useState('')
 
   const loadThemes = useCallback(async () => {
+    if (!user) {
+      setThemes([])
+      setError('')
+      setLoading(false)
+      return
+    }
+
+    setLoading(true)
     try {
-      const r = await fetch('/api/watchlist')
-      if (r.ok) setThemes(await r.json())
+      const data = await fetchAPI<WatchlistTheme[]>('/watchlist')
+      setThemes(data)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load themes')
     }
     setLoading(false)
-  }, [])
+  }, [user])
 
-  useEffect(() => { loadThemes() }, [loadThemes])
+  useEffect(() => {
+    if (authLoading) return
+    void loadThemes()
+  }, [authLoading, loadThemes])
 
   const handleRemove = async (ticker: string) => {
     if (!confirm('Remove ' + ticker + ' from watchlist?')) return
     try {
-      await fetch('/api/watchlist/companies/' + ticker, { method: 'DELETE' })
+      await fetchAPI('/watchlist/companies/' + ticker, { method: 'DELETE' })
       loadThemes()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to remove stock')
@@ -407,6 +421,18 @@ export function WatchlistWindow() {
   }
 
   const totalStocks = themes.reduce((s, t) => s + t.companies.length, 0)
+
+  if (authLoading) {
+    return (
+      <div className="h-full flex items-center justify-center bg-bg-base">
+        <div className="text-[10px] text-text-muted uppercase tracking-widest animate-pulse">Loading Watchlist...</div>
+      </div>
+    )
+  }
+
+  if (!user) {
+    return <AuthPrompt feature="watchlist" />
+  }
 
   return (
     <div className="h-full flex flex-col bg-bg-base overflow-hidden">

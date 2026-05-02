@@ -1,3 +1,4 @@
+import { FundamentalService } from '../fundamentals/fundamental.service'
 import { Injectable, Logger } from '@nestjs/common'
 import { PrismaService } from '../prisma/prisma.service'
 import { GeminiService } from '../llm/gemini.service'
@@ -23,6 +24,7 @@ import { KnowledgeService } from '../knowledge/knowledge.service'
 import { ScreenerService, VolatilityUniverse } from '../screener/screener.service'
 import { FmpService } from '../fmp/fmp.service'
 import { PriceService } from '../prices/price.service'
+import { OrchestratorService } from '../orchestrator/orchestrator.service'
 import axios from 'axios'
 
 /**
@@ -89,6 +91,8 @@ export class ChatService {
     private screenerService: ScreenerService,
     private fmpService: FmpService,
     private priceService: PriceService,
+    private fundamentalService: FundamentalService,
+    private orchestrator: OrchestratorService,
   ) {
     this.tools = this.buildToolRegistry()
   }
@@ -827,6 +831,12 @@ ${toolList}`
         parameters: 'ticker (req)',
         execute: async (p) => this.fmpService.getInstitutionalOwnership((p.ticker || '').toUpperCase())
       },
+      {
+        name: 'run_swarm_analysis',
+        description: 'Run parallel multi-agent swarm analysis (analyst, risk, macro, contrarian) for a specific ticker. Returns a comprehensive report with consensus recommendation.',
+        parameters: 'ticker (req)',
+        execute: async (p) => this.orchestrator.multiAgentAnalysis((p.ticker || '').toUpperCase())
+      },
     ]
   }
 
@@ -862,3 +872,5 @@ ${toolList}`
     return optionType === 'put' ? 'put' : 'call'
   }
 }
+
+

@@ -7,30 +7,32 @@ import {
   Moon, Sunrise,
 } from 'lucide-react'
 import { cn, formatPrice, formatScore, scoreColor, scoreBgColor } from '@/lib/utils'
-import type { MultiFactorEntry } from '@/lib/api'
+import {
+  getScreenerGainers,
+  getScreenerLosers,
+  getScreener52wHighs,
+  getScreener52wLows,
+  getScreenerEarnings,
+  getScreenerAnalystPicks,
+  getScreenerHighIV,
+  getScreenerOptionsVolume,
+  getScreenerHighDividend,
+  getScreenerHighVolume,
+  getScreenerPreMarket,
+  getScreenerAfterHours,
+  getScreenerPreMarketVolume,
+  getScreenerAfterHoursVolume,
+  swrFetcher,
+  type ScreenerRow,
+  type MultiFactorEntry,
+} from '@/lib/api'
 import { dispatchOpenWindow } from '@/lib/contexts/WorkspaceContext'
-
-interface ScreenerRow {
-  ticker:      string
-  name:        string
-  price:       number
-  change:      number
-  changePct:   number
-  volume?:     number | null
-  marketCap?:  number | null
-  week52High?: number | null
-  week52Low?:  number | null
-  score?:      number | null
-  label?:      string | null
-  extra?:      Record<string, string | number | null | undefined>
-}
 
 interface Section {
   id:          string
   title:       string
   icon:        React.ReactNode
   description: string
-  endpoint:    string
   emptyMsg:    string
   extraCol?:   { key: string; label: string; color?: (val: string | number) => string }
 }
@@ -39,96 +41,82 @@ const SECTIONS: Section[] = [
   {
     id: 'gainers', title: 'Daily Gainers', icon: <TrendingUp className="w-4 h-4" />,
     description: 'Top movers up today',
-    endpoint: '/api/screener/gainers',
     emptyMsg: 'No movers yet — market may be closed.',
   },
   {
     id: 'losers', title: 'Daily Losers', icon: <TrendingDown className="w-4 h-4" />,
     description: 'Biggest decliners today',
-    endpoint: '/api/screener/losers',
     emptyMsg: 'No losers data yet.',
   },
   {
     id: 'highs', title: 'New 52-Week Highs', icon: <ArrowUpRight className="w-4 h-4" />,
     description: 'At or near 52-week peak',
-    endpoint: '/api/screener/52w-highs',
     emptyMsg: 'No stocks at 52-week highs.',
     extraCol: { key: 'week52High', label: '52W High', color: () => 'text-[var(--bullish)]' },
   },
   {
     id: 'lows', title: 'New 52-Week Lows', icon: <ArrowDownRight className="w-4 h-4" />,
     description: 'At or near 52-week floor',
-    endpoint: '/api/screener/52w-lows',
     emptyMsg: 'No stocks at 52-week lows.',
     extraCol: { key: 'week52Low', label: '52W Low', color: () => 'text-[var(--bearish)]' },
   },
   {
     id: 'earnings', title: 'Upcoming Earnings', icon: <Calendar className="w-4 h-4" />,
     description: 'Reporting in next 14 days',
-    endpoint: '/api/screener/earnings',
     emptyMsg: 'No upcoming earnings in range.',
     extraCol: { key: 'earningsDate', label: 'Reports' },
   },
   {
     id: 'picks', title: 'Analyst Picks', icon: <Star className="w-4 h-4" />,
     description: 'Top STRONG BUY signals',
-    endpoint: '/api/screener/analyst-picks',
     emptyMsg: 'No strong buy signals. Run full analysis first.',
     extraCol: { key: 'confidence', label: 'Confidence', color: () => 'text-[var(--accent)]' },
   },
   {
     id: 'iv', title: 'High Beta Stocks', icon: <Activity className="w-4 h-4" />,
     description: 'Volatile stocks with beta > 1.5',
-    endpoint: '/api/screener/high-iv',
     emptyMsg: 'No high beta stocks found.',
     extraCol: { key: 'beta', label: 'Beta', color: (v) => Number(v) > 2 ? 'text-[var(--bearish)]' : 'text-[var(--caution)]' },
   },
   {
     id: 'optvol', title: 'Top Dividend Stocks', icon: <Flame className="w-4 h-4" />,
     description: 'Large-cap dividend payers by annual yield',
-    endpoint: '/api/screener/options-volume',
     emptyMsg: 'No dividend stocks found.',
     extraCol: { key: 'dividend', label: 'Div $', color: () => 'text-[var(--bullish)]' },
   },
   {
     id: 'dividend', title: 'Value Stocks (Dividend)', icon: <DollarSign className="w-4 h-4" />,
     description: 'Dividend-paying value stocks by yield',
-    endpoint: '/api/screener/dividend',
     emptyMsg: 'No dividend value stocks found.',
     extraCol: { key: 'dividend', label: 'Div $', color: () => 'text-[var(--bullish)]' },
   },
   {
     id: 'volume', title: 'Most Active Today', icon: <BarChart2 className="w-4 h-4" />,
     description: 'Highest trading volume right now',
-    endpoint: '/api/screener/volume',
     emptyMsg: 'No active stocks — market may be closed.',
     extraCol: { key: 'volumeRatio', label: 'Volume', color: () => 'text-[var(--text-muted)]' },
   },
   {
     id: 'premarket', title: 'Pre-Market Movers', icon: <Sunrise className="w-4 h-4" />,
     description: 'Active before 9:30am ET — empty during regular hours',
-    endpoint: '/api/screener/premarket',
     emptyMsg: 'No pre-market data — only available before market open.',
     extraCol: { key: 'preMarketPrice', label: 'Pre Mkt', color: (v) => Number(v) > 0 ? 'text-[var(--text-secondary)]' : 'text-[var(--text-muted)]' },
   },
   {
     id: 'afterhours', title: 'After-Hours Movers', icon: <Moon className="w-4 h-4" />,
     description: 'Active after 4pm ET — empty during regular hours',
-    endpoint: '/api/screener/afterhours',
     emptyMsg: 'No after-hours data — only available after market close.',
     extraCol: { key: 'postMarketPrice', label: 'AH Price', color: (v) => Number(v) > 0 ? 'text-[var(--text-secondary)]' : 'text-[var(--text-muted)]' },
   },
   {
     id: 'premarket-volume', title: 'Most Active Pre-Market', icon: <BarChart3 className="w-4 h-4" />,
     description: 'Highest session volume before 9:30am ET',
-    endpoint: '/api/screener/premarket-volume',
     emptyMsg: 'No pre-market volume data — only available before market open.',
     extraCol: { key: 'preMarketPrice', label: 'Pre Mkt', color: (v) => Number(v) > 0 ? 'text-[var(--text-secondary)]' : 'text-[var(--text-muted)]' },
   },
   {
     id: 'afterhours-volume', title: 'Most Active After-Hours', icon: <BarChart3 className="w-4 h-4" />,
     description: 'Highest session volume after 4pm ET',
-    endpoint: '/api/screener/afterhours-volume',
     emptyMsg: 'No after-hours volume data — only available after market close.',
     extraCol: { key: 'postMarketPrice', label: 'AH Price', color: (v) => Number(v) > 0 ? 'text-[var(--text-secondary)]' : 'text-[var(--text-muted)]' },
   },
@@ -161,12 +149,39 @@ function SectionCard({
   const [error, setError]       = useState(false)
   const [expanded, setExpanded] = useState(false)
 
+  const getterMap: Record<string, (limit: number) => Promise<ScreenerRow[]>> = {
+    'gainers': getScreenerGainers,
+    'losers': getScreenerLosers,
+    'highs': getScreener52wHighs,
+    'lows': getScreener52wLows,
+    'earnings': getScreenerEarnings,
+    'picks': getScreenerAnalystPicks,
+    'iv': getScreenerHighIV,
+    'optvol': getScreenerOptionsVolume,
+    'dividend': getScreenerHighDividend,
+    'volume': getScreenerHighVolume,
+    'premarket': getScreenerPreMarket,
+    'afterhours': getScreenerAfterHours,
+    'premarket-volume': getScreenerPreMarketVolume,
+    'afterhours-volume': getScreenerAfterHoursVolume,
+  }
+
   useEffect(() => {
-    fetch(section.endpoint + '?limit=10')
-      .then(r => r.json())
+    const getter = getterMap[section.id]
+    if (!getter) {
+      setError(true)
+      setLoading(false)
+      return
+    }
+
+    getter(10)
       .then(d => { setRows(Array.isArray(d) ? d : []); setLoading(false) })
-      .catch(() => { setError(true); setLoading(false) })
-  }, [section.endpoint])
+      .catch(err => {
+        console.error(`Failed to load ${section.id}:`, err)
+        setError(true)
+        setLoading(false)
+      })
+  }, [section.id])
 
   const displayed = expanded ? rows : rows.slice(0, 5)
 
@@ -250,8 +265,7 @@ function MultiFactorScreener({ onTickerClick }: { onTickerClick: (ticker: string
   const [search, setSearch]   = useState('')
 
   useEffect(() => {
-    fetch('/api/analysis/top/multifactor')
-      .then(r => r.json())
+    swrFetcher('/analysis/top/multifactor')
       .then(d => { setEntries(Array.isArray(d) ? d : []); setLoading(false) })
       .catch(() => setLoading(false))
   }, [])

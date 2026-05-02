@@ -6,7 +6,7 @@ import {
   BarChart, Bar, LineChart, Line,
   XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine,
 } from 'recharts'
-import type { Article, Signal, AnalysisData } from '@/lib/api'
+import { fetchAPI, type Article, type Signal, type AnalysisData } from '@/lib/api'
 import { formatPrice, formatRelativeTime, scoreColor, scoreBgColor, changeColor } from '@/lib/utils'
 
 // ── Local types ───────────────────────────────────────────────────────────────
@@ -81,8 +81,7 @@ function NewsTab({ ticker }: { ticker: string }) {
   useEffect(() => {
     setLoading(true)
     setError(null)
-    fetch(`/api/news?ticker=${encodeURIComponent(ticker)}`)
-      .then(r => r.json())
+    fetchAPI<Article[] | { articles: Article[] }>(`/news?ticker=${encodeURIComponent(ticker)}`)
       .then((data: unknown) => {
         if (Array.isArray(data)) setArticles(data as Article[])
         else if (data && typeof data === 'object' && 'articles' in data)
@@ -138,8 +137,7 @@ function SentimentTab({ ticker }: { ticker: string }) {
   useEffect(() => {
     setLoading(true)
     setError(null)
-    fetch(`/api/signals?ticker=${encodeURIComponent(ticker)}&limit=20`)
-      .then(r => r.json())
+    fetchAPI<Signal[] | { signals: Signal[] }>(`/signals?ticker=${encodeURIComponent(ticker)}&limit=20`)
       .then((data: unknown) => {
         if (Array.isArray(data)) setSignals(data as Signal[])
         else if (data && typeof data === 'object' && 'signals' in data)
@@ -220,8 +218,7 @@ function TechnicalTab({ ticker }: { ticker: string }) {
   useEffect(() => {
     setLoading(true)
     setError(null)
-    fetch(`/api/analysis/${encodeURIComponent(ticker)}`)
-      .then(r => r.json())
+    fetchAPI<AnalysisData>(`/analysis/${encodeURIComponent(ticker)}`)
       .then((d: AnalysisData) => setData(d))
       .catch(err => setError(err instanceof Error ? err.message : 'Failed to load analysis'))
       .finally(() => setLoading(false))
@@ -362,9 +359,8 @@ function QuantTab({ ticker }: { ticker: string }) {
     setBtError(null)
     setBtResult(null)
     try {
-      const res = await fetch('/api/quant/backtest', {
+      const data = await fetchAPI<BacktestResultData>('/quant/backtest', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ticker,
           strategy: btStrategy,
@@ -373,7 +369,6 @@ function QuantTab({ ticker }: { ticker: string }) {
           initialCapital: parseFloat(btCapital) || 100000,
         }),
       })
-      const data = await res.json() as BacktestResultData
       if (data.error) throw new Error(data.error)
       setBtResult(data)
     } catch (err) {
@@ -388,12 +383,10 @@ function QuantTab({ ticker }: { ticker: string }) {
     setMcError(null)
     setMcResult(null)
     try {
-      const res = await fetch('/api/quant/montecarlo/stock', {
+      const data = await fetchAPI<MonteCarloResultData>('/quant/montecarlo/stock', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ticker, days: parseInt(mcDays) || 30 }),
       })
-      const data = await res.json() as MonteCarloResultData
       if (data.error) throw new Error(data.error)
       setMcResult(data)
     } catch (err) {

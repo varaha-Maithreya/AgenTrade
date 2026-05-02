@@ -23,10 +23,25 @@ from services.ner import extract_entities, extract_locations
 from services.classifier import classify_event
 
 # ── TimesFM Model Setup ──────────────────────────────────────
+def resolve_timesfm_repo_id() -> tuple[str, str]:
+    backend_name = getattr(TimesFm, "__name__", "TimesFm") if HAS_TIMESFM else "unavailable"
+    default_repo_id = (
+        "google/timesfm-1.0-200m-pytorch"
+        if backend_name == "TimesFmTorch"
+        else "google/timesfm-1.0-200m"
+    )
+    return backend_name, os.getenv("TIMESFM_REPO_ID", default_repo_id)
+
+
 tfm = None
+timesfm_backend = None
+timesfm_repo_id = None
 if HAS_TIMESFM:
     try:
-        print("[NLP] Initializing Google TimesFM 1.0 (200M)...")
+        timesfm_backend, timesfm_repo_id = resolve_timesfm_repo_id()
+        print(
+            f"[NLP] Initializing Google TimesFM 1.0 (200M) using {timesfm_backend} from {timesfm_repo_id}..."
+        )
         tfm = TimesFm(
             hparams=TimesFmHparams(
                 context_len=128,
@@ -38,7 +53,8 @@ if HAS_TIMESFM:
                 backend="cpu",
             ),
             checkpoint=TimesFmCheckpoint(
-                huggingface_repo_id="google/timesfm-1.0-200m",
+                version="torch" if timesfm_backend == "TimesFmTorch" else "jax",
+                huggingface_repo_id=timesfm_repo_id,
             ),
         )
         print("[NLP] TimesFM weights loaded successfully.")
@@ -146,6 +162,8 @@ def health_check():
             "sentiment_loading": sentiment_loading,
             "sentiment_error": sentiment_error,
             "timesfm": tfm is not None,
+            "timesfm_backend": timesfm_backend,
+            "timesfm_repo_id": timesfm_repo_id,
         }
     }
 

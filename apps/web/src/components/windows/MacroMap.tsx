@@ -4,7 +4,7 @@ import React, { useRef, useEffect, useState, useMemo, useCallback } from 'react'
 import Map, { NavigationControl } from 'react-map-gl/maplibre'
 import maplibregl from 'maplibre-gl'
 import DeckGL from '@deck.gl/react'
-import { HexagonLayer } from '@deck.gl/aggregation-layers'
+import { ScreenGridLayer } from '@deck.gl/aggregation-layers'
 import { IconLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers'
 import type { MacroAnalysis } from '@/lib/api'
 import 'maplibre-gl/dist/maplibre-gl.css'
@@ -12,13 +12,14 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 interface Props {
   analyses: MacroAnalysis[] // This now contains both causal chains and raw geo-nodes
   onEventClick: (event: MacroAnalysis) => void
+  onBoundsChange?: (bounds: { minLat: number, maxLat: number, minLon: number, maxLon: number }) => void
   activeEvent: MacroAnalysis | null
 }
 
 const MAP_STYLE = 'https://basemaps.cartocdn.com/gl/dark-matter-nolabels-gl-style/style.json'
 
 // Institutional heatmap color scale (Cyan to Pink/Red)
-const COLOR_RANGE = [
+const COLOR_RANGE: [number, number, number][] = [
   [1, 152, 189],
   [73, 227, 206],
   [216, 254, 181],
@@ -27,7 +28,7 @@ const COLOR_RANGE = [
   [209, 55, 78]
 ]
 
-export default function MacroMap({ analyses, onEventClick, activeEvent }: Props) {
+export default function MacroMap({ analyses, onEventClick, onBoundsChange, activeEvent }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<any>(null)
   const deckRef = useRef<any>(null)
@@ -39,7 +40,7 @@ export default function MacroMap({ analyses, onEventClick, activeEvent }: Props)
     longitude: 0,
     latitude: 20,
     zoom: 1.5,
-    pitch: 45,
+    pitch: 0, // Flattened from 45
     bearing: 0,
     transitionDuration: 1000
   })
@@ -54,6 +55,25 @@ export default function MacroMap({ analyses, onEventClick, activeEvent }: Props)
     obs.observe(containerRef.current)
     return () => obs.disconnect()
   }, [])
+
+  // Update bounds for sidebar filtering
+  useEffect(() => {
+    if (onBoundsChange && mapRef.current) {
+      const map = mapRef.current.getMap()
+      const updateBounds = () => {
+        const b = map.getBounds()
+        onBoundsChange({
+          minLat: b.getSouth(),
+          maxLat: b.getNorth(),
+          minLon: b.getWest(),
+          maxLon: b.getEast()
+        })
+      }
+      map.on('moveend', updateBounds)
+      updateBounds() // Initial call
+      return () => { map.off('moveend', updateBounds) }
+    }
+  }, [onBoundsChange])
 
   // Process macro events into geospatial data points
   const geoData = useMemo(() => {
@@ -79,7 +99,7 @@ export default function MacroMap({ analyses, onEventClick, activeEvent }: Props)
         longitude: activeEvent.location!.lon as number,
         latitude: activeEvent.location!.lat as number,
         zoom: 6, // zoom in closer
-        pitch: 60,
+        pitch: 0,
         transitionDuration: 2000
       }))
     }
@@ -87,27 +107,16 @@ export default function MacroMap({ analyses, onEventClick, activeEvent }: Props)
 
   // Deck.gl Layers
   const layers = [
-    // 1. Hexagon Heatmap for zoomed-out global density
-    new HexagonLayer({
-      id: 'heatmap-layer',
+    // 1. ScreenGrid Heatmap for flattened density
+    new ScreenGridLayer({
+      id: 'grid-layer',
       data: geoData,
-      pickable: true,
-      extruded: true,
-      radius: viewState.zoom < 2 ? 60000 : viewState.zoom < 4 ? 30000 : 10000, // Reduced from 300k/120k/30k
-      elevationScale: 50000, // Reduced from 1,000,000 (Pillars were sticking out 10,000km!)
+      pickable: false,
+      opacity: 0.4,
+      cellSizePixels: 40,
+      colorRange: COLOR_RANGE,
       getPosition: (d: any) => d.coordinates,
-      getColorWeight: (d: any) => d.weight,
-      getElevationWeight: (d: any) => d.weight,
-      colorRange: COLOR_RANGE as any,
-      opacity: 0.8,
-      transitions: {
-        elevationScale: 1000,
-        radius: 1000
-      },
-      onHover: (info) => {
-        setHoverInfo(info)
-        return false
-      }
+      getWeight: (d: any) => d.weight,
     }),
 
     // 2. Scatterplot layer for individual events
@@ -115,17 +124,17 @@ export default function MacroMap({ analyses, onEventClick, activeEvent }: Props)
       id: 'scatter-layer',
       data: geoData,
       pickable: true,
-      opacity: viewState.zoom >= 3 ? 0.9 : 0.0, 
+      opacity: 0.9, 
       stroked: true,
       filled: true,
-      radiusScale: 10, // Reduced from 20
-      radiusMinPixels: 4, // Reduced from 6
-      radiusMaxPixels: 20, // Reduced from 30
+      radiusScale: 1, 
+      radiusMinPixels: 3, 
+      radiusMaxPixels: 15,
       lineWidthMinPixels: 1,
       getPosition: (d: any) => d.coordinates,
-      getFillColor: (d: any) => [...d.color, 255] as [number,number,number,number],
-      getLineColor: [255, 255, 255, 200],
-      getRadius: (d: any) => d.weight * 800, // Reduced from 2000
+      getFillColor: (d: any) => [...d.color, 180] as [number,number,number,number],
+      getLineColor: [255, 255, 255, 100],
+      getRadius: (d: any) => d.weight * 5000,
       onClick: (info) => {
         if (info.object) onEventClick(info.object as MacroAnalysis)
       },
@@ -165,7 +174,7 @@ export default function MacroMap({ analyses, onEventClick, activeEvent }: Props)
       lineWidthMinPixels: 2,
       radiusMinPixels: 20,
       radiusMaxPixels: 100,
-      radiusScale: 50,
+      radiusScale: 1,
       getRadius: 10000,
       transitions: {
         getPosition: 600,
