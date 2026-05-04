@@ -115,29 +115,53 @@ export class ChatService {
     const toolManifest = this.getNativeTools()
 
     while (toolCallCount < 10) {
-      if (sessionId) await (this as any).memory?.setActivity(userId, sessionId, 'Reasoning...')
+      if (sessionId) await (this as any).memory?.setActivity(userId, sessionId, `AI is thinking (Turn ${toolCallCount + 1})...`)
       
       const llmRes = await this.gemini.chatStructured(turns, {
         temperature: 0.1,
         tools: toolManifest
       })
 
+      if (llmRes.thought && sessionId) {
+        await (this as any).memory?.setActivity(userId, sessionId, llmRes.thought.slice(0, 100) + '...')
+      }
+
       if (llmRes.functionCalls && llmRes.functionCalls.length > 0) {
-        turns.push({ role: 'assistant', content: llmRes.text })
+        turns.push({ 
+          role: 'assistant', 
+          content: llmRes.text || 'Executing tools...',
+          functionCalls: llmRes.functionCalls
+        } as any)
         
+        let addedAnyResult = false
         for (const call of llmRes.functionCalls) {
           const toolSignature = `${call.name}:${JSON.stringify(call.args)}`
-          if (toolsInvoked.includes(toolSignature) && toolCallCount > 3) continue
+          
+          if (toolsInvoked.includes(toolSignature) && toolCallCount > 3) {
+            this.logger.warn(`Blocking repeat tool call: ${toolSignature}`)
+            turns.push({ 
+              role: 'tool', 
+              content: JSON.stringify({ error: 'You already called this tool with these params. Proceed with analysis.' }),
+              name: call.name,
+              id: call.id 
+            } as any)
+            addedAnyResult = true
+            continue
+          }
 
           this.logger.log(`Executing native tool: ${call.name}`)
-          if (sessionId) await (this as any).memory?.setActivity(userId, sessionId, `Calling ${call.name}...`)
+          if (sessionId) await (this as any).memory?.setActivity(userId, sessionId, `Executing ${call.name}...`)
           
           toolsInvoked.push(toolSignature)
           let toolResult: any
           try {
             toolResult = await this.executeTool(call.name, call.args)
           } catch (err: any) {
-            toolResult = { error: err.message }
+            this.logger.error(`Tool ${call.name} failed: ${err.message}`)
+            toolResult = { 
+              error: `Service ${call.name} is currently unavailable: ${err.message}.`,
+              suggestion: 'Try a different tool or continue with available data.'
+            }
           }
 
           turns.push({ 
@@ -146,10 +170,13 @@ export class ChatService {
             name: call.name,
             id: call.id 
           } as any)
+          addedAnyResult = true
         }
         
-        toolCallCount++
-        continue
+        if (addedAnyResult) {
+          toolCallCount++
+          continue
+        }
       }
 
       const toolCall = this.parseToolCall(llmRes.text)

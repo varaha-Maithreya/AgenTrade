@@ -24,6 +24,7 @@ export interface LlmOptions {
 
 export interface LlmResponse {
   text: string
+  thought?: string
   functionCalls?: { name: string; args: any; id?: string }[]
   usage?: any
 }
@@ -65,19 +66,14 @@ export class GeminiService implements OnModuleInit {
   }
 
   async onModuleInit() {
+    this.logger.log(`Initializing LLM Service: Gemini=${!!this.apiKey}, Groq=${!!this.groqApiKey}, GitHub=${!!this.githubApiKey}`)
     if (!this.apiKey && !this.groqApiKey && !this.githubApiKey) {
       this.logger.warn('No LLM API keys (Gemini/Groq/GitHub) set — LLM features disabled')
       return
     }
     
     this.available = true
-    if (this.githubApiKey) {
-      this.logger.log('GitHub Models configured as primary LLM.')
-    } else if (this.groqApiKey) {
-      this.logger.log('Groq configured as primary LLM.')
-    } else {
-      this.logger.log(`Gemini service available (model: ${this.model})`)
-    }
+    this.logger.log(`LLM Engine Active. Default Model: ${this.model}`)
   }
 
   getTokenStats() {
@@ -149,7 +145,16 @@ export class GeminiService implements OnModuleInit {
     this.stats.requests++
     try {
       if (this.apiKey) {
-        return await this.chatGemini(messages, options)
+        try {
+          return await this.chatGemini(messages, options)
+        } catch (err: any) {
+          // Automatic fallback to Gemini Flash if Gemma 4 is rate-limited or busy
+          if (err.response?.status === 429 || err.message?.includes('busy')) {
+            this.logger.warn(`Gemma 4 rate-limited, falling back to gemini-2.0-flash...`)
+            return await this.chatGemini(messages, { ...options, model: 'gemini-2.0-flash' })
+          }
+          throw err
+        }
       }
 
       if (this.githubApiKey) {
@@ -262,27 +267,56 @@ export class GeminiService implements OnModuleInit {
 
       const contents: any[] = []
       for (const m of conversation) {
-        const role = m.role === 'assistant' ? 'model' : 'user'
-        
         if (m.role === 'tool') {
-          contents.push({
-            role: 'user',
-            parts: [{
-              functionResponse: {
-                name: (m as any).name,
-                response: { content: m.content }
-              }
-            }]
-          })
+          const toolPart = {
+            functionResponse: {
+              name: (m as any).name,
+              response: { content: m.content }
+            }
+          }
+          
+          const lastTurn = contents[contents.length - 1]
+          if (lastTurn && lastTurn.role === 'user' && lastTurn.parts.some((p: any) => p.functionResponse)) {
+            lastTurn.parts.push(toolPart)
+          } else {
+            contents.push({
+              role: 'user',
+              parts: [toolPart]
+            })
+          }
           continue
         }
 
-        if (contents.length > 0 && contents[contents.length - 1].role === role) {
-          contents[contents.length - 1].parts.push({ text: m.content })
+        const role = m.role === 'assistant' ? 'model' : 'user'
+        const parts: any[] = []
+        
+        if (m.content) {
+          parts.push({ text: m.content })
+        }
+
+        // Re-inject function calls for model turns
+        if (role === 'model' && (m as any).functionCalls) {
+          for (const call of (m as any).functionCalls) {
+            parts.push({
+              functionCall: {
+                name: call.name,
+                args: call.args,
+                id: call.id
+              }
+            })
+          }
+        }
+
+        if (parts.length === 0 && role === 'model') {
+          parts.push({ text: '...' }) // Google API requires at least one part
+        }
+
+        if (contents.length > 0 && contents[contents.length - 1].role === role && !contents[contents.length - 1].parts.some((p: any) => p.functionResponse)) {
+          contents[contents.length - 1].parts.push(...parts)
         } else {
           contents.push({
             role,
-            parts: [{ text: m.content }]
+            parts
           })
         }
       }
@@ -319,7 +353,7 @@ export class GeminiService implements OnModuleInit {
       const response = await this.enqueueRequest(() => axios.post(
         `${this.baseUrl}/models/${model}:generateContent?key=${this.apiKey}`,
         payload,
-        { timeout: 35000 }
+        { timeout: 90000 }
       ))
 
       this.updateStats(response.data.usageMetadata)
@@ -328,7 +362,8 @@ export class GeminiService implements OnModuleInit {
       if (!candidate) return { text: '' }
 
       const parts = candidate.content?.parts || []
-      const text = parts.filter((p: any) => p.text).map((p: any) => p.text).join('\n').trim()
+      const text = parts.filter((p: any) => p.text && !p.thought).map((p: any) => p.text).join('\n').trim()
+      const thought = parts.find((p: any) => p.thought)?.text || undefined
       const functionCalls = parts
         .filter((p: any) => p.functionCall)
         .map((p: any) => ({
@@ -339,11 +374,18 @@ export class GeminiService implements OnModuleInit {
 
       return {
         text,
+        thought,
         functionCalls: functionCalls.length > 0 ? functionCalls : undefined,
         usage: response.data.usageMetadata
       }
     } catch (err: any) {
-      this.logger.error(`Gemini chat failed: ${err?.response?.data?.error?.message || err.message}`)
+      const errorData = err.response?.data?.error
+      const status = err.response?.status
+      const message = errorData?.message || err.message
+      this.logger.error(`Gemini chat failed [${status}]: ${message}`)
+      if (errorData?.details) {
+        this.logger.error(`Error Details: ${JSON.stringify(errorData.details)}`)
+      }
       return { text: this.unavailableMessage() }
     }
   }
@@ -448,6 +490,9 @@ export class GeminiService implements OnModuleInit {
   }
 
   private unavailableMessage(): string {
-    return "The LLM engine is currently unavailable. Please ensure GEMINI_API_KEY or GROQ_API_KEY is configured in your .env file."
+    if (!this.apiKey && !this.groqApiKey && !this.githubApiKey) {
+      return "The LLM engine is currently unavailable. Please ensure GEMINI_API_KEY or GROQ_API_KEY is configured in your .env file."
+    }
+    return "The LLM engine is experiencing connectivity issues or rate limits. Please check your internet connection or retry in a few moments."
   }
 }

@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { usePathname } from 'next/navigation'
 import { Bot, X, Send, Loader2, MessageSquare } from 'lucide-react'
-import { postChat, ChatMessage } from '@/lib/api'
+import { postChat, ChatMessage, getChatActivity } from '@/lib/api'
 
 const SUGGESTIONS = [
   "Top signals today?",
@@ -18,12 +18,33 @@ export function ChatPanel() {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
+  const [activity, setActivity] = useState('analysing...')
+  const [sessionId, setSessionId] = useState('')
   const [toolsUsed, setToolsUsed] = useState<string[]>([])
   const bottomRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (open) bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages, open])
+
+  // Poll for activity when loading
+  useEffect(() => {
+    if (!loading || !sessionId) {
+      setActivity('analysing...')
+      return
+    }
+
+    const interval = setInterval(async () => {
+      try {
+        const data = await getChatActivity(sessionId)
+        if (data.activity) setActivity(data.activity.toLowerCase())
+      } catch (err) {
+        // Silently fail polling
+      }
+    }, 1500)
+
+    return () => clearInterval(interval)
+  }, [loading, sessionId])
 
   // Don't render on the dedicated chat page (redundant)
   if (pathname === '/chat') return null
@@ -32,6 +53,10 @@ export function ChatPanel() {
     e.preventDefault()
     if (!input.trim() || loading) return
 
+    // Generate session ID locally if it doesn't exist to enable immediate activity polling
+    const currentSessionId = sessionId || `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`
+    if (!sessionId) setSessionId(currentSessionId)
+
     const userMsg: ChatMessage = { role: 'user', content: input.trim() }
     const history = [...messages, userMsg]
     setMessages(history)
@@ -39,8 +64,8 @@ export function ChatPanel() {
     setLoading(true)
 
     try {
-      // Send the current message AND previous history (excluding current message to avoid duplication)
-      const res = await postChat(userMsg.content, messages.slice(-10))
+      // Send the current message AND previous history
+      const res = await postChat(userMsg.content, messages.slice(-10), undefined, currentSessionId)
       setMessages(prev => [...prev, { role: 'assistant', content: res.response || res.reply || 'No response' }])
       setToolsUsed(Array.isArray(res.toolsUsed) ? res.toolsUsed : [])
     } catch (err: unknown) {
@@ -55,7 +80,7 @@ export function ChatPanel() {
 
   return (
     <>
-      {/* Toggle button — only visible when closed */}
+      {/* ... toggle button ... */}
       {!open && (
         <button
           onClick={() => setOpen(true)}
@@ -71,10 +96,10 @@ export function ChatPanel() {
         </button>
       )}
 
-      {/* Embedded right panel — pushes content */}
+      {/* Embedded right panel */}
       {open && (
         <div className="w-72 flex-shrink-0 border-l border-border bg-bg-secondary flex flex-col h-full">
-          {/* Header */}
+          {/* ... header ... */}
           <div className="h-9 flex-shrink-0 flex items-center justify-between px-3 border-b border-border bg-bg-base">
             <div className="flex items-center gap-2">
               <Bot className="w-3.5 h-3.5 text-ai" />
@@ -83,7 +108,7 @@ export function ChatPanel() {
             <div className="flex items-center gap-1">
               {messages.length > 0 && (
                 <button
-                  onClick={() => { setMessages([]); setToolsUsed([]) }}
+                  onClick={() => { setMessages([]); setToolsUsed([]); setSessionId('') }}
                   className="text-[10px] text-text-muted hover:text-text-secondary px-1.5 py-0.5 rounded-sm hover:bg-bg-elevated transition-colors"
                 >
                   clear
@@ -98,7 +123,7 @@ export function ChatPanel() {
             </div>
           </div>
 
-          {/* Context bar */}
+          {/* ... tools ... */}
           {toolsUsed.length > 0 && (
             <div className="px-3 py-1 bg-ai-bg border-b border-border flex gap-1 flex-wrap">
               <span className="text-[10px] text-ai">Tools:</span>
@@ -108,8 +133,8 @@ export function ChatPanel() {
             </div>
           )}
 
-          {/* Messages */}
           <div className="flex-1 overflow-y-auto p-3 space-y-2">
+            {/* ... suggestions ... */}
             {messages.length === 0 && (
               <div className="flex flex-col items-center justify-center h-full gap-3 pb-4">
                 <Bot className="w-8 h-8 opacity-20 text-ai" />
@@ -153,14 +178,13 @@ export function ChatPanel() {
             {loading && (
               <div className="flex gap-2 items-center text-[10px] text-text-muted italic">
                 <Loader2 className="w-3 h-3 text-ai animate-spin flex-shrink-0" />
-                analysing…
+                {activity}
               </div>
             )}
 
             <div ref={bottomRef} />
           </div>
 
-          {/* Input */}
           <form onSubmit={handleSubmit} className="flex-shrink-0 border-t border-border">
             <div className="flex gap-0">
               <input
