@@ -8,14 +8,24 @@ interface GroqModelLimits {
   tpd: number
 }
 
-interface LlmOptions {
+export interface LlmOptions {
+  model?: string
   temperature?: number
   maxTokens?: number
+  topP?: number
+  topK?: number
   stopSequences?: string[]
   thinkingBudget?: number
   responseSchema?: object
   compactMode?: boolean
-  model?: string
+  tools?: any[]
+  toolChoice?: 'auto' | 'none' | 'any'
+}
+
+export interface LlmResponse {
+  text: string
+  functionCalls?: { name: string; args: any; id?: string }[]
+  usage?: any
 }
 
 const COMPACT_SYSTEM_PROMPT = `You are a concise financial analyst. Use minimal words. Respond with symbols where possible: ↑ for positive, ↓ for negative, → for neutral, ± for mixed. Never use fluff.`
@@ -128,35 +138,35 @@ export class GeminiService implements OnModuleInit {
     messages: { role: string; content: string }[],
     options?: LlmOptions,
   ): Promise<string> {
+    const res = await this.chatStructured(messages, options)
+    return res.text
+  }
+
+  async chatStructured(
+    messages: { role: string; content: string }[],
+    options?: LlmOptions,
+  ): Promise<LlmResponse> {
     this.stats.requests++
     try {
-      // Prioritize Gemini if available to ensure gemma-4-31b-it is used
       if (this.apiKey) {
-        const geminiResponse = await this.chatGemini(messages, options)
-        if (!this.isUnavailableMessage(geminiResponse)) {
-          return geminiResponse
-        }
+        return await this.chatGemini(messages, options)
       }
 
       if (this.githubApiKey) {
-        const githubResponse = await this.chatGitHub(messages, options)
-        if (!this.isUnavailableMessage(githubResponse)) {
-          return githubResponse
-        }
+        const text = await this.chatGitHub(messages, options)
+        return { text }
       }
 
       if (this.groqApiKey) {
-        const groqResponse = await this.chatGroq(messages, options)
-        if (!this.isUnavailableMessage(groqResponse)) {
-          return groqResponse
-        }
+        const text = await this.chatGroq(messages, options)
+        return { text }
       }
 
-      return this.unavailableMessage()
+      return { text: this.unavailableMessage() }
     } catch (err: any) {
       this.stats.errors++
       this.logger.warn(`Primary chat flow failed: ${err.message}`)
-      return this.unavailableMessage()
+      return { text: this.unavailableMessage() }
     }
   }
 
@@ -169,9 +179,9 @@ export class GeminiService implements OnModuleInit {
 
   private updateStats(usage: any) {
     if (!usage) return
-    this.stats.promptTokens += usage.prompt_tokens || usage.promptTokens || 0
-    this.stats.completionTokens += usage.completion_tokens || usage.completionTokens || usage.candidatesTokenCount || 0
-    this.stats.totalTokens += usage.total_tokens || usage.totalTokens || usage.totalTokenCount || 0
+    this.stats.promptTokens += usage.prompt_tokens || usage.promptTokenCount || 0
+    this.stats.completionTokens += usage.completion_tokens || usage.candidatesTokenCount || 0
+    this.stats.totalTokens += usage.total_tokens || usage.totalTokenCount || 0
   }
 
   private async chatGitHub(
@@ -243,31 +253,98 @@ export class GeminiService implements OnModuleInit {
   private async chatGemini(
     messages: { role: string; content: string }[],
     options?: LlmOptions,
-  ): Promise<string> {
+  ): Promise<LlmResponse> {
     try {
       const model = options?.model || this.model
-      const contents = messages.map(m => ({
-        role: m.role === 'assistant' ? 'model' : m.role === 'system' ? 'user' : m.role,
-        parts: [{ text: m.content }]
-      }))
+      
+      const systemMsg = messages.find(m => m.role === 'system')
+      const conversation = messages.filter(m => m.role !== 'system')
+
+      const contents: any[] = []
+      for (const m of conversation) {
+        const role = m.role === 'assistant' ? 'model' : 'user'
+        
+        if (m.role === 'tool') {
+          contents.push({
+            role: 'user',
+            parts: [{
+              functionResponse: {
+                name: (m as any).name,
+                response: { content: m.content }
+              }
+            }]
+          })
+          continue
+        }
+
+        if (contents.length > 0 && contents[contents.length - 1].role === role) {
+          contents[contents.length - 1].parts.push({ text: m.content })
+        } else {
+          contents.push({
+            role,
+            parts: [{ text: m.content }]
+          })
+        }
+      }
+
+      const payload: any = {
+        contents,
+        generationConfig: {
+          temperature: options?.temperature ?? 0.3,
+          maxOutputTokens: options?.maxTokens ?? 2048,
+          stopSequences: options?.stopSequences,
+        }
+      }
+
+      if (systemMsg) {
+        if (contents.length > 0 && contents[0].role === 'user') {
+          contents[0].parts[0].text = `INSTRUCTIONS:\n${systemMsg.content}\n\nUSER QUERY:\n${contents[0].parts[0].text}`
+        }
+        payload.system_instruction = {
+          parts: [{ text: systemMsg.content }]
+        }
+      }
+
+      if (options?.tools) {
+        payload.tools = [{ function_declarations: options.tools }]
+        if (options.toolChoice) {
+          payload.tool_config = {
+            function_calling_config: {
+              mode: options.toolChoice.toUpperCase()
+            }
+          }
+        }
+      }
 
       const response = await this.enqueueRequest(() => axios.post(
         `${this.baseUrl}/models/${model}:generateContent?key=${this.apiKey}`,
-        {
-          contents,
-          generationConfig: {
-            temperature: options?.temperature ?? 0.3,
-            maxOutputTokens: options?.maxTokens ?? 2048,
-          }
-        },
-        { timeout: 30000 }
+        payload,
+        { timeout: 35000 }
       ))
 
       this.updateStats(response.data.usageMetadata)
-      return response.data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || ''
+      
+      const candidate = response.data.candidates?.[0]
+      if (!candidate) return { text: '' }
+
+      const parts = candidate.content?.parts || []
+      const text = parts.filter((p: any) => p.text).map((p: any) => p.text).join('\n').trim()
+      const functionCalls = parts
+        .filter((p: any) => p.functionCall)
+        .map((p: any) => ({
+          name: p.functionCall.name,
+          args: p.functionCall.args,
+          id: p.functionCall.id
+        }))
+
+      return {
+        text,
+        functionCalls: functionCalls.length > 0 ? functionCalls : undefined,
+        usage: response.data.usageMetadata
+      }
     } catch (err: any) {
       this.logger.error(`Gemini chat failed: ${err?.response?.data?.error?.message || err.message}`)
-      return this.unavailableMessage()
+      return { text: this.unavailableMessage() }
     }
   }
 

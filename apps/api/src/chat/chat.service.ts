@@ -27,19 +27,11 @@ import { PriceService } from '../prices/price.service'
 import { OrchestratorService } from '../orchestrator/orchestrator.service'
 import axios from 'axios'
 
-/**
- * AI Chat Service — the "God Mode" interface.
- *
- * Users chat in natural language. Gemini Flash receives the message
- * along with a compressed tool schema. It decides which AgenTrade tools to call,
- * executes them, feeds results back to the LLM, and returns a final answer.
- */
-
 interface ToolDefinition {
   name: string
   description: string
   parameters: string
-  execute: (params: Record<string, string>) => Promise<any>
+  execute: (params: Record<string, any>) => Promise<any>
 }
 
 export interface McpToolManifest {
@@ -120,57 +112,88 @@ export class ChatService {
 
     const toolsInvoked: string[] = []
     let toolCallCount = 0
-    while (toolCallCount < 5) {
+    const toolManifest = this.getNativeTools()
+
+    while (toolCallCount < 10) {
       if (sessionId) await (this as any).memory?.setActivity(userId, sessionId, 'Reasoning...')
-      const llmResponse = await this.callGemini(turns)
-      const toolCall = this.parseToolCall(llmResponse)
-      if (!toolCall) {
-        if (this.isUnavailableResponse(llmResponse)) {
-          return this.deterministicFallbackResponse(message)
-        }
-        if (sessionId) await (this as any).memory?.setActivity(userId, sessionId, 'Finalizing response...')
-        return { 
-          response: llmResponse, 
-          toolsUsed: toolsInvoked,
-          toolsCount: toolCallCount, 
-          model: this.gemini.preferredProvider() === 'groq' ? 'groq/llama-3.3-70b' : 'gemma-4-31b-it',
-          timestamp: new Date().toISOString() 
-        }
-      }
-
-      this.logger.log(`Executing tool: ${toolCall.name}`)
-      if (sessionId) await (this as any).memory?.setActivity(userId, sessionId, `Calling ${toolCall.name} tool...`)
-      toolsInvoked.push(toolCall.name)
-      let toolResult: any
-      try {
-        toolResult = await this.executeTool(toolCall.name, toolCall.params)
-      } catch (err: any) {
-        this.logger.error(`Tool execution failed: ${toolCall.name} - ${err.message}`)
-        toolResult = { error: `Tool execution failed: ${err.message}` }
-      }
       
-      turns.push({ role: 'assistant', content: llmResponse })
-      turns.push({ role: 'user', content: `[TOOL_RESULT:${toolCall.name}]\n${JSON.stringify(toolResult).slice(0, 3000)}` })
-      toolCallCount++
+      const llmRes = await this.gemini.chatStructured(turns, {
+        temperature: 0.1,
+        tools: toolManifest
+      })
+
+      if (llmRes.functionCalls && llmRes.functionCalls.length > 0) {
+        turns.push({ role: 'assistant', content: llmRes.text })
+        
+        for (const call of llmRes.functionCalls) {
+          const toolSignature = `${call.name}:${JSON.stringify(call.args)}`
+          if (toolsInvoked.includes(toolSignature) && toolCallCount > 3) continue
+
+          this.logger.log(`Executing native tool: ${call.name}`)
+          if (sessionId) await (this as any).memory?.setActivity(userId, sessionId, `Calling ${call.name}...`)
+          
+          toolsInvoked.push(toolSignature)
+          let toolResult: any
+          try {
+            toolResult = await this.executeTool(call.name, call.args)
+          } catch (err: any) {
+            toolResult = { error: err.message }
+          }
+
+          turns.push({ 
+            role: 'tool', 
+            content: JSON.stringify(toolResult).slice(0, 4000),
+            name: call.name,
+            id: call.id 
+          } as any)
+        }
+        
+        toolCallCount++
+        continue
+      }
+
+      const toolCall = this.parseToolCall(llmRes.text)
+      if (toolCall) {
+        const toolSignature = `${toolCall.name}:${JSON.stringify(toolCall.params)}`
+        if (toolsInvoked.includes(toolSignature) && toolCallCount > 3) {
+           turns.push({ role: 'user', content: "Loop detected. Synthesize now." })
+           toolCallCount++
+           continue
+        }
+
+        this.logger.log(`Executing text-trigger tool: ${toolCall.name}`)
+        toolsInvoked.push(toolSignature)
+        const toolResult = await this.executeTool(toolCall.name, toolCall.params)
+        
+        turns.push({ role: 'assistant', content: llmRes.text })
+        turns.push({ role: 'user', content: `<tool_result name="${toolCall.name}">${JSON.stringify(toolResult).slice(0, 4000)}</tool_result>` })
+        toolCallCount++
+        continue
+      }
+
+      if (sessionId) await (this as any).memory?.setActivity(userId, sessionId, 'Finalizing response...')
+      return { 
+        response: llmRes.text, 
+        toolsUsed: Array.from(new Set(toolsInvoked.map(s => s.split(':')[0]))),
+        toolsCount: toolCallCount, 
+        model: 'gemma-4-31b-it',
+        timestamp: new Date().toISOString() 
+      }
     }
 
-    if (sessionId) await (this as any).memory?.setActivity(userId, sessionId, 'Generating final analysis...')
-    const finalResponse = await this.callGemini(turns)
-    if (this.isUnavailableResponse(finalResponse)) {
-      return this.deterministicFallbackResponse(message)
-    }
+    const finalRes = await this.gemini.chat(turns)
     return { 
-      response: finalResponse, 
-      toolsUsed: toolsInvoked,
+      response: finalRes, 
+      toolsUsed: Array.from(new Set(toolsInvoked.map(s => s.split(':')[0]))),
       toolsCount: toolCallCount, 
-      model: this.gemini.preferredProvider() === 'groq' ? 'groq/llama-3.3-70b' : 'gemma-4-31b-it',
+      model: 'gemma-4-31b-it',
       timestamp: new Date().toISOString() 
     }
   }
 
   async tickerChat(message: string, ticker: string, history: { role: string; content: string }[] = [], userId = 'anonymous', sessionId?: string): Promise<ChatResponse> {
     const t = ticker.toUpperCase()
-    const systemPrompt = `${this.buildSystemPrompt()}\n\nCONTEXT FOR ${t}: Assume the user is asking about this ticker unless they specify otherwise.`
+    const systemPrompt = `${this.buildSystemPrompt()}\n\nCONTEXT: Assume the user is asking about ${t}.`
     
     const turns: { role: string; content: string }[] = [
       { role: 'system', content: systemPrompt },
@@ -180,50 +203,67 @@ export class ChatService {
 
     const toolsInvoked: string[] = []
     let toolCallCount = 0
-    while (toolCallCount < 5) {
+    const toolManifest = this.getNativeTools()
+
+    while (toolCallCount < 10) {
       if (sessionId) await (this as any).memory?.setActivity(userId, sessionId, `Analyzing ${t}...`)
-      const llmResponse = await this.callGemini(turns)
-      const toolCall = this.parseToolCall(llmResponse)
-      if (!toolCall) {
-        if (this.isUnavailableResponse(llmResponse)) {
-          return this.deterministicFallbackResponse(message, t)
-        }
-        if (sessionId) await (this as any).memory?.setActivity(userId, sessionId, `Finalizing ${t} research...`)
-        return { 
-          response: llmResponse, 
-          toolsUsed: toolsInvoked,
-          toolsCount: toolCallCount, 
-          model: this.gemini.preferredProvider() === 'groq' ? 'groq/llama-3.3-70b' : 'gemma-4-31b-it',
-          timestamp: new Date().toISOString() 
-        }
-      }
       
-      this.logger.log(`Executing tool (tickerChat): ${toolCall.name}`)
-      if (sessionId) await (this as any).memory?.setActivity(userId, sessionId, `Gathering ${toolCall.name} data for ${t}...`)
-      toolsInvoked.push(toolCall.name)
-      let toolResult: any
-      try {
-        toolResult = await this.executeTool(toolCall.name, { ...toolCall.params, ticker: toolCall.params.ticker || t })
-      } catch (err: any) {
-        this.logger.error(`Tool execution failed (tickerChat): ${toolCall.name} - ${err.message}`)
-        toolResult = { error: `Tool execution failed: ${err.message}` }
+      const llmRes = await this.gemini.chatStructured(turns, {
+        temperature: 0.1,
+        tools: toolManifest
+      })
+
+      if (llmRes.functionCalls && llmRes.functionCalls.length > 0) {
+        turns.push({ role: 'assistant', content: llmRes.text })
+        for (const call of llmRes.functionCalls) {
+          const params = { ...call.args, ticker: call.args.ticker || t }
+          const toolSignature = `${call.name}:${JSON.stringify(params)}`
+          
+          this.logger.log(`Executing native tool (ticker): ${call.name}`)
+          toolsInvoked.push(toolSignature)
+          const toolResult = await this.executeTool(call.name, params)
+          
+          turns.push({ 
+            role: 'tool', 
+            content: JSON.stringify(toolResult).slice(0, 4000),
+            name: call.name,
+            id: call.id 
+          } as any)
+        }
+        toolCallCount++
+        continue
       }
 
-      turns.push({ role: 'assistant', content: llmResponse })
-      turns.push({ role: 'user', content: `[TOOL_RESULT:${toolCall.name}]\n${JSON.stringify(toolResult).slice(0, 3000)}` })
-      toolCallCount++
+      const toolCall = this.parseToolCall(llmRes.text)
+      if (toolCall) {
+        const params = { ...toolCall.params, ticker: toolCall.params.ticker || t }
+        const toolSignature = `${toolCall.name}:${JSON.stringify(params)}`
+        
+        this.logger.log(`Executing text tool (ticker): ${toolCall.name}`)
+        toolsInvoked.push(toolSignature)
+        const toolResult = await this.executeTool(toolCall.name, params)
+        
+        turns.push({ role: 'assistant', content: llmRes.text })
+        turns.push({ role: 'user', content: `<tool_result name="${toolCall.name}">${JSON.stringify(toolResult).slice(0, 4000)}</tool_result>` })
+        toolCallCount++
+        continue
+      }
+
+      return { 
+        response: llmRes.text, 
+        toolsUsed: Array.from(new Set(toolsInvoked.map(s => s.split(':')[0]))),
+        toolsCount: toolCallCount, 
+        model: 'gemma-4-31b-it',
+        timestamp: new Date().toISOString() 
+      }
     }
 
-    if (sessionId) await (this as any).memory?.setActivity(userId, sessionId, 'Wrapping up analysis...')
-    const finalTickerResponse = await this.callGemini(turns)
-    if (this.isUnavailableResponse(finalTickerResponse)) {
-      return this.deterministicFallbackResponse(message, t)
-    }
+    const finalTickerRes = await this.gemini.chat(turns)
     return { 
-      response: finalTickerResponse, 
-      toolsUsed: toolsInvoked,
+      response: finalTickerRes, 
+      toolsUsed: Array.from(new Set(toolsInvoked.map(s => s.split(':')[0]))),
       toolsCount: toolCallCount, 
-      model: this.gemini.preferredProvider() === 'groq' ? 'groq/llama-3.3-70b' : 'gemma-4-31b-it',
+      model: 'gemma-4-31b-it',
       timestamp: new Date().toISOString() 
     }
   }
@@ -255,39 +295,55 @@ export class ChatService {
   }
 
   private buildSystemPrompt(): string {
-    const toolList = this.tools.map(t => `- ${t.name}: ${t.description} | params: ${t.parameters}`).join('\n')
-    return `You are AgenTrade Terminal AI, an expert institutional-grade market researcher.
-Your goal is to provide precise, data-driven answers.
+    return `You are AgenTrade Terminal AI, an institutional market researcher.
+Your goal is to provide precise, data-driven analysis using the tools provided.
 
-When you need data, you MUST use one of the tools below. 
-To call a tool, use EXACTLY this format: TOOL_CALL:tool_name|param1=val1|param2=val2
-Do not add any conversational text when calling a tool. Just output the TOOL_CALL line.
+When you need data, call the appropriate tool. 
+Synthesize all results into a professional report. Use <final_answer> tags for your final summary.`
+  }
 
-AVAILABLE TOOLS:
-${toolList}`
+  private getNativeTools() {
+    return this.tools.map(tool => ({
+      name: tool.name,
+      description: tool.description,
+      parameters: {
+        type: 'object',
+        properties: this.parseToolParameters(tool.parameters),
+        required: []
+      }
+    }))
   }
 
   private parseToolCall(text: string) {
-    // Regex allows for optional spaces after TOOL_CALL: and around the tool name
-    const match = text.match(/TOOL_CALL:\s*(\w+)\s*(?:\|(.+))?/)
-    if (!match) return null
-    
-    const toolName = match[1].trim()
-    const params: any = {}
-    
-    if (match[2]) {
-      match[2].split('|').forEach(p => {
-        const parts = p.split('=')
-        if (parts.length >= 2) {
-          const k = parts[0].trim()
-          // Join the rest in case the value itself contains an '='
-          // and strip quotes if the LLM added them
-          const v = parts.slice(1).join('=').trim().replace(/^["'](.*)["']$/, '$1')
-          if (k && v) params[k] = v
-        }
-      })
+    const xmlMatch = text.match(/<tool_call\s+name=["'](\w+)["']\s*(.*?)\/?>/)
+    if (xmlMatch) {
+      const name = xmlMatch[1]
+      const paramsString = xmlMatch[2]
+      const params: any = {}
+      const attrMatch = paramsString.matchAll(/(\w+)=["'](.*?)["']/g)
+      for (const m of attrMatch) {
+        params[m[1]] = m[2]
+      }
+      return { name, params }
     }
-    return { name: toolName, params }
+
+    const pipeMatch = text.match(/TOOL_CALL:\s*(\w+)\s*(?:\|(.+))?/)
+    if (pipeMatch) {
+      const toolName = pipeMatch[1].trim()
+      const params: any = {}
+      if (pipeMatch[2]) {
+        pipeMatch[2].split('|').forEach(p => {
+          const parts = p.split('=')
+          if (parts.length >= 2) {
+            const k = parts[0].trim()
+            const v = parts.slice(1).join('=').trim().replace(/^["'](.*)["']$/, '$1')
+            if (k && v) params[k] = v
+          }
+        })
+      }
+      return { name: toolName, params }
+    }
+    return null
   }
 
   private async executeTool(name: string, params: any) {
@@ -296,7 +352,7 @@ ${toolList}`
   }
 
   private async callGemini(messages: any[]) {
-    return this.gemini.chat(messages, { temperature: 0.2 })
+    return this.gemini.chat(messages, { temperature: 0.1 })
   }
 
   private isUnavailableResponse(text: string) {
@@ -744,10 +800,9 @@ ${toolList}`
           return this.screenerService.getHighestVolatility(this.parseIntParam(p.limit, 10), universe)
         }
       },
-      // ── FMP Financial Statements ──────────────────────────────────────────
       {
         name: 'get_income_statement',
-        description: 'Get income statement (revenue, gross profit, EBITDA, net income, EPS). Essential for fundamental trading decisions.',
+        description: 'Get income statement (revenue, gross profit, EBITDA, net income, EPS).',
         parameters: 'ticker (req), period (opt: annual|quarter), limit (opt)',
         execute: async (p) => this.fmpService.getIncomeStatement(
           (p.ticker || '').toUpperCase(),
@@ -757,7 +812,7 @@ ${toolList}`
       },
       {
         name: 'get_balance_sheet',
-        description: 'Get balance sheet (assets, liabilities, debt, equity, cash). Use to assess financial health and leverage.',
+        description: 'Get balance sheet (assets, liabilities, debt, equity, cash).',
         parameters: 'ticker (req), period (opt: annual|quarter), limit (opt)',
         execute: async (p) => this.fmpService.getBalanceSheet(
           (p.ticker || '').toUpperCase(),
@@ -767,7 +822,7 @@ ${toolList}`
       },
       {
         name: 'get_cash_flow',
-        description: 'Get cash flow statement (operating, investing, financing cash flows, free cash flow). Critical for valuation.',
+        description: 'Get cash flow statement.',
         parameters: 'ticker (req), period (opt: annual|quarter), limit (opt)',
         execute: async (p) => this.fmpService.getCashFlowStatement(
           (p.ticker || '').toUpperCase(),
@@ -775,10 +830,9 @@ ${toolList}`
           this.parseIntParam(p.limit, 5),
         )
       },
-      // ── FMP Technical Indicators ──────────────────────────────────────────
       {
         name: 'get_technical_indicator',
-        description: 'Get technical indicator values from FMP (rsi, sma, ema, macd, bollinger, wma, dema, tema, williams, adx). Use for entry/exit timing.',
+        description: 'Get technical indicator values from FMP.',
         parameters: 'ticker (req), type (req: rsi|sma|ema|macd|bollinger|adx), period (opt)',
         execute: async (p) => this.fmpService.getTechnicalIndicators(
           (p.ticker || '').toUpperCase(),
@@ -786,39 +840,36 @@ ${toolList}`
           this.parseIntParam(p.period, 14),
         )
       },
-      // ── FMP Valuation ─────────────────────────────────────────────────────
       {
         name: 'get_dcf_valuation',
-        description: 'Get DCF (discounted cash flow) intrinsic value estimate from FMP. Compare to current price to find over/undervalued stocks.',
+        description: 'Get DCF (discounted cash flow) intrinsic value estimate from FMP.',
         parameters: 'ticker (req)',
         execute: async (p) => this.fmpService.getDcfValuation((p.ticker || '').toUpperCase())
       },
       {
         name: 'get_analyst_price_targets',
-        description: 'Get analyst price target history. Shows consensus PT, upside/downside vs current price.',
+        description: 'Get analyst price target history.',
         parameters: 'ticker (req)',
         execute: async (p) => this.fmpService.getAnalystPriceTargets((p.ticker || '').toUpperCase())
       },
-      // ── FMP Dividends & Earnings ──────────────────────────────────────────
       {
         name: 'get_dividend_history',
-        description: 'Get historical dividend payments. Use to assess dividend yield, growth rate, and payout consistency.',
+        description: 'Get historical dividend payments.',
         parameters: 'ticker (req)',
         execute: async (p) => this.fmpService.getDividendHistory((p.ticker || '').toUpperCase())
       },
       {
         name: 'get_earnings_history',
-        description: 'Get historical EPS actuals vs estimates with surprise %. Use to assess earnings consistency and beat rate.',
+        description: 'Get historical EPS actuals vs estimates.',
         parameters: 'ticker (req), limit (opt)',
         execute: async (p) => this.fmpService.getHistoricalEarnings(
           (p.ticker || '').toUpperCase(),
           this.parseIntParam(p.limit, 10),
         )
       },
-      // ── FMP SEC & Ownership ───────────────────────────────────────────────
       {
         name: 'get_sec_filings',
-        description: 'Get recent SEC filings (10-K, 10-Q, 8-K, DEF 14A). Use to find material events and regulatory disclosures.',
+        description: 'Get recent SEC filings.',
         parameters: 'ticker (req), limit (opt)',
         execute: async (p) => this.fmpService.getSecFilings(
           (p.ticker || '').toUpperCase(),
@@ -827,13 +878,13 @@ ${toolList}`
       },
       {
         name: 'get_institutional_ownership',
-        description: 'Get institutional holders (funds, ETFs, institutions) and their position sizes. Use to assess smart money flow.',
+        description: 'Get institutional holders and their position sizes.',
         parameters: 'ticker (req)',
         execute: async (p) => this.fmpService.getInstitutionalOwnership((p.ticker || '').toUpperCase())
       },
       {
         name: 'run_swarm_analysis',
-        description: 'Run parallel multi-agent swarm analysis (analyst, risk, macro, contrarian) for a specific ticker. Returns a comprehensive report with consensus recommendation.',
+        description: 'Run parallel multi-agent swarm analysis for a specific ticker.',
         parameters: 'ticker (req)',
         execute: async (p) => this.orchestrator.multiAgentAnalysis((p.ticker || '').toUpperCase())
       },
@@ -872,5 +923,3 @@ ${toolList}`
     return optionType === 'put' ? 'put' : 'call'
   }
 }
-
-
