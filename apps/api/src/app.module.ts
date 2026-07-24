@@ -51,6 +51,7 @@ import { MetricsModule } from './common/metrics/metrics.module'
 import { LlmModule } from './llm/llm.module'
 import { ScreenerModule } from './screener/screener.module'
 import { WebullModule } from './webull/webull.module'
+import { AutomatonModule } from './automaton/automaton.module'
 import { FmpModule } from './fmp/fmp.module'
 import { SectorSyncModule } from './sector-sync/sector-sync.module'
 import { SectorSyncService } from './sector-sync/sector-sync.service'
@@ -122,6 +123,7 @@ import { AuthModule } from './auth/auth.module'
     LlmModule,
     ScreenerModule,
     WebullModule,
+    AutomatonModule,
     FmpModule,
     SectorSyncModule,
     DataSourceModule,

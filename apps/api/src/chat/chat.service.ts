@@ -758,6 +758,19 @@ Synthesize all results into a professional report. Use <final_answer> tags for y
         }
       },
       {
+        name: 'place_webull_order',
+        description: 'Place a trade order on Webull (supports Limit, Market, OTOCO, trailing stops).',
+        parameters: 'account_id (req), symbol (req), action (req), order_type (req), quantity (req), price, time_in_force, aux_price',
+        execute: async (p) => this.webullService.placeOrder(p.account_id || p.accountId, p)
+      },
+      {
+        name: 'cancel_webull_order',
+        description: 'Cancel an open order on Webull.',
+        parameters: 'account_id (req), order_id (req)',
+        execute: async (p) => this.webullService.cancelOrder(p.account_id || p.accountId, p.order_id || p.orderId)
+      },
+
+      {
         name: 'python_execute',
         description: 'Execute a custom Python trading algorithm with numpy/pandas/scipy/sklearn/matplotlib. Returns stdout, stderr, and base64-encoded plots.',
         parameters: 'code (req), ticker (opt)',
