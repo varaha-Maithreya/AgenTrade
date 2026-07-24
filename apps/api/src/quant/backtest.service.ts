@@ -11,6 +11,9 @@ interface BacktestParams {
   endDate: Date
   strategy: Strategy
   initialCapital: number
+  slippage?: number // e.g., 0.001 for 0.1%
+  spread?: number // e.g., 0.0005 for 0.05%
+  commission?: number // e.g. 1.00 per trade
 }
 
 interface Trade {
@@ -71,7 +74,7 @@ export class BacktestService {
   // ─────────────────────────────────────────────
 
   async runBacktest(params: BacktestParams): Promise<BacktestResult> {
-    const { ticker, startDate, endDate, strategy, initialCapital } = params
+    const { ticker, startDate, endDate, strategy, initialCapital, slippage = 0.0, spread = 0.0, commission = 0.0 } = params
 
     if (initialCapital <= 0) {
       throw new Error('initialCapital must be positive')
@@ -87,13 +90,13 @@ export class BacktestService {
 
     switch (strategy) {
       case 'signal_follow':
-        trades = await this.runSignalFollow(ticker, startDate, endDate, initialCapital, prices)
+        trades = await this.runSignalFollow(ticker, startDate, endDate, initialCapital, prices, slippage, spread, commission)
         break
       case 'ma_cross':
-        trades = this.runMaCross(prices, initialCapital)
+        trades = this.runMaCross(prices, initialCapital, slippage, spread, commission)
         break
       case 'rsi_reversion':
-        trades = await this.runRsiReversion(ticker, startDate, endDate, prices, initialCapital)
+        trades = await this.runRsiReversion(ticker, startDate, endDate, prices, initialCapital, slippage, spread, commission)
         break
       default:
         throw new Error(`Unknown strategy: ${strategy}`)
@@ -123,6 +126,9 @@ export class BacktestService {
     endDate: Date,
     initialCapital: number,
     prices: PricePoint[],
+    slippage: number,
+    spread: number,
+    commission: number,
   ): Promise<Trade[]> {
     const signals = await this.prisma.signal.findMany({
       where: {
@@ -150,15 +156,17 @@ export class BacktestService {
       const label = signal.label.toUpperCase()
 
       if ((label === 'STRONG_BUY' || label === 'BUY') && !position) {
-        const shares = Math.floor(capital / price)
+        const shares = Number((capital / price).toFixed(4))
         if (shares > 0) {
           position = { shares, entryPrice: price, entryDate: signalDate }
           capital -= shares * price
         }
       } else if ((label === 'STRONG_SELL' || label === 'SELL') && position) {
         const holdDays = this.daysBetween(position.entryDate, signalDate)
-        const pnl = (price - position.entryPrice) * position.shares
-        const pnlPct = price > 0 ? (price - position.entryPrice) / position.entryPrice : 0
+        const entryPriceWithCosts = position.entryPrice * (1 + slippage + spread / 2);
+        const exitPriceWithCosts = price * (1 - slippage - spread / 2);
+        const pnl = (exitPriceWithCosts - entryPriceWithCosts) * position.shares - (commission * 2);
+        const pnlPct = position.entryPrice > 0 ? pnl / (position.entryPrice * position.shares) : 0
 
         trades.push({
           entryDate: position.entryDate,
@@ -181,8 +189,10 @@ export class BacktestService {
     if (position) {
       const lastPrice = prices[prices.length - 1].close
       const holdDays = this.daysBetween(position.entryDate, prices[prices.length - 1].date)
-      const pnl = (lastPrice - position.entryPrice) * position.shares
-      const pnlPct = lastPrice > 0 ? (lastPrice - position.entryPrice) / position.entryPrice : 0
+      const entryPriceWithCosts = position.entryPrice * (1 + slippage + spread / 2);
+      const exitPriceWithCosts = lastPrice * (1 - slippage - spread / 2);
+      const pnl = (exitPriceWithCosts - entryPriceWithCosts) * position.shares - (commission * 2);
+      const pnlPct = position.entryPrice > 0 ? pnl / (position.entryPrice * position.shares) : 0
 
       trades.push({
         entryDate: position.entryDate,
@@ -202,7 +212,7 @@ export class BacktestService {
 
   // ── Strategy: MA Crossover ──
 
-  private runMaCross(prices: PricePoint[], initialCapital: number): Trade[] {
+  private runMaCross(prices: PricePoint[], initialCapital: number, slippage: number, spread: number, commission: number): Trade[] {
     const closes = prices.map(p => p.close)
     const dates = prices.map(p => p.date)
 
@@ -236,7 +246,7 @@ export class BacktestService {
 
       if (crossAbove && !position) {
         const price = closes[i]
-        const shares = Math.floor(capital / price)
+        const shares = Number((capital / price).toFixed(4))
         if (shares > 0) {
           position = { shares, entryPrice: price, entryDate: dates[i], entryIndex: i }
           capital -= shares * price
@@ -244,8 +254,10 @@ export class BacktestService {
       } else if (crossBelow && position) {
         const price = closes[i]
         const holdDays = this.daysBetween(position.entryDate, dates[i])
-        const pnl = (price - position.entryPrice) * position.shares
-        const pnlPct = price > 0 ? (price - position.entryPrice) / position.entryPrice : 0
+        const entryPriceWithCosts = position.entryPrice * (1 + slippage + spread / 2);
+        const exitPriceWithCosts = price * (1 - slippage - spread / 2);
+        const pnl = (exitPriceWithCosts - entryPriceWithCosts) * position.shares - (commission * 2);
+        const pnlPct = position.entryPrice > 0 ? pnl / (position.entryPrice * position.shares) : 0
 
         trades.push({
           entryDate: position.entryDate,
@@ -268,7 +280,9 @@ export class BacktestService {
     if (position) {
       const lastPrice = closes[closes.length - 1]
       const holdDays = this.daysBetween(position.entryDate, dates[dates.length - 1])
-      const pnl = (lastPrice - position.entryPrice) * position.shares
+      const entryPriceWithCosts = position.entryPrice * (1 + slippage + spread / 2);
+      const exitPriceWithCosts = lastPrice * (1 - slippage - spread / 2);
+      const pnl = (exitPriceWithCosts - entryPriceWithCosts) * position.shares - (commission * 2);
       const pnlPct = position.entryPrice > 0 ? (lastPrice - position.entryPrice) / position.entryPrice : 0
 
       trades.push({
@@ -295,6 +309,9 @@ export class BacktestService {
     endDate: Date,
     prices: PricePoint[],
     initialCapital: number,
+    slippage: number,
+    spread: number,
+    commission: number,
   ): Promise<Trade[]> {
     // Try to get RSI from TechnicalAnalysis first
     const techData = await this.prisma.technicalAnalysis.findMany({
@@ -334,7 +351,7 @@ export class BacktestService {
 
       // Buy when RSI crosses above 30 (was oversold)
       if (prev.rsi <= 30 && curr.rsi > 30 && !position) {
-        const shares = Math.floor(capital / price)
+        const shares = Number((capital / price).toFixed(4))
         if (shares > 0) {
           position = { shares, entryPrice: price, entryDate: curr.date }
           capital -= shares * price
@@ -343,8 +360,10 @@ export class BacktestService {
       // Sell when RSI crosses above 70 (overbought)
       else if (prev.rsi <= 70 && curr.rsi > 70 && position) {
         const holdDays = this.daysBetween(position.entryDate, curr.date)
-        const pnl = (price - position.entryPrice) * position.shares
-        const pnlPct = price > 0 ? (price - position.entryPrice) / position.entryPrice : 0
+        const entryPriceWithCosts = position.entryPrice * (1 + slippage + spread / 2);
+        const exitPriceWithCosts = price * (1 - slippage - spread / 2);
+        const pnl = (exitPriceWithCosts - entryPriceWithCosts) * position.shares - (commission * 2);
+        const pnlPct = position.entryPrice > 0 ? pnl / (position.entryPrice * position.shares) : 0
 
         trades.push({
           entryDate: position.entryDate,
@@ -368,8 +387,10 @@ export class BacktestService {
       const lastRsi = rsiValues[rsiValues.length - 1]
       const lastPrice = this.findPriceOnDate(priceMap, lastRsi.date) ?? prices[prices.length - 1].close
       const holdDays = this.daysBetween(position.entryDate, lastRsi.date)
-      const pnl = (lastPrice - position.entryPrice) * position.shares
-      const pnlPct = lastPrice > 0 ? (lastPrice - position.entryPrice) / position.entryPrice : 0
+      const entryPriceWithCosts = position.entryPrice * (1 + slippage + spread / 2);
+      const exitPriceWithCosts = lastPrice * (1 - slippage - spread / 2);
+      const pnl = (exitPriceWithCosts - entryPriceWithCosts) * position.shares - (commission * 2);
+      const pnlPct = position.entryPrice > 0 ? pnl / (position.entryPrice * position.shares) : 0
 
       trades.push({
         entryDate: position.entryDate,

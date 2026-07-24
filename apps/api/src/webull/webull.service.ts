@@ -197,6 +197,67 @@ export class WebullService {
 
   // ─── Signed HTTP Helper ──────────────────────────────────────────────────
 
+
+  // ─── Order Execution APIs ────────────────────────────────────────────────
+
+  async placeOrder(accountId: string, orderParams: Record<string, any>): Promise<any> {
+    if (!(await this.isConfigured())) {
+      this.logger.warn('placeOrder: Webull credentials not configured')
+      return null
+    }
+
+    const result = await this.signedPost<{ data: any }>(
+      '/openapi/trade/order/place',
+      { account_id: accountId, ...orderParams },
+    )
+    return result?.data ?? null
+  }
+
+  async cancelOrder(accountId: string, orderId: string): Promise<any> {
+    if (!(await this.isConfigured())) {
+      this.logger.warn('cancelOrder: Webull credentials not configured')
+      return null
+    }
+
+    const result = await this.signedPost<{ data: any }>(
+      '/openapi/trade/order/cancel',
+      { account_id: accountId, order_id: orderId },
+    )
+    return result?.data ?? null
+  }
+
+  // ─── Signed POST Helper ──────────────────────────────────────────────────
+
+  private async signedPost<T>(
+    path: string,
+    body: Record<string, any> = {},
+  ): Promise<T | null> {
+    const baseUrl = await this.resolveBaseUrl()
+
+    // Retrieve optional access token (2FA or OAuth)
+    const stored = await this.auth.getStoredToken()
+    const accessToken = stored?.token
+
+    const headers = await this.signature.buildHeaders(path, {}, JSON.stringify(body), accessToken)
+
+    const config: import('axios').AxiosRequestConfig = {
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      timeout: 15_000,
+    }
+
+    try {
+      const { data } = await axios.post<T>(`${baseUrl}${path}`, body, config)
+      return data
+    } catch (err) {
+      const message = axios.isAxiosError(err)
+        ? `${err.response?.status ?? 'network'} ${JSON.stringify(err.response?.data) || err.message}`
+        : (err as Error).message
+      this.logger.warn(`Webull POST ${path} failed: ${message}`)
+      return null
+    }
+  }
+
+
   private async signedGet<T>(
     path: string,
     queryParams: Record<string, string> = {},
