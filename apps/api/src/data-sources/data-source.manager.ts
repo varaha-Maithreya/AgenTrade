@@ -31,13 +31,7 @@ export class DataSourceManager {
 
     const has = (key: string) => !!this.config.get<string>(key)
 
-    map.set(DataSourceId.WEBULL, {
-      id: DataSourceId.WEBULL,
-      name: 'Webull OpenAPI',
-      available: has('WEBULL_APP_KEY') && has('WEBULL_APP_SECRET'),
-      priority: 1,
-      capabilities: ['quotes', 'bars', 'portfolio', 'orders', 'account', 'crypto', 'futures'],
-    })
+
 
     map.set(DataSourceId.FMP, {
       id: DataSourceId.FMP,
@@ -123,7 +117,7 @@ export class DataSourceManager {
       })),
       primaryQuoteSource: this.getBestSource('quotes'),
       primaryBarSource: this.getBestSource('bars'),
-      hasAccountAccess: this.isAvailable(DataSourceId.WEBULL),
+      hasAccountAccess: false,
     }
   }
 

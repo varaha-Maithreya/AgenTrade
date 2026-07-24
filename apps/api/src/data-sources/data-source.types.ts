@@ -7,7 +7,6 @@
 
 export enum DataSourceId {
   FMP = 'fmp',              // Financial Modeling Prep (primary)
-  WEBULL = 'webull',        // Webull OpenAPI (real-time + account)
   POLYGON = 'polygon',      // Polygon.io
   FINNHUB = 'finnhub',      // Finnhub
   ALPHAVANTAGE = 'av',      // Alpha Vantage

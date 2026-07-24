@@ -50,7 +50,6 @@ import { SlowQueryInterceptor } from './common/logging/slow-query.interceptor'
 import { MetricsModule } from './common/metrics/metrics.module'
 import { LlmModule } from './llm/llm.module'
 import { ScreenerModule } from './screener/screener.module'
-import { WebullModule } from './webull/webull.module'
 import { FmpModule } from './fmp/fmp.module'
 import { SectorSyncModule } from './sector-sync/sector-sync.module'
 import { SectorSyncService } from './sector-sync/sector-sync.service'
@@ -121,7 +120,6 @@ import { AuthModule } from './auth/auth.module'
     MetricsModule,
     LlmModule,
     ScreenerModule,
-    WebullModule,
     FmpModule,
     SectorSyncModule,
     DataSourceModule,

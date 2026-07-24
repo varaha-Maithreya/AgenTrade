@@ -24,7 +24,6 @@ import { InsiderModule } from '../insider/insider.module'
 import { CausalModule } from '../causal/causal.module'
 import { FredModule } from '../ingestion/sources/fred/fred.module'
 import { SearchModule } from '../search/search.module'
-import { WebullModule } from '../webull/webull.module'
 import { DataSourceModule } from '../data-sources/data-source.module'
 import { KnowledgeModule } from '../knowledge/knowledge.module'
 import { ScreenerModule } from '../screener/screener.module'
@@ -67,7 +66,6 @@ import { OrchestratorModule } from '../orchestrator/orchestrator.module'
     CausalModule,
     FredModule,
     SearchModule,
-    WebullModule,
     DataSourceModule,
     KnowledgeModule,
     ScreenerModule,
