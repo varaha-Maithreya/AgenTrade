@@ -24,7 +24,7 @@ interface TemplateItem {
   category: string
 }
 
-const TEMPLATES: TemplateItem[] = [
+export const TEMPLATES: TemplateItem[] = [
   {
     id: 'ma-crossover',
     name: 'Moving Average Crossover',
