@@ -718,6 +718,7 @@ Synthesize all results into a professional report. Use <final_answer> tags for y
         execute: async () => this.dataSourceManager.getStatus()
       },
       {
+
         name: 'python_execute',
         description: 'Execute a custom Python trading algorithm with numpy/pandas/scipy/sklearn/matplotlib. Returns stdout, stderr, and base64-encoded plots.',
         parameters: 'code (req), ticker (opt)',

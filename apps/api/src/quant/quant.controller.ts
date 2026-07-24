@@ -283,8 +283,11 @@ export class QuantController {
     endDate: string
     strategy: 'signal_follow' | 'ma_cross' | 'rsi_reversion'
     initialCapital: number
+    slippage?: number
+    spread?: number
+    commission?: number
   }) {
-    const { ticker, startDate, endDate, strategy, initialCapital } = body
+    const { ticker, startDate, endDate, strategy, initialCapital, slippage, spread, commission } = body
 
     if (!ticker || !startDate || !endDate || !strategy) {
       return { error: 'Provide ticker, startDate, endDate, and strategy' }
