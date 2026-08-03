@@ -928,6 +928,22 @@ Synthesize all results into a professional report. Use <final_answer> tags for y
         parameters: 'ticker (req)',
         execute: async (p) => this.orchestrator.multiAgentAnalysis((p.ticker || '').toUpperCase())
       },
+      {
+        name: 'get_massive_historical_data',
+        description: 'Get 2 years of daily historical price data for a ticker from Massive.',
+        parameters: 'ticker (req)',
+        execute: async (p) => this.priceService.fetchMassiveHistory((p.ticker || '').toUpperCase())
+      },
+      {
+        name: 'trigger_nlp_training',
+        description: 'Trigger the NLP fine-tuning job for the sentiment model in the background.',
+        parameters: '',
+        execute: async () => {
+          const nlpUrl = process.env.NLP_SERVICE_URL || 'http://localhost:8000'
+          const resp = await axios.post(`${nlpUrl}/train`, {}, { timeout: 15000 })
+          return resp.data
+        }
+      },
     ]
   }
 
