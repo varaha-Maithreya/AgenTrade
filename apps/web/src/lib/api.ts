@@ -618,13 +618,22 @@ export function getPortfolioImpact(): Promise<PortfolioImpact> {
   return fetchAPI<PortfolioImpact>('/portfolio/impact')
 }
 
+export interface PortfolioImpactBreakdown {
+  ticker: string
+  name: string
+  weight: number
+  score: number
+  dayChange: number
+  label: string
+}
+
 export interface PortfolioImpact {
   totalValue: number
   dayChange: number
   dayChangePct: number
   netScore: number
   label: string
-  breakdown: any[]
+  breakdown: PortfolioImpactBreakdown[]
   topGainer: string
   topLoser: string
   riskLevel: string
