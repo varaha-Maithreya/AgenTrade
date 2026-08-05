@@ -85,30 +85,30 @@ export class SearchService implements OnModuleInit {
     
     let rawResults: any[]
     if (ticker) {
-      rawResults = await this.prisma.$queryRawUnsafe(`
+      rawResults = await this.prisma.$queryRaw`
         SELECT 
           a.id, a.title, a.summary, a.url, a."sourceName", 
           a."sentimentScore", a."eventType", a."publishedAt",
-          1 - (e.embedding <=> $1::vector) as similarity
+          1 - (e.embedding <=> ${vectorStr}::vector) as similarity
         FROM "ArticleEmbedding" e
         JOIN "Article" a ON a.id = e."articleId"
         JOIN "_ArticleToCompany" ac ON ac."A" = a.id
         JOIN "Company" c ON c.id = ac."B"
-        WHERE c.ticker = $2
+        WHERE c.ticker = ${ticker.toUpperCase()}
         ORDER BY similarity DESC
-        LIMIT $3
-      `, vectorStr, ticker.toUpperCase(), limit)
+        LIMIT ${limit}
+      `
     } else {
-      rawResults = await this.prisma.$queryRawUnsafe(`
+      rawResults = await this.prisma.$queryRaw`
         SELECT 
           a.id, a.title, a.summary, a.url, a."sourceName", 
           a."sentimentScore", a."eventType", a."publishedAt",
-          1 - (e.embedding <=> $1::vector) as similarity
+          1 - (e.embedding <=> ${vectorStr}::vector) as similarity
         FROM "ArticleEmbedding" e
         JOIN "Article" a ON a.id = e."articleId"
         ORDER BY similarity DESC
-        LIMIT $2
-      `, vectorStr, limit)
+        LIMIT ${limit}
+      `
     }
 
     return rawResults.map(r => ({
