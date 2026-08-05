@@ -1,11 +1,12 @@
 import { getMacroAnalyses, type MacroAnalysis } from '@/lib/api'
 import { MacroCard } from '@/components/macro/macro-card'
 import { MacroTrigger } from '@/components/macro/macro-trigger'
+import { MacroClient } from '@/components/macro/macro-client'
 
 export const dynamic = 'force-dynamic'
 
 export default async function MacroPage() {
-  let analyses: MacroAnalysis[]
+  let analyses: MacroAnalysis[] = []
 
   try {
     analyses = await getMacroAnalyses()
@@ -22,6 +23,8 @@ export default async function MacroPage() {
         </div>
         <MacroTrigger />
       </div>
+
+      <MacroClient />
 
       {analyses.length === 0 && (
         <div className="bg-bg-card border border-border rounded-lg p-8 text-center space-y-3">

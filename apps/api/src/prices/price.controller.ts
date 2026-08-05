@@ -107,4 +107,18 @@ export class PriceController {
     if (!t) return { preMarket: [], postMarket: [], marketState: null }
     return this.yahooService.getIntradayBars(t)
   }
+
+  @ApiOperation({ summary: 'Get 2 years of daily historical price data for a ticker from Massive' })
+  @Post('massive-history')
+  async fetchMassiveHistory(@Body() body: { ticker: string }) {
+    const ticker = (body.ticker || '').toUpperCase().trim()
+    if (!ticker) return { error: 'ticker is required' }
+    try {
+      const history = await this.priceService.fetchMassiveHistory(ticker)
+      return { ticker, history }
+    } catch (err: any) {
+      this.logger.error(`Massive history failure for ${ticker}: ${err.message}`)
+      return { error: err.message }
+    }
+  }
 }

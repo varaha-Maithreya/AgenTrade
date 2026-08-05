@@ -554,3 +554,30 @@ def execute_code(request: ExecuteRequest):
         result=result_val,
         plots=plots,
     )
+
+
+# ── Training Endpoint ────────────────────────────────────────
+
+@app.post("/train")
+def trigger_training():
+    """
+    Trigger the NLP fine-tuning job in a separate process.
+    """
+    import subprocess
+    import sys
+    try:
+        script_path = os.path.join(os.path.dirname(__file__), "finetune", "train.py")
+        if not os.path.exists(script_path):
+            return {"success": False, "error": f"Training script not found at {script_path}"}
+
+        # Run training in background so we don't block the API
+        # Output is directed to devnull to avoid hanging
+        subprocess.Popen(
+            [sys.executable, script_path],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL
+        )
+        return {"success": True, "message": "NLP fine-tuning process started in the background."}
+    except Exception as e:
+        print(traceback.format_exc())
+        return {"success": False, "error": str(e)}

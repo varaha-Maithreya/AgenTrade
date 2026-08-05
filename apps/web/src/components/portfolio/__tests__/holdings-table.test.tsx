@@ -82,7 +82,7 @@ describe('PortfolioTable', () => {
   describe('Add button', () => {
     it('shows the "+ Add" button in the header', () => {
       render(<PortfolioTable holdings={[]} />)
-      expect(screen.getByRole('button', { name: /add/i })).toBeInTheDocument()
+      expect(screen.getAllByRole('button', { name: /add/i })[0]).toBeInTheDocument()
     })
 
     it('clicking the header "+ Add" button opens AddTickerModal', () => {

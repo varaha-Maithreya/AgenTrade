@@ -84,10 +84,12 @@ export function ChatPanel() {
       {!open && (
         <button
           onClick={() => setOpen(true)}
-          className="fixed bottom-4 right-4 z-50 w-10 h-10 rounded-sm bg-ai border border-ai/40 flex items-center justify-center text-white shadow-lg hover:bg-ai/80 transition-colors"
+          className="fixed bottom-4 right-4 z-50 w-auto px-4 h-10 rounded-sm bg-ai border border-ai/40 flex items-center gap-2 justify-center text-white shadow-lg hover:bg-ai/80 transition-colors"
           title="Open AI Copilot"
+          aria-label="Open AI Chat"
         >
           <MessageSquare className="w-4 h-4" />
+          <span className="text-xs font-semibold">AI Chat</span>
           {messages.length > 0 && (
             <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-bearish text-white text-[9px] font-bold flex items-center justify-center">
               {messages.length > 9 ? '9+' : messages.length}

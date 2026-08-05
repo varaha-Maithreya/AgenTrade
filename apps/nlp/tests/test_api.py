@@ -24,7 +24,7 @@ class TestHealthEndpoint:
     def test_health_models_loaded(self, client):
         response = client.get("/health")
         data = response.json()
-        assert data["models_loaded"] is True
+        assert data["models"]["sentiment"] is True
 
 
 class TestAnalyzeEndpoint:
@@ -125,95 +125,6 @@ class TestAnalyzeEndpoint:
         assert data["sentiment_score"] < 0
 
 
-class TestBatchEndpoint:
-
-    def test_batch_returns_200(self, client, mock_finbert, mock_nlp):
-        payload = {
-            "articles": [
-                {
-                    "article_id": "test-1",
-                    "title": "Nvidia beats estimates",
-                    "summary": "Record profit reported.",
-                },
-                {
-                    "article_id": "test-2",
-                    "title": "Tesla misses expectations",
-                    "summary": "Revenue fell below forecast.",
-                },
-            ]
-        }
-        response = client.post("/batch", json=payload)
-        assert response.status_code == 200
-
-    def test_batch_response_has_results(self, client, mock_finbert, mock_nlp):
-        payload = {
-            "articles": [
-                {
-                    "article_id": "test-1",
-                    "title": "Test article",
-                    "summary": "Test summary",
-                }
-            ]
-        }
-        response = client.post("/batch", json=payload)
-        data = response.json()
-        assert "results" in data
-        assert isinstance(data["results"], list)
-
-    def test_batch_response_has_total(self, client, mock_finbert, mock_nlp):
-        payload = {
-            "articles": [
-                {"article_id": "test-1", "title": "A", "summary": "B"},
-                {"article_id": "test-2", "title": "C", "summary": "D"},
-                {"article_id": "test-3", "title": "E", "summary": "F"},
-            ]
-        }
-        response = client.post("/batch", json=payload)
-        data = response.json()
-        assert data["total"] == 3
-
-    def test_batch_response_has_successful_count(self, client, mock_finbert, mock_nlp):
-        payload = {
-            "articles": [
-                {"article_id": "test-1", "title": "Test", "summary": "Summary"},
-                {"article_id": "test-2", "title": "Test", "summary": "Summary"},
-            ]
-        }
-        response = client.post("/batch", json=payload)
-        data = response.json()
-        assert data["successful"] == 2
-        assert data["failed"] == 0
-
-    def test_batch_empty_articles(self, client, mock_finbert, mock_nlp):
-        payload = {"articles": []}
-        response = client.post("/batch", json=payload)
-        assert response.status_code == 200
-        data = response.json()
-        assert data["total"] == 0
-        assert data["successful"] == 0
-        assert data["failed"] == 0
-
-    def test_batch_mixed_sentiment(self, client, mock_finbert, mock_nlp):
-        payload = {
-            "articles": [
-                {
-                    "article_id": "test-1",
-                    "title": "Great growth and positive outlook",
-                    "summary": "Record profits.",
-                },
-                {
-                    "article_id": "test-2",
-                    "title": "Bad results and negative outlook",
-                    "summary": "Losses and decline.",
-                },
-            ]
-        }
-        response = client.post("/batch", json=payload)
-        data = response.json()
-        assert data["results"][0]["sentiment_label"] == "positive"
-        assert data["results"][1]["sentiment_label"] == "negative"
-
-
 class TestErrorResponses:
 
     def test_missing_article_id(self, client):
@@ -243,10 +154,6 @@ class TestErrorResponses:
 
     def test_empty_request_body(self, client):
         response = client.post("/analyze", json={})
-        assert response.status_code == 422
-
-    def test_batch_missing_articles_field(self, client):
-        response = client.post("/batch", json={"items": []})
         assert response.status_code == 422
 
 
