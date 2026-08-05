@@ -244,6 +244,23 @@ export class ChatController {
   }
 
   /**
+   * POST /api/chat/train-nlp
+   * Trigger the NLP fine-tuning job
+   */
+  @Post('train-nlp')
+  async triggerNlpTraining() {
+    try {
+      const nlpUrl = process.env.NLP_SERVICE_URL || 'http://localhost:8000'
+      const axios = require('axios')
+      const resp = await axios.post(`${nlpUrl}/train`, {}, { timeout: 15000 })
+      return resp.data
+    } catch (err: any) {
+      this.logger.error(`NLP training trigger failed: ${err.message}`)
+      return { error: err.message }
+    }
+  }
+
+  /**
    * POST /api/chat/benchmark/all
    * Run benchmarks for all available models.
    */

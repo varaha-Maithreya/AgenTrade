@@ -409,6 +409,52 @@ export class PriceService {
     } catch (e) {}
   }
 
+  async fetchMassiveHistory(ticker: string) {
+    const massiveKey = this.config.get('MASSIVE_API_KEY')
+    if (!massiveKey) {
+      throw new Error('MASSIVE_API_KEY is not configured')
+    }
+
+    try {
+      const end = new Date()
+      const start = new Date()
+      start.setFullYear(start.getFullYear() - 2)
+
+      const startStr = start.toISOString().split('T')[0]
+      const endStr = end.toISOString().split('T')[0]
+
+      const url = `https://api.massive.com/v2/aggs/ticker/${ticker}/range/1/day/${startStr}/${endStr}?apiKey=${massiveKey}`
+      this.logger.log(`Fetching 2-year history for ${ticker} from Massive: ${url}`)
+
+      const { data } = await axios.get(url, { timeout: 15000 })
+
+      if (data.results && data.results.length > 0) {
+        const companyId = await this.getCompanyId(ticker)
+
+        // Massive returns results in the 'results' array where:
+        // c: close, h: high, l: low, o: open, v: volume, t: timestamp
+        const candles = data.results.map((d: any) => ({
+          date: new Date(d.t).toISOString(),
+          open: d.o,
+          high: d.h,
+          low: d.l,
+          close: d.c,
+          volume: d.v,
+          changeAmt: d.c - d.o,
+          changePct: ((d.c - d.o) / d.o) * 100,
+          source: 'massive'
+        }))
+
+        await this.storeHistory(companyId, ticker, candles)
+        return candles
+      }
+      return []
+    } catch (err: any) {
+      this.logger.error(`Massive history failure for ${ticker}: ${err.message}`)
+      throw err
+    }
+  }
+
   async getLatestQuote(ticker: string) {
     return this.prisma.stockQuote.findFirst({
       where:   { ticker },
