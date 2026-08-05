@@ -145,16 +145,22 @@ export class RulesService {
       return
     }
 
-    let triggered = 0
+    const evaluationPromises = rules.map((rule) =>
+      this.evaluateRule(rule)
+        .then((shouldTrigger) => ({ rule, shouldTrigger, error: null }))
+        .catch((error) => ({ rule, shouldTrigger: false, error })),
+    )
 
-    for (const rule of rules) {
-      try {
-        const shouldTrigger = await this.evaluateRule(rule)
-        if (shouldTrigger) {
-          triggered++
-        }
-      } catch (err) {
-        this.logger.error(`Error evaluating rule ${rule.id} (${rule.name}): ${err instanceof Error ? err.message : err}`)
+    const results = await Promise.all(evaluationPromises)
+
+    let triggered = 0
+    for (const result of results) {
+      if (result.error) {
+        this.logger.error(
+          `Error evaluating rule ${result.rule.id} (${result.rule.name}): ${result.error instanceof Error ? result.error.message : result.error}`,
+        )
+      } else if (result.shouldTrigger) {
+        triggered++
       }
     }
 
@@ -526,13 +532,20 @@ export class RulesService {
       where: { isActive: true },
     })
 
+    const evaluationPromises = rules.map((rule) =>
+      this.evaluateRule(rule)
+        .then((shouldTrigger) => ({ rule, shouldTrigger, error: null }))
+        .catch((error) => ({ rule, shouldTrigger: false, error })),
+    )
+
+    const results = await Promise.all(evaluationPromises)
+
     let triggered = 0
-    for (const rule of rules) {
-      try {
-        const shouldTrigger = await this.evaluateRule(rule)
-        if (shouldTrigger) triggered++
-      } catch (err) {
-        this.logger.error(`Error evaluating rule ${rule.id}: ${err instanceof Error ? err.message : err}`)
+    for (const result of results) {
+      if (result.error) {
+        this.logger.error(`Error evaluating rule ${result.rule.id}: ${result.error instanceof Error ? result.error.message : result.error}`)
+      } else if (result.shouldTrigger) {
+        triggered++
       }
     }
 
