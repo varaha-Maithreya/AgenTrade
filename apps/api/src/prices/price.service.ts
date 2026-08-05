@@ -409,6 +409,18 @@ export class PriceService {
     } catch (e) {}
   }
 
+  async runMlPrediction(data: any[]) {
+    const nlpUrl = this.config.get('NLP_SERVICE_URL') || 'http://localhost:8000'
+    try {
+      this.logger.log(`Calling ML prediction endpoint at ${nlpUrl}/ml-predict`)
+      const res = await axios.post(`${nlpUrl}/ml-predict`, { data }, { timeout: 15000 })
+      return res.data
+    } catch (err: any) {
+      this.logger.error(`ML Prediction call failed: ${err.message}`)
+      throw err
+    }
+  }
+
   async fetchMassiveHistory(ticker: string) {
     const massiveKey = this.config.get('MASSIVE_API_KEY')
     if (!massiveKey) {

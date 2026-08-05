@@ -12,6 +12,7 @@ export function MacroClient() {
       <motion.button
         whileHover={{ scale: 1.05 }}
         whileTap={{ scale: 0.95 }}
+        transition={{ duration: 0.2, ease: "easeOut" }}
         onClick={async () => {
           setLoading(true)
           setSuccess(false)
@@ -28,7 +29,7 @@ export function MacroClient() {
             setLoading(false)
           }
         }}
-        className={`px-3 py-1.5 rounded text-sm transition-colors ${success ? 'bg-green-500/20 text-green-400' : 'bg-accent/10 text-accent hover:bg-accent/20'}`}
+        className={`px-4 py-2 rounded-md font-medium text-sm transition-colors ${success ? 'bg-green-500/20 text-green-400' : 'bg-accent/10 text-accent hover:bg-accent/20'}`}
         disabled={loading}
       >
         {loading ? (

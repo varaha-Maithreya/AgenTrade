@@ -255,3 +255,55 @@ class TestResponseFormat:
         response = client.post("/analyze", json=payload)
         data = response.json()
         assert data["error"] is None
+
+class TestBatchEndpoint:
+
+    def test_batch_analyze_returns_200(self, client, mock_finbert, mock_nlp):
+        payload = [
+            {
+                "article_id": "test-1",
+                "title": "Nvidia beats estimates",
+                "summary": "Record profit.",
+            },
+            {
+                "article_id": "test-2",
+                "title": "Apple sales decline",
+                "summary": "Revenue falls.",
+            }
+        ]
+        response = client.post("/analyze-batch", json=payload)
+        assert response.status_code == 200
+
+    def test_batch_analyze_response_is_list(self, client, mock_finbert, mock_nlp):
+        payload = [
+            {
+                "article_id": "test-1",
+                "title": "Nvidia beats estimates",
+                "summary": "Record profit.",
+            }
+        ]
+        response = client.post("/analyze-batch", json=payload)
+        data = response.json()
+        assert isinstance(data, list)
+
+    def test_batch_analyze_response_length(self, client, mock_finbert, mock_nlp):
+        payload = [
+            {
+                "article_id": "test-1",
+                "title": "Article 1",
+                "summary": "Summary 1",
+            },
+            {
+                "article_id": "test-2",
+                "title": "Article 2",
+                "summary": "Summary 2",
+            }
+        ]
+        response = client.post("/analyze-batch", json=payload)
+        data = response.json()
+        assert len(data) == 2
+
+    def test_batch_analyze_empty_list(self, client):
+        response = client.post("/analyze-batch", json=[])
+        assert response.status_code == 200
+        assert response.json() == []

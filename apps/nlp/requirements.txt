@@ -78,3 +78,4 @@ yfinance==1.2.0
 timesfm==1.2.0
 jax[cpu]
 geopy==2.4.1
+scikit-learn>=1.5.0
