@@ -240,9 +240,11 @@ export class PriceService {
       select: { id: true, ticker: true },
     })
 
-    for (const company of companies) {
-      await this.fetchDailyHistory(company.id, company.ticker)
-      await new Promise(r => setTimeout(r, 300))
+    const batchSize = 5;
+    for (let i = 0; i < companies.length; i += batchSize) {
+      const batch = companies.slice(i, i + batchSize);
+      await Promise.all(batch.map(company => this.fetchDailyHistory(company.id, company.ticker)));
+      await new Promise(r => setTimeout(r, 300));
     }
   }
 
