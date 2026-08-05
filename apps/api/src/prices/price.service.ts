@@ -13,6 +13,7 @@ export class PriceService {
   private readonly logger = new Logger(PriceService.name)
   private static readonly DAILY_COVERAGE_TOLERANCE_DAYS = 3
   private key: string
+  private companyIdCache = new Map<string, string>()
 
   constructor(
     private prisma: PrismaService,
@@ -471,10 +472,17 @@ export class PriceService {
   }
 
   private async getCompanyId(ticker: string): Promise<string> {
+    if (this.companyIdCache.has(ticker)) {
+      return this.companyIdCache.get(ticker) as string
+    }
     const c = await this.prisma.company.findUnique({
       where:  { ticker },
       select: { id: true },
     })
-    return c?.id || ''
+    const id = c?.id || ''
+    if (id) {
+      this.companyIdCache.set(ticker, id)
+    }
+    return id
   }
 }
