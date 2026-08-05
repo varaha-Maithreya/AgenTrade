@@ -13,6 +13,7 @@ export class PriceService {
   private readonly logger = new Logger(PriceService.name)
   private static readonly DAILY_COVERAGE_TOLERANCE_DAYS = 3
   private key: string
+  private tickerCache = new Map<string, string>()
 
   constructor(
     private prisma: PrismaService,
@@ -23,8 +24,15 @@ export class PriceService {
 
   async ensureTickerExists(ticker: string): Promise<string> {
     const t = ticker.toUpperCase()
+    if (this.tickerCache.has(t)) {
+      return this.tickerCache.get(t)!
+    }
+
     const existing = await this.prisma.company.findUnique({ where: { ticker: t } })
-    if (existing) return existing.id
+    if (existing) {
+      this.tickerCache.set(t, existing.id)
+      return existing.id
+    }
 
     // Upsert sector to avoid race conditions
     const sector = await this.prisma.sector.upsert({
@@ -37,12 +45,16 @@ export class PriceService {
       const company = await this.prisma.company.create({
         data: { ticker: t, name: t, sectorId: sector.id, isActive: true },
       })
+      this.tickerCache.set(t, company.id)
       return company.id
     } catch (err: any) {
       // Another concurrent call already created it — fetch and return
       if (err?.code === 'P2002') {
         const company = await this.prisma.company.findUnique({ where: { ticker: t } })
-        if (company) return company.id
+        if (company) {
+          this.tickerCache.set(t, company.id)
+          return company.id
+        }
       }
       throw err
     }
