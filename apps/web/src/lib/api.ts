@@ -290,6 +290,25 @@ export interface FundamentalData {
   lastUpdated: string
 }
 
+export interface InsiderTransaction {
+  id: string
+  ticker: string
+  companyName: string
+  insiderName: string
+  insiderTitle: string
+  relationship: string
+  transactionType: string
+  shares: number
+  price: number | null
+  totalValue: number | null
+  transactionDate: string
+  filingDate: string
+  sharesOwnedAfter: number | null
+  isOpenMarket: boolean
+  source: string
+  fetchedAt: string
+}
+
 export interface InsiderSummary {
   ticker: string
   totalBought: number
@@ -298,12 +317,12 @@ export interface InsiderSummary {
   totalSells?: number
   netPosition: number
   transactionCount: number
-  latestTransactions: any[]
+  latestTransactions: InsiderTransaction[]
   sentiment: string
   netSentiment: string
   biggestBuy?: { name: string; amount: number; shares: number; value: number }
   biggestSale?: { name: string; amount: number; shares: number; value: number }
-  transactions?: any[]
+  transactions?: InsiderTransaction[]
 }
 
 export interface TechnicalAnalysis {
@@ -503,7 +522,7 @@ export function getOverview(): Promise<OverviewData> {
   return fetchAPI<OverviewData>('/overview')
 }
 
-export function getSignals(params: { limit?: number; ticker?: string }): Promise<Signal[]> {
+export function getSignals(params: { limit?: number; ticker?: string } = {}): Promise<Signal[]> {
   const q = new URLSearchParams()
   if (params.limit) q.set('limit', String(params.limit))
   if (params.ticker) q.set('ticker', params.ticker)

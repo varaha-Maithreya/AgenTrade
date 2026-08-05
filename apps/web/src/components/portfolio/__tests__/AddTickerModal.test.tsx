@@ -26,7 +26,7 @@ describe('AddTickerModal', () => {
 
   it('renders the "Add Holding" title', () => {
     render(<AddTickerModal onClose={onClose} />)
-    expect(screen.getByText('Add Holding')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Add Holding' })).toBeInTheDocument()
   })
 
   it('shows the ticker input with NVDA placeholder', () => {
