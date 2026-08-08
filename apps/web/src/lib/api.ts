@@ -290,6 +290,25 @@ export interface FundamentalData {
   lastUpdated: string
 }
 
+export interface InsiderTransaction {
+  id: string
+  ticker: string
+  companyName: string
+  insiderName: string
+  insiderTitle: string
+  relationship: string
+  transactionType: string
+  shares: number
+  price: number | null
+  totalValue: number | null
+  transactionDate: string
+  filingDate: string
+  sharesOwnedAfter: number | null
+  isOpenMarket: boolean
+  source: string
+  fetchedAt: string
+}
+
 export interface InsiderSummary {
   ticker: string
   totalBought: number
@@ -298,12 +317,12 @@ export interface InsiderSummary {
   totalSells?: number
   netPosition: number
   transactionCount: number
-  latestTransactions: any[]
+  latestTransactions: InsiderTransaction[]
   sentiment: string
   netSentiment: string
   biggestBuy?: { name: string; amount: number; shares: number; value: number }
   biggestSale?: { name: string; amount: number; shares: number; value: number }
-  transactions?: any[]
+  transactions?: InsiderTransaction[]
 }
 
 export interface TechnicalAnalysis {
@@ -441,7 +460,7 @@ export interface RiskMetrics {
   }
   stressTests: { name: string; impact: number; estimatedLoss: number; recoveryDays: number; worstHistorical: number }[]
   recommendations: string[]
-  holdings: any[]
+  holdings: { ticker: string; weight: number; companyName: string; company: { name: string }; quantity: number | null; avgCost: number | null; pnl: number | null; dayChange?: number; currentValue?: number; totalReturn?: number }[]
 }
 
 export type RiskDashboard = RiskMetrics
@@ -503,7 +522,7 @@ export function getOverview(): Promise<OverviewData> {
   return fetchAPI<OverviewData>('/overview')
 }
 
-export function getSignals(params: { limit?: number; ticker?: string }): Promise<Signal[]> {
+export function getSignals(params: { limit?: number; ticker?: string } = {}): Promise<Signal[]> {
   const q = new URLSearchParams()
   if (params.limit) q.set('limit', String(params.limit))
   if (params.ticker) q.set('ticker', params.ticker)
@@ -618,13 +637,22 @@ export function getPortfolioImpact(): Promise<PortfolioImpact> {
   return fetchAPI<PortfolioImpact>('/portfolio/impact')
 }
 
+export interface PortfolioImpactBreakdown {
+  ticker: string
+  name: string
+  weight: number
+  score: number
+  dayChange: number
+  label: string
+}
+
 export interface PortfolioImpact {
   totalValue: number
   dayChange: number
   dayChangePct: number
   netScore: number
   label: string
-  breakdown: any[]
+  breakdown: PortfolioImpactBreakdown[]
   topGainer: string
   topLoser: string
   riskLevel: string

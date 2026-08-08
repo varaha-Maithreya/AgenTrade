@@ -6,6 +6,7 @@
 # Both together catch more companies than either alone.
 
 import spacy
+import ahocorasick
 
 from geopy.geocoders import Nominatim
 from geopy.exc import GeocoderTimedOut, GeocoderServiceError
@@ -264,6 +265,11 @@ COMPANY_ALIASES: dict[str, str] = {
 
 VALID_TICKERS = set(COMPANY_ALIASES.values())
 
+ALIAS_AUTOMATON = ahocorasick.Automaton()
+for idx, alias in enumerate(COMPANY_ALIASES.keys()):
+    ALIAS_AUTOMATON.add_word(alias, alias)
+ALIAS_AUTOMATON.make_automaton()
+
 
 def extract_entities(title: str, summary: str = "") -> list[dict]:
     """
@@ -308,25 +314,31 @@ def extract_entities(title: str, summary: str = "") -> list[dict]:
 
     # ── Method 2: Direct string matching ────────────────────
     # Check every alias directly — catches things spaCy misses
-    for alias, ticker in COMPANY_ALIASES.items():
-        if alias in text_lower:
-            if ticker not in found:
-                position = text_lower.find(alias)
-                count = text_lower.count(alias)
-                found[ticker] = {
-                    "name": alias.title(),
-                    "mention_count": count,
-                    "in_title": alias in title_lower,
-                    "first_position": position,
-                    "text_length": max(len(full_text), 1),
-                }
-            else:
-                # Already found — update if we find a higher count
-                count = text_lower.count(alias)
-                if count > found[ticker]["mention_count"]:
-                    found[ticker]["mention_count"] = count
-                if alias in title_lower:
-                    found[ticker]["in_title"] = True
+    alias_counts = {}
+    alias_first_pos = {}
+
+    for end_index, alias in ALIAS_AUTOMATON.iter(text_lower):
+        if alias not in alias_counts:
+            alias_counts[alias] = 0
+            alias_first_pos[alias] = end_index - len(alias) + 1
+        alias_counts[alias] += 1
+
+    for alias, count in alias_counts.items():
+        ticker = COMPANY_ALIASES[alias]
+        if ticker not in found:
+            found[ticker] = {
+                "name": alias.title(),
+                "mention_count": count,
+                "in_title": alias in title_lower,
+                "first_position": alias_first_pos[alias],
+                "text_length": max(len(full_text), 1),
+            }
+        else:
+            # Already found — update if we find a higher count
+            if count > found[ticker]["mention_count"]:
+                found[ticker]["mention_count"] = count
+            if alias in title_lower:
+                found[ticker]["in_title"] = True
 
     # ── Calculate relevance score ────────────────────────────
     results = []

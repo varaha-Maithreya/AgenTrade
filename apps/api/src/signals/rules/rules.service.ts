@@ -145,24 +145,18 @@ export class RulesService {
       return
     }
 
-    const evaluationPromises = rules.map((rule) =>
-      this.evaluateRule(rule)
-        .then((shouldTrigger) => ({ rule, shouldTrigger, error: null }))
-        .catch((error) => ({ rule, shouldTrigger: false, error })),
+    const results = await Promise.all(
+      rules.map(async (rule) => {
+        try {
+          return await this.evaluateRule(rule)
+        } catch (err) {
+          this.logger.error(`Error evaluating rule ${rule.id} (${rule.name}): ${err instanceof Error ? err.message : err}`)
+          return false
+        }
+      })
     )
 
-    const results = await Promise.all(evaluationPromises)
-
-    let triggered = 0
-    for (const result of results) {
-      if (result.error) {
-        this.logger.error(
-          `Error evaluating rule ${result.rule.id} (${result.rule.name}): ${result.error instanceof Error ? result.error.message : result.error}`,
-        )
-      } else if (result.shouldTrigger) {
-        triggered++
-      }
-    }
+    const triggered = results.filter((result) => result).length
 
     this.logger.log(`Rule evaluation complete: ${triggered} alert(s) triggered from ${rules.length} rule(s)`)
   }
@@ -532,22 +526,18 @@ export class RulesService {
       where: { isActive: true },
     })
 
-    const evaluationPromises = rules.map((rule) =>
-      this.evaluateRule(rule)
-        .then((shouldTrigger) => ({ rule, shouldTrigger, error: null }))
-        .catch((error) => ({ rule, shouldTrigger: false, error })),
+    const results = await Promise.all(
+      rules.map(async (rule) => {
+        try {
+          return await this.evaluateRule(rule)
+        } catch (err) {
+          this.logger.error(`Error evaluating rule ${rule.id}: ${err instanceof Error ? err.message : err}`)
+          return false
+        }
+      })
     )
 
-    const results = await Promise.all(evaluationPromises)
-
-    let triggered = 0
-    for (const result of results) {
-      if (result.error) {
-        this.logger.error(`Error evaluating rule ${result.rule.id}: ${result.error instanceof Error ? result.error.message : result.error}`)
-      } else if (result.shouldTrigger) {
-        triggered++
-      }
-    }
+    const triggered = results.filter((result) => result).length
 
     return { evaluated: rules.length, triggered }
   }

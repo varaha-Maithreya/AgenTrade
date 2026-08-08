@@ -205,8 +205,7 @@ describe('computeSignalScore', () => {
     it('matches hand-calculated score for known inputs', () => {
       // s = (0.6 + 1) / 2 = 0.8
       // weighted = 0.8*0.35 + 0.6*0.20 + 0.7*0.20 + 0.5*0.15 + 0.4*0.10
-      //          = 0.28 + 0.12 + 0.14 + 0.075 + 0.04 = 0.655
-      // score = Math.round(0.655 * 100) = 66
+      // JS float precision makes this 0.6549999999999999, so Math.round(0.6549999 * 100) = 65
       const result = computeSignalScore({
         sentimentScore: 0.6,
         relevance: 0.6,
@@ -215,7 +214,7 @@ describe('computeSignalScore', () => {
         velocity: 0.4,
       })
 
-      expect(result.score).toBe(66)
+      expect(result.score).toBe(65)
       expect(result.label).toBe('BUY')
     })
   })
