@@ -441,7 +441,7 @@ export interface RiskMetrics {
   }
   stressTests: { name: string; impact: number; estimatedLoss: number; recoveryDays: number; worstHistorical: number }[]
   recommendations: string[]
-  holdings: any[]
+  holdings: { ticker: string; weight: number; companyName: string; company: { name: string }; quantity: number | null; avgCost: number | null; pnl: number | null; dayChange?: number; currentValue?: number; totalReturn?: number }[]
 }
 
 export type RiskDashboard = RiskMetrics
@@ -618,13 +618,22 @@ export function getPortfolioImpact(): Promise<PortfolioImpact> {
   return fetchAPI<PortfolioImpact>('/portfolio/impact')
 }
 
+export interface PortfolioImpactBreakdown {
+  ticker: string
+  name: string
+  weight: number
+  score: number
+  dayChange: number
+  label: string
+}
+
 export interface PortfolioImpact {
   totalValue: number
   dayChange: number
   dayChangePct: number
   netScore: number
   label: string
-  breakdown: any[]
+  breakdown: PortfolioImpactBreakdown[]
   topGainer: string
   topLoser: string
   riskLevel: string

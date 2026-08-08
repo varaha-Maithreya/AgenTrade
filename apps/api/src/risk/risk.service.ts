@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { PrismaService } from '../prisma/prisma.service'
+import { Prisma } from '@prisma/client'
 
 /**
  * Advanced Risk Management Engine — institutional-grade risk analytics.
@@ -201,7 +202,7 @@ export class RiskService {
     }
   }
 
-  private analyzeConcentration(holdings: any[]) {
+  private analyzeConcentration(holdings: { ticker: string; weight: number | Prisma.Decimal; company?: { sector?: { name: string } } }[]) {
     const sorted = [...holdings].sort((a, b) => Number(b.weight) - Number(a.weight))
     const top1 = sorted[0] ? Number(sorted[0].weight) * 100 : 0
     const top3 = sorted.slice(0, 3).reduce((a, h) => a + Number(h.weight), 0) * 100
@@ -219,7 +220,7 @@ export class RiskService {
     }
   }
 
-  private analyzeSectorExposure(holdings: any[]) {
+  private analyzeSectorExposure(holdings: { ticker: string; weight: number | Prisma.Decimal; company?: { sector?: { name: string } } }[]) {
     const sectorWeights: Record<string, number> = {}
     for (const h of holdings) {
       const sector = h.company?.sector?.name || 'Unknown'
