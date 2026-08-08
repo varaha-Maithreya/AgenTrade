@@ -421,7 +421,7 @@ export class ScreenerService {
   // Analyst picks � our own multi-factor scores. DB is the correct source here.
   async getAnalystPicks(limit = 10): Promise<ScreenerRow[]> {
     try {
-      const scores = await this.prisma.$queryRawUnsafe<
+      const scores = await this.prisma.$queryRaw<
         Array<{
           ticker:     string
           name:       string
@@ -433,8 +433,7 @@ export class ScreenerService {
           changePct:  number
           marketCap:  number | null
         }>
-      >(
-        `
+      >`
         SELECT DISTINCT ON (mf.ticker)
           mf.ticker,
           c.name,
@@ -457,7 +456,7 @@ export class ScreenerService {
         WHERE mf."finalLabel" IN ('STRONG_BUY', 'BUY')
         ORDER BY mf.ticker, mf."computedAt" DESC
         `
-      )
+
       return scores
         .sort((a, b) => b.finalScore - a.finalScore)
         .slice(0, limit)
