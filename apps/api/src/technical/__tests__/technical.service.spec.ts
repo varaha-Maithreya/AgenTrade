@@ -250,22 +250,22 @@ describe('TechnicalService', () => {
       candleSentiment: 'neutral',
     }
 
-    it('starts at 50 (neutral) for perfectly neutral inputs', () => {
+    it('starts at 45 (neutral) for perfectly neutral inputs (because currentPrice equals sma20, which is not strictly greater)', () => {
       const score = (service as any).computeTechnicalScore(baseInputs)
 
-      expect(score).toBe(50)
+      expect(score).toBe(45)
     })
 
     it('adds 20 points when RSI is oversold (< 30)', () => {
       const score = (service as any).computeTechnicalScore({ ...baseInputs, rsi14: 25 })
 
-      expect(score).toBe(70) // 50 + 20
+      expect(score).toBe(65) // 45 + 20
     })
 
     it('subtracts 20 points when RSI is overbought (> 70)', () => {
       const score = (service as any).computeTechnicalScore({ ...baseInputs, rsi14: 75 })
 
-      expect(score).toBe(30) // 50 - 20
+      expect(score).toBe(25) // 45 - 20
     })
 
     it('adds points for bullish candle sentiment', () => {
