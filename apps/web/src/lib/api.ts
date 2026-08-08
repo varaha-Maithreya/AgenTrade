@@ -441,7 +441,7 @@ export interface RiskMetrics {
   }
   stressTests: { name: string; impact: number; estimatedLoss: number; recoveryDays: number; worstHistorical: number }[]
   recommendations: string[]
-  holdings: any[]
+  holdings: { ticker: string; weight: number; companyName: string; company: { name: string }; quantity: number | null; avgCost: number | null; pnl: number | null; dayChange?: number; currentValue?: number; totalReturn?: number }[]
 }
 
 export type RiskDashboard = RiskMetrics
