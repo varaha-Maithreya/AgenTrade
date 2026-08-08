@@ -31,6 +31,7 @@ vi.mock('@/lib/utils', () => ({
 
 const mockHolding: PortfolioHolding = {
   ticker: 'AAPL',
+  companyName: 'Apple Inc.',
   weight: 0.1,
   quantity: 10,
   avgCost: 150,
