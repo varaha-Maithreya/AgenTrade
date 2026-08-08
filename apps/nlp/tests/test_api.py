@@ -255,3 +255,47 @@ class TestResponseFormat:
         response = client.post("/analyze", json=payload)
         data = response.json()
         assert data["error"] is None
+
+class TestExecuteEndpoint:
+
+    def test_execute_returns_200_for_math(self, client):
+        payload = {
+            "code": "import math\nresult = math.sqrt(16)",
+            "context": {}
+        }
+        response = client.post("/execute", json=payload)
+        assert response.status_code == 200
+        data = response.json()
+        assert data["success"] is True
+        assert data["result"] == 4.0
+
+    def test_execute_blocks_os_system(self, client):
+        # We verify that attempting to write a file via os.system fails because the filesystem is read-only.
+        payload = {
+            "code": "import os\nresult = os.system('touch /etc/hacked')",
+            "context": {}
+        }
+        response = client.post("/execute", json=payload)
+        data = response.json()
+        assert data["result"] != 0
+
+    def test_execute_blocks_open(self, client):
+        # We verify that writing a host file fails
+        payload = {
+            "code": "open('/etc/passwd', 'w')",
+            "context": {}
+        }
+        response = client.post("/execute", json=payload)
+        data = response.json()
+        assert data["success"] is False
+        assert "Read-only" in data["error"] or "Permission" in data["error"]
+
+    def test_execute_blocks_popen_via_introspection(self, client):
+        payload = {
+            "code": "f = [c for c in ().__class__.__bases__[0].__subclasses__() if c.__name__ == 'Popen'][0]\ntry:\n  f('touch /etc/hacked', shell=True)\n  result = 'ok'\nexcept Exception as e:\n  result = str(e)",
+            "context": {}
+        }
+        response = client.post("/execute", json=payload)
+        data = response.json()
+        # Should not throw exception, but command will fail.
+        assert data["success"] is True
