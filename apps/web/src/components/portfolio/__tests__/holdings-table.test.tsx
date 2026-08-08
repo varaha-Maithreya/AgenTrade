@@ -36,6 +36,7 @@ const mockHolding: PortfolioHolding = {
   quantity: 10,
   avgCost: 150,
   company: { name: 'Apple Inc.' },
+  companyName: 'Apple Inc.',
   currentPrice: 175,
   pnl: 250,
 }
