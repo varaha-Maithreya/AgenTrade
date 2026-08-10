@@ -59,6 +59,8 @@ import { CorrelationMiddleware } from './common/logging/correlation.middleware'
 import { Neo4jModule } from './neo4j/neo4j.module'
 import { KnowledgeModule } from './knowledge/knowledge.module'
 import { AuthModule } from './auth/auth.module'
+import { SwarmCoordinatorService } from './agents/swarm-coordinator.service'
+import { TradingLoopWorker } from './workers/trading-loop.worker'
 
 @Module({
   imports: [
@@ -133,6 +135,8 @@ import { AuthModule } from './auth/auth.module'
     { provide: APP_FILTER, useClass: GlobalExceptionFilter },
     { provide: APP_INTERCEPTOR, useClass: SlowQueryInterceptor },
     { provide: APP_INTERCEPTOR, useClass: CorrelationInterceptor },
+    SwarmCoordinatorService,
+    TradingLoopWorker,
   ],
 })
 export class AppModule {

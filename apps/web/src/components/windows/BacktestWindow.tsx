@@ -23,6 +23,27 @@ export function BacktestWindow({ initialTicker }: Props) {
   const [history, setHistory] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [massiveLoading, setMassiveLoading] = useState(false)
+
+  const loadMassiveHistory = async () => {
+    if (!ticker || massiveLoading) return
+    setMassiveLoading(true)
+    try {
+      const res = await fetch('/api/prices/massive-history', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ticker: ticker })
+      })
+      const respData = await res.json()
+      if (respData?.history && Array.isArray(respData.history)) {
+        setHistory(respData.history)
+      }
+    } catch (err) {
+      console.error(err)
+    } finally {
+      setMassiveLoading(false)
+    }
+  }
 
   useEffect(() => {
     loadHistory()
@@ -125,13 +146,23 @@ export function BacktestWindow({ initialTicker }: Props) {
           </div>
         </div>
 
-        <button 
-          onClick={runBacktest}
-          disabled={loading}
-          className="w-full bg-accent hover:bg-accent/80 disabled:opacity-50 text-white font-black py-2 rounded-sm text-[10px] uppercase tracking-widest transition-all active:scale-95 shadow-[0_0_15px_rgba(79,110,247,0.3)]"
-        >
-          {loading ? <Loader2 className="animate-spin mx-auto" size={14} /> : 'Execute Simulation'}
-        </button>
+        <div className="flex gap-2">
+          <button
+            onClick={runBacktest}
+            disabled={loading}
+            className="flex-1 bg-accent hover:bg-accent/80 disabled:opacity-50 text-white font-black py-2 rounded-sm text-[10px] uppercase tracking-widest transition-all active:scale-95 shadow-[0_0_15px_rgba(79,110,247,0.3)]"
+          >
+            {loading ? <Loader2 className="animate-spin mx-auto" size={14} /> : 'Execute Simulation'}
+          </button>
+
+          <button
+            onClick={loadMassiveHistory}
+            disabled={massiveLoading}
+            className="flex-1 bg-bg-tertiary border border-border hover:bg-bg-hover disabled:opacity-50 text-text-primary font-black py-2 rounded-sm text-[10px] uppercase tracking-widest transition-colors"
+          >
+            {massiveLoading ? <Loader2 className="animate-spin mx-auto" size={14} /> : 'Load 2-Year History (Massive)'}
+          </button>
+        </div>
 
         <div className="flex-1 overflow-hidden flex flex-col">
           <h3 className="text-[9px] font-black uppercase tracking-widest text-text-disabled mb-3 flex items-center gap-2 border-b border-white/5 pb-2">

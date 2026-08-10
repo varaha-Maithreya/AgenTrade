@@ -17,6 +17,7 @@ describe('ChatPanel', () => {
         json: () => Promise.resolve({ response: 'AI reply', toolsUsed: [] }),
       }),
     )
+    window.HTMLElement.prototype.scrollIntoView = vi.fn()
   })
 
   it('renders the toggle button on the right edge', () => {

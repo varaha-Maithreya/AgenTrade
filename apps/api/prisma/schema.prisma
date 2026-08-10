@@ -997,3 +997,21 @@ model OutboundSendAudit {
   @@index([groupId, queuedAt])
   @@index([status, queuedAt])
 }
+
+// ─────────────────────────────────────────────────────────────
+// AUTOMATON MEMORY (EPISODIC LEARNING LOOP)
+// ─────────────────────────────────────────────────────────────
+model AutomatonMemory {
+  id          String   @id @default(uuid())
+  tradeId     String?  // Reference to a specific trade if applicable
+  agentId     String   // E.g., PETER_LYNCH, BENJAMIN_GRAHAM
+  context     String   // Market data at the time of execution
+  transcript  String   // The debate transcript that led to the trade
+  outcome     String   // The outcome (e.g., hit take-profit, hit stop-loss)
+  lesson      String   // The "Lesson Learned" derived by the agent
+  embedding   String   // Vector representation of the lesson for future retrieval
+  createdAt   DateTime @default(now())
+
+  @@index([agentId])
+  @@index([tradeId])
+}

@@ -13,6 +13,8 @@ export class PriceService {
   private readonly logger = new Logger(PriceService.name)
   private static readonly DAILY_COVERAGE_TOLERANCE_DAYS = 3
   private key: string
+  private tickerCache = new Map<string, string>()
+  private companyIdCache = new Map<string, string>()
 
   constructor(
     private prisma: PrismaService,
@@ -23,8 +25,15 @@ export class PriceService {
 
   async ensureTickerExists(ticker: string): Promise<string> {
     const t = ticker.toUpperCase()
+    if (this.tickerCache.has(t)) {
+      return this.tickerCache.get(t)!
+    }
+
     const existing = await this.prisma.company.findUnique({ where: { ticker: t } })
-    if (existing) return existing.id
+    if (existing) {
+      this.tickerCache.set(t, existing.id)
+      return existing.id
+    }
 
     // Upsert sector to avoid race conditions
     const sector = await this.prisma.sector.upsert({
@@ -37,12 +46,16 @@ export class PriceService {
       const company = await this.prisma.company.create({
         data: { ticker: t, name: t, sectorId: sector.id, isActive: true },
       })
+      this.tickerCache.set(t, company.id)
       return company.id
     } catch (err: any) {
       // Another concurrent call already created it — fetch and return
       if (err?.code === 'P2002') {
         const company = await this.prisma.company.findUnique({ where: { ticker: t } })
-        if (company) return company.id
+        if (company) {
+          this.tickerCache.set(t, company.id)
+          return company.id
+        }
       }
       throw err
     }
@@ -159,76 +172,102 @@ export class PriceService {
     let succeeded = 0
     let fallbacks = 0
 
-    for (const company of companies) {
+    const batchSize = 50
+    for (let i = 0; i < companies.length; i += batchSize) {
+      const batch = companies.slice(i, i + batchSize)
+      const tickers = batch.map(c => c.ticker).join(',')
+
+      let fmpQuotes: any[] = []
       try {
-        let quote: any
+        if (this.key) {
+          const { data } = await axios.get(`https://financialmodelingprep.com/api/v3/quote/${tickers}`, {
+            params:  { apikey: this.key },
+            timeout: 10000,
+          })
+          fmpQuotes = Array.isArray(data) ? data : (data ? [data] : [])
+        }
+      } catch (fmpErr) {
+        this.logger.warn(`FMP batch quote failure: ${(fmpErr as any).message}`)
+      }
+
+      const quoteMap = new Map(fmpQuotes.map(q => [q.symbol?.toUpperCase(), q]))
+
+      const insertData: any[] = []
+
+      for (const company of batch) {
+        let quote = quoteMap.get(company.ticker.toUpperCase())
         let source = 'fmp'
 
-        try {
-          if (this.key) {
-            const { data } = await axios.get(`https://financialmodelingprep.com/api/v3/quote/${company.ticker}`, {
-              params:  { apikey: this.key },
-              timeout: 5000,
-            })
-            quote = Array.isArray(data) ? data[0] : data
-          }
-        } catch (fmpErr) {
-          // fallback handles it
-        }
-
         if (!quote || !quote.price) {
-          const gQuote = await scrapeGoogleQuote(company.ticker)
-          if (gQuote) {
-            quote = {
-              price: gQuote.price,
-              change: gQuote.change,
-              changesPercentage: gQuote.changePercent,
-              open: gQuote.price,
-              dayHigh: gQuote.price,
-              dayLow: gQuote.price,
-              previousClose: gQuote.price - gQuote.change,
+          try {
+            const gQuote = await scrapeGoogleQuote(company.ticker)
+            if (gQuote) {
+              quote = {
+                price: gQuote.price,
+                change: gQuote.change,
+                changesPercentage: gQuote.changePercent,
+                open: gQuote.price,
+                dayHigh: gQuote.price,
+                dayLow: gQuote.price,
+                previousClose: gQuote.price - gQuote.change,
+              }
+              source = 'google_finance'
+              fallbacks++
             }
-            source = 'google_finance'
-            fallbacks++
+          } catch (err: any) {
+            this.logger.warn(`Fallback quote failure for ${company.ticker}: ${err.message}`)
           }
         }
 
         if (!quote || !quote.price) continue
 
-        const batchPrevClose = quote.previousClose || quote.price
-        const batchRawChangePct = quote.changesPercentage
-        const batchChangePct = (batchRawChangePct != null && batchRawChangePct !== 0)
-          ? batchRawChangePct
-          : (batchPrevClose && batchPrevClose !== 0 ? ((quote.price - batchPrevClose) / batchPrevClose) * 100 : 0)
-        await this.prisma.stockQuote.create({
-          data: {
-            companyId:    company.id,
-            ticker:       company.ticker,
-            price:        quote.price,
-            open:         quote.open         || quote.price,
-            high:         quote.dayHigh      || quote.price,
-            low:          quote.dayLow       || quote.price,
-            prevClose:    batchPrevClose,
-            change:       quote.change        || 0,
-            changePct:    batchChangePct,
-            volume:       quote.volume        || null,
-            avgVolume:    quote.avgVolume      || null,
-            marketCap:    quote.marketCap      || null,
-            week52High:   quote.yearHigh       || null,
-            week52Low:    quote.yearLow        || null,
-            preMarketPrice:  quote.preMarketPrice  || null,
-            afterHoursPrice: quote.afterHoursPrice || null,
-            isExtendedHours: Boolean(quote.isPreMarket || quote.isPostMarket),
-            source:       source,
-            isMarketOpen: true,
-          },
+        const prevClose = quote.previousClose || quote.price
+        const rawChangePct = quote.changesPercentage
+        const derivedChangePct = (rawChangePct != null && rawChangePct !== 0)
+          ? rawChangePct
+          : (prevClose && prevClose !== 0 ? ((quote.price - prevClose) / prevClose) * 100 : 0)
+
+        insertData.push({
+          companyId:       company.id,
+          ticker:          company.ticker,
+          price:           quote.price,
+          open:            quote.open         || quote.price,
+          high:            quote.dayHigh      || quote.price,
+          low:             quote.dayLow       || quote.price,
+          prevClose:       prevClose,
+          change:          quote.change        || 0,
+          changePct:       derivedChangePct,
+          volume:          quote.volume        || null,
+          avgVolume:       quote.avgVolume      || null,
+          marketCap:       quote.marketCap      || null,
+          week52High:      quote.yearHigh       || null,
+          week52Low:       quote.yearLow        || null,
+          preMarketPrice:  quote.preMarketPrice  || null,
+          afterHoursPrice: quote.afterHoursPrice || null,
+          isExtendedHours: Boolean(quote.isPreMarket || quote.isPostMarket),
+          source:          source,
+          isMarketOpen:    true,
         })
-        succeeded++
+      }
+
+      if (insertData.length > 0) {
+        try {
+          await this.prisma.stockQuote.createMany({
+            data: insertData,
+            skipDuplicates: true
+          })
+          succeeded += insertData.length
+        } catch (err: any) {
+          this.logger.warn(`Batch insert failure: ${err.message}`)
+        }
+      }
+
+      // Delay briefly to avoid hitting rate limits when paginating many batches
+      if (i + batchSize < companies.length) {
         await new Promise(r => setTimeout(r, 200))
-      } catch (err: any) {
-        this.logger.warn(`Quote failure for ${company.ticker}: ${err.message}`)
       }
     }
+
     this.logger.log(`Quotes refreshed — ${succeeded}/${companies.length} (Fallbacks: ${fallbacks})`)
   }
 
@@ -240,9 +279,11 @@ export class PriceService {
       select: { id: true, ticker: true },
     })
 
-    for (const company of companies) {
-      await this.fetchDailyHistory(company.id, company.ticker)
-      await new Promise(r => setTimeout(r, 300))
+    const batchSize = 5;
+    for (let i = 0; i < companies.length; i += batchSize) {
+      const batch = companies.slice(i, i + batchSize);
+      await Promise.all(batch.map(company => this.fetchDailyHistory(company.id, company.ticker)));
+      await new Promise(r => setTimeout(r, 300));
     }
   }
 
@@ -409,6 +450,52 @@ export class PriceService {
     } catch (e) {}
   }
 
+  async fetchMassiveHistory(ticker: string) {
+    const massiveKey = this.config.get('MASSIVE_API_KEY')
+    if (!massiveKey) {
+      throw new Error('MASSIVE_API_KEY is not configured')
+    }
+
+    try {
+      const end = new Date()
+      const start = new Date()
+      start.setFullYear(start.getFullYear() - 2)
+
+      const startStr = start.toISOString().split('T')[0]
+      const endStr = end.toISOString().split('T')[0]
+
+      const url = `https://api.massive.com/v2/aggs/ticker/${ticker}/range/1/day/${startStr}/${endStr}?apiKey=${massiveKey}`
+      this.logger.log(`Fetching 2-year history for ${ticker} from Massive: ${url}`)
+
+      const { data } = await axios.get(url, { timeout: 15000 })
+
+      if (data.results && data.results.length > 0) {
+        const companyId = await this.getCompanyId(ticker)
+
+        // Massive returns results in the 'results' array where:
+        // c: close, h: high, l: low, o: open, v: volume, t: timestamp
+        const candles = data.results.map((d: any) => ({
+          date: new Date(d.t).toISOString(),
+          open: d.o,
+          high: d.h,
+          low: d.l,
+          close: d.c,
+          volume: d.v,
+          changeAmt: d.c - d.o,
+          changePct: ((d.c - d.o) / d.o) * 100,
+          source: 'massive'
+        }))
+
+        await this.storeHistory(companyId, ticker, candles)
+        return candles
+      }
+      return []
+    } catch (err: any) {
+      this.logger.error(`Massive history failure for ${ticker}: ${err.message}`)
+      throw err
+    }
+  }
+
   async getLatestQuote(ticker: string) {
     return this.prisma.stockQuote.findFirst({
       where:   { ticker },
@@ -425,10 +512,17 @@ export class PriceService {
   }
 
   private async getCompanyId(ticker: string): Promise<string> {
+    if (this.companyIdCache.has(ticker)) {
+      return this.companyIdCache.get(ticker) as string
+    }
     const c = await this.prisma.company.findUnique({
       where:  { ticker },
       select: { id: true },
     })
-    return c?.id || ''
+    const id = c?.id || ''
+    if (id) {
+      this.companyIdCache.set(ticker, id)
+    }
+    return id
   }
 }

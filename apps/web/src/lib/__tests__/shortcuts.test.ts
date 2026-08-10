@@ -11,8 +11,14 @@ describe('useKeyboardShortcuts', () => {
     vi.useRealTimers()
   })
 
-  const triggerKey = (key: string, options: KeyboardEventInit = {}) => {
-    window.dispatchEvent(new KeyboardEvent('keydown', { key, ...options }))
+  const triggerKey = (key: string, options: KeyboardEventInit = {}, target?: EventTarget) => {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, ...options })
+    Object.defineProperty(event, 'target', { value: target || document.body, enumerable: true })
+    if (target) {
+      target.dispatchEvent(event)
+    } else {
+      window.dispatchEvent(event)
+    }
   }
 
   describe('modal toggle', () => {
@@ -104,7 +110,7 @@ describe('useKeyboardShortcuts', () => {
       const input = document.createElement('input')
       document.body.appendChild(input)
       input.focus()
-      act(() => triggerKey('t', { target: input }))
+      act(() => triggerKey('t', {}, input))
       expect(handlers.t).not.toHaveBeenCalled()
       document.body.removeChild(input)
     })
@@ -115,7 +121,7 @@ describe('useKeyboardShortcuts', () => {
       const textarea = document.createElement('textarea')
       document.body.appendChild(textarea)
       textarea.focus()
-      act(() => triggerKey('t', { target: textarea }))
+      act(() => triggerKey('t', {}, textarea))
       expect(handlers.t).not.toHaveBeenCalled()
       document.body.removeChild(textarea)
     })

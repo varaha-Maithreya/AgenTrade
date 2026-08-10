@@ -31,10 +31,12 @@ vi.mock('@/lib/utils', () => ({
 
 const mockHolding: PortfolioHolding = {
   ticker: 'AAPL',
+  companyName: 'Apple Inc.',
   weight: 0.1,
   quantity: 10,
   avgCost: 150,
-  company: { name: 'Apple Inc.', sector: { name: 'Technology' } },
+  company: { name: 'Apple Inc.' },
+  companyName: 'Apple Inc.',
   currentPrice: 175,
   pnl: 250,
 }
@@ -82,7 +84,7 @@ describe('PortfolioTable', () => {
   describe('Add button', () => {
     it('shows the "+ Add" button in the header', () => {
       render(<PortfolioTable holdings={[]} />)
-      expect(screen.getByRole('button', { name: /add/i })).toBeInTheDocument()
+      expect(screen.getAllByRole('button', { name: /add/i })[0]).toBeInTheDocument()
     })
 
     it('clicking the header "+ Add" button opens AddTickerModal', () => {

@@ -415,142 +415,194 @@ def _safe_import(name, *args, **kwargs):
         raise ImportError(f"Import of '{name}' is not allowed. Allowed: {', '.join(sorted(ALLOWED_MODULES))}")
     return __builtins__.__import__(name, *args, **kwargs) if hasattr(__builtins__, '__import__') else __import__(name, *args, **kwargs)
 
-def _build_sandbox(context: dict) -> dict:
-    """Build a restricted globals dict for code execution."""
-    import builtins as _builtins
-
-    safe_builtins = {
-        k: v for k, v in _builtins.__dict__.items()
-        if k not in BLOCKED_BUILTINS
-    }
-    safe_builtins["__import__"] = _safe_import
-
-    sandbox = {"__builtins__": safe_builtins}
-
-    # Pre-import allowed libraries
-    sandbox["np"] = np
-    sandbox["numpy"] = np
-    sandbox["pd"] = pd
-    sandbox["pandas"] = pd
-    import json as _json
-    import math as _math
-    import statistics as _statistics
-    import datetime as _datetime
-    sandbox["json"] = _json
-    sandbox["math"] = _math
-    sandbox["statistics"] = _statistics
-    sandbox["datetime"] = _datetime
-
-    try:
-        import scipy
-        sandbox["scipy"] = scipy
-    except ImportError:
-        pass
-    try:
-        import sklearn
-        sandbox["sklearn"] = sklearn
-    except ImportError:
-        pass
-    try:
-        import matplotlib
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-        sandbox["matplotlib"] = matplotlib
-        sandbox["plt"] = plt
-    except ImportError:
-        pass
-
-    # Inject user context
-    sandbox["context"] = context
-    for k, v in context.items():
-        sandbox[k] = v
-
-    return sandbox
-
-def _capture_plots() -> list[str]:
-    """Capture all open matplotlib figures as base64 PNGs."""
-    plots = []
-    try:
-        import matplotlib.pyplot as plt
-        import base64
-        from io import BytesIO
-
-        for fig_num in plt.get_fignums():
-            fig = plt.figure(fig_num)
-            buf = BytesIO()
-            fig.savefig(buf, format="png", dpi=100, bbox_inches="tight", facecolor="#1a1a2e")
-            buf.seek(0)
-            plots.append(base64.b64encode(buf.read()).decode("utf-8"))
-            buf.close()
-        plt.close("all")
-    except ImportError:
-        pass
-    return plots
-
 @app.post("/execute", response_model=ExecuteResponse)
 def execute_code(request: ExecuteRequest):
-    """Execute user Python code in a sandboxed environment with a 30s timeout."""
-    import signal
+    """Execute user Python code in a sandboxed environment using Bubblewrap (bwrap)."""
     import io
     import sys
-    import threading
+    import json
+    import subprocess
+    import tempfile
+    import os
 
     if not request.code or not request.code.strip():
         return ExecuteResponse(success=False, error="No code provided")
 
-    # Close any leftover figures
+    # Close any leftover figures in parent
     try:
         import matplotlib.pyplot as plt
         plt.close("all")
     except ImportError:
         pass
 
-    sandbox = _build_sandbox(request.context)
-    stdout_capture = io.StringIO()
-    stderr_capture = io.StringIO()
-    exec_result = {"value": None, "error": None}
+    user_code = request.code
+    context = request.context
 
-    def _run():
-        old_stdout, old_stderr = sys.stdout, sys.stderr
+    with tempfile.TemporaryDirectory() as temp_dir:
+        input_data = {
+            "code": user_code,
+            "context": context
+        }
+
+        input_file_path = os.path.join(temp_dir, "input.json")
+        with open(input_file_path, "w") as f:
+            json.dump(input_data, f)
+
+        output_file_path = os.path.join(temp_dir, "output.json")
+
+        sandbox_script = f"""
+import sys
+import io
+import json
+import base64
+
+try:
+    with open('/tmp/sandbox/input.json', 'r') as f:
+        data = json.load(f)
+except Exception as e:
+    sys.exit(1)
+
+user_code = data['code']
+context = data['context']
+
+sandbox = {{"__builtins__": __builtins__}}
+for k, v in context.items():
+    sandbox[k] = v
+
+try:
+    import numpy as np
+    import pandas as pd
+    import math
+    import statistics
+    import datetime
+    sandbox['np'] = np
+    sandbox['numpy'] = np
+    sandbox['pd'] = pd
+    sandbox['pandas'] = pd
+    sandbox['math'] = math
+    sandbox['statistics'] = statistics
+    sandbox['datetime'] = datetime
+except ImportError:
+    pass
+
+stdout_capture = io.StringIO()
+stderr_capture = io.StringIO()
+exec_result = {{"value": None, "error": None}}
+
+old_stdout, old_stderr = sys.stdout, sys.stderr
+try:
+    sys.stdout = stdout_capture
+    sys.stderr = stderr_capture
+
+    exec(compile(user_code, "<user_script>", "exec"), sandbox)
+
+    if "result" in sandbox and sandbox["result"] is not sandbox.get("__builtins__"):
+        exec_result["value"] = sandbox["result"]
+except Exception as e:
+    exec_result["error"] = f"{{type(e).__name__}}: {{e}}"
+finally:
+    sys.stdout = old_stdout
+    sys.stderr = old_stderr
+
+plots = []
+try:
+    import matplotlib.pyplot as plt
+    from io import BytesIO
+    for fig_num in plt.get_fignums():
+        fig = plt.figure(fig_num)
+        buf = BytesIO()
+        fig.savefig(buf, format="png", dpi=100, bbox_inches="tight", facecolor="#1a1a2e")
+        buf.seek(0)
+        plots.append(base64.b64encode(buf.read()).decode("utf-8"))
+        buf.close()
+    plt.close("all")
+except Exception:
+    pass
+
+result_val = exec_result["value"]
+try:
+    json.dumps(result_val)
+except (TypeError, ValueError, Exception):
+    result_val = str(result_val) if result_val is not None else None
+
+output_data = {{
+    "success": exec_result["error"] is None,
+    "output": stdout_capture.getvalue(),
+    "error": exec_result["error"] or (stderr_capture.getvalue() if stderr_capture.getvalue() else None),
+    "result": result_val,
+    "plots": plots
+}}
+
+with open('/tmp/sandbox/output.json', 'w') as f:
+    json.dump(output_data, f)
+"""
+
+        script_file_path = os.path.join(temp_dir, "script.py")
+        with open(script_file_path, "w") as f:
+            f.write(sandbox_script)
+
+        # Bubblewrap command
+        bwrap_cmd = [
+            "bwrap",
+            "--ro-bind", "/", "/",
+            "--dev", "/dev",
+            "--tmpfs", "/tmp",
+            "--bind", temp_dir, "/tmp/sandbox",
+            "--unshare-all",
+            "--die-with-parent",
+            "--new-session",
+            "--chdir", "/tmp/sandbox",
+            sys.executable, "/tmp/sandbox/script.py"
+        ]
+
         try:
-            sys.stdout = stdout_capture
-            sys.stderr = stderr_capture
-            exec(compile(request.code, "<user_script>", "exec"), sandbox)
-            if "result" in sandbox and sandbox["result"] is not sandbox.get("__builtins__"):
-                exec_result["value"] = sandbox["result"]
+            # We strictly enforce bwrap to ensure isolation.
+            cmd = bwrap_cmd
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+
+            if os.path.exists(output_file_path):
+                with open(output_file_path, "r") as f:
+                    data = json.load(f)
+
+                return ExecuteResponse(
+                    success=data.get("success", False),
+                    output=data.get("output", ""),
+                    error=data.get("error"),
+                    result=data.get("result"),
+                    plots=data.get("plots", [])
+                )
+            else:
+                err = proc.stderr if proc.stderr else proc.stdout
+                return ExecuteResponse(success=False, error=f"Execution failed: {err}")
+
+        except subprocess.TimeoutExpired:
+            return ExecuteResponse(success=False, output="", error="Execution timed out after 30 seconds")
         except Exception as e:
-            exec_result["error"] = f"{type(e).__name__}: {e}"
-        finally:
-            sys.stdout = old_stdout
-            sys.stderr = old_stderr
+            return ExecuteResponse(success=False, output="", error=f"Sandbox error: {e}")
 
-    thread = threading.Thread(target=_run, daemon=True)
-    thread.start()
-    thread.join(timeout=30)
 
-    if thread.is_alive():
-        return ExecuteResponse(
-            success=False,
-            output=stdout_capture.getvalue(),
-            error="Execution timed out after 30 seconds",
-        )
+# ── Training Endpoint ────────────────────────────────────────
 
-    plots = _capture_plots()
-    output = stdout_capture.getvalue()
-    error = exec_result["error"] or (stderr_capture.getvalue() if stderr_capture.getvalue() else None)
-
-    # Try to serialize result
-    result_val = exec_result["value"]
+@app.post("/train")
+def trigger_training():
+    """
+    Trigger the NLP fine-tuning job in a separate process.
+    """
+    import subprocess
+    import sys
     try:
-        import json as _json
-        _json.dumps(result_val)
-    except (TypeError, ValueError):
-        result_val = str(result_val) if result_val is not None else None
+        script_path = os.path.join(os.path.dirname(__file__), "finetune", "train.py")
+        if not os.path.exists(script_path):
+            return {"success": False, "error": f"Training script not found at {script_path}"}
 
-    return ExecuteResponse(
-        success=exec_result["error"] is None,
-        output=output,
-        error=error,
-        result=result_val,
-        plots=plots,
-    )
+        # Run training in background so we don't block the API
+        # Output is directed to devnull to avoid hanging
+        subprocess.Popen(
+            [sys.executable, script_path],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL
+        )
+        return {"success": True, "message": "NLP fine-tuning process started in the background."}
+    except Exception as e:
+        print(traceback.format_exc())
+        return {"success": False, "error": str(e)}
