@@ -122,6 +122,7 @@ export function BacktestWindow({ initialTicker }: Props) {
                 <option value="signal_follow">AI Signal Follow</option>
                 <option value="ma_cross">Moving Average Cross</option>
                 <option value="rsi_reversion">RSI Mean Reversion</option>
+                <option value="ml_random_forest">ML: Random Forest</option>
               </select>
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -150,7 +151,7 @@ export function BacktestWindow({ initialTicker }: Props) {
           <button
             onClick={runBacktest}
             disabled={loading}
-            className="flex-1 bg-accent hover:bg-accent/80 disabled:opacity-50 text-white font-black py-2 rounded-sm text-[10px] uppercase tracking-widest transition-all active:scale-95 shadow-[0_0_15px_rgba(79,110,247,0.3)]"
+            className="flex-1 bg-accent hover:bg-accent/80 disabled:opacity-50 text-white font-black py-2.5 px-3 rounded-md text-[10px] uppercase tracking-widest transition-all duration-300 active:scale-95 shadow-[0_0_15px_rgba(79,110,247,0.3)]"
           >
             {loading ? <Loader2 className="animate-spin mx-auto" size={14} /> : 'Execute Simulation'}
           </button>
@@ -158,9 +159,16 @@ export function BacktestWindow({ initialTicker }: Props) {
           <button
             onClick={loadMassiveHistory}
             disabled={massiveLoading}
-            className="flex-1 bg-bg-tertiary border border-border hover:bg-bg-hover disabled:opacity-50 text-text-primary font-black py-2 rounded-sm text-[10px] uppercase tracking-widest transition-colors"
+            className="flex-1 relative overflow-hidden bg-bg-tertiary border border-border hover:bg-bg-hover disabled:opacity-50 text-text-primary font-black py-2.5 px-3 rounded-md text-[10px] uppercase tracking-widest transition-all duration-300 active:scale-95 group"
           >
-            {massiveLoading ? <Loader2 className="animate-spin mx-auto" size={14} /> : 'Load 2-Year History (Massive)'}
+            {massiveLoading ? (
+              <Loader2 className="animate-spin mx-auto text-accent" size={14} />
+            ) : (
+              <>
+                <span className="relative z-10">Load 2-Year History (Massive)</span>
+                <div className="absolute inset-0 bg-accent/10 translate-y-full group-hover:translate-y-0 transition-transform duration-300 ease-out" />
+              </>
+            )}
           </button>
         </div>
 
@@ -204,7 +212,7 @@ export function BacktestWindow({ initialTicker }: Props) {
             </div>
           </div>
         ) : (
-          <div className="flex-1 flex flex-col p-6 space-y-6 overflow-y-auto custom-scrollbar">
+          <div className="flex-1 flex flex-col p-6 space-y-6 overflow-y-auto custom-scrollbar animate-in fade-in zoom-in-95 duration-500">
             {/* Header Metrics */}
             <div className="grid grid-cols-4 gap-4">
               <MetricBox label="Total Return" value={`${result!.totalReturn.toFixed(2)}%`} trend={result!.totalReturn >= 0 ? 'up' : 'down'} />

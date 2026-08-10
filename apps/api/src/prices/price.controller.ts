@@ -108,6 +108,18 @@ export class PriceController {
     return this.yahooService.getIntradayBars(t)
   }
 
+  @ApiOperation({ summary: 'Predict ML price direction' })
+  @Post('ml-predict')
+  async runMlPrediction(@Body() body: { data: any[] }) {
+    if (!body.data || body.data.length === 0) return { error: 'data array is required' }
+    try {
+      const result = await this.priceService.runMlPrediction(body.data)
+      return result
+    } catch (err: any) {
+      this.logger.error(`ML prediction controller failure: ${err.message}`)
+      return { error: err.message }
+    }
+  }
   @ApiOperation({ summary: 'Get 2 years of daily historical price data for a ticker from Massive' })
   @Post('massive-history')
   async fetchMassiveHistory(@Body() body: { ticker: string }) {

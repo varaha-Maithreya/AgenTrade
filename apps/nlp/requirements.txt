@@ -79,3 +79,4 @@ timesfm==1.2.0
 jax[cpu]
 geopy==2.4.1
 pyahocorasick==2.1.0
+scikit-learn>=1.5.0

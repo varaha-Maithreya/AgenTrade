@@ -892,6 +892,14 @@ Synthesize all results into a professional report. Use <final_answer> tags for y
           return resp.data
         }
       },
+      {
+        name: 'run_ml_prediction',
+        description: 'Predicts the next price direction (up/down) using a trained Random Forest model. Requires an array of historical price dictionary objects with open, high, low, close.',
+        parameters: 'data (req: list of dicts)',
+        execute: async (p) => {
+          return this.priceService.runMlPrediction(p.data || [])
+        }
+      },
     ]
   }
 
