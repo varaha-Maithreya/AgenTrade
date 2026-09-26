@@ -192,6 +192,8 @@ export function ToastContainer() {
                 )}
               </div>
               <button
+                type="button"
+                aria-label="Dismiss notification"
                 onClick={() => removeToast(toast.id)}
                 className={`shrink-0 ${style.icon} opacity-60 transition hover:opacity-100`}
               >

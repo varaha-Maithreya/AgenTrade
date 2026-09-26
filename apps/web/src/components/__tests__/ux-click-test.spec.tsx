@@ -18,6 +18,14 @@ vi.mock('next/link', () => ({
   default: ({ children, href }: any) => <a href={href}>{children}</a>,
 }))
 
+// Dashboard widgets open in-app windows via a window 'openWindow' CustomEvent
+function captureOpenWindowEvents() {
+  const events: Array<{ type: string; title: string; params?: Record<string, string> }> = []
+  const listener = (e: Event) => events.push((e as CustomEvent).detail)
+  window.addEventListener('openWindow', listener)
+  return { events, stop: () => window.removeEventListener('openWindow', listener) }
+}
+
 describe('UX Automated Click Evaluation', () => {
   it('evaluates all clicks in TopMovers', () => {
     const entries: any[] = [
@@ -40,16 +48,20 @@ describe('UX Automated Click Evaluation', () => {
     const signals: any[] = [
       { id: '1', ticker: 'TSLA', score: 70, label: 'BUY', headline: 'Growth expected', generatedAt: new Date().toISOString() },
     ]
+    const opened = captureOpenWindowEvents()
     render(<SignalFeed signals={signals} />)
-    
-    const links = screen.getAllByRole('link')
-    links.forEach(link => {
-      expect(link.getAttribute('href')).toBeTruthy()
-      fireEvent.click(link)
-    })
+
+    const buttons = screen.getAllByRole('button')
+    expect(buttons.length).toBe(1)
+    buttons.forEach(button => fireEvent.click(button))
+
+    expect(opened.events).toEqual([
+      { type: 'ANALYSIS', title: 'Analysis: TSLA', params: { ticker: 'TSLA' } },
+    ])
+    opened.stop()
   })
 
-  it('evaluates all clicks in MarketOverview (including newly added sector links)', () => {
+  it('evaluates all clicks in MarketOverview (including sector windows)', () => {
     const data: any = {
       globalSentimentScore: 65,
       globalLabel: 'Bullish',
@@ -57,14 +69,13 @@ describe('UX Automated Click Evaluation', () => {
         { slug: 'tech', sectorName: 'Technology', avgScore: 80, articleCount: 10 }
       ]
     }
+    const opened = captureOpenWindowEvents()
     render(<MarketOverview data={data} />)
-    
-    const links = screen.getAllByRole('link')
-    expect(links.some(l => l.getAttribute('href')?.includes('/sector/'))).toBe(true)
-    
-    links.forEach(link => {
-      fireEvent.click(link)
-    })
+
+    screen.getAllByRole('button').forEach(button => fireEvent.click(button))
+
+    expect(opened.events).toContainEqual({ type: 'SECTOR', title: 'Technology', params: { slug: 'tech' } })
+    opened.stop()
   })
 
   it('evaluates all buttons in a generic component scan', () => {

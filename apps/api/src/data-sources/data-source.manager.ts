@@ -9,9 +9,9 @@ import { DataSourceId, DataSourceCapability, DataSourceConfig, DataSourceStatus 
  * and healthy. Other services consult this to pick the best source.
  *
  * Priority order per capability:
- *  quotes: WEBULL > FMP > FINNHUB > POLYGON > INTERNAL
- *  bars:   WEBULL > FMP > POLYGON > ALPHAVANTAGE > INTERNAL
- *  account/portfolio/orders: WEBULL only
+ *  quotes: FMP > FINNHUB > POLYGON > INTERNAL
+ *  bars:   FMP > POLYGON > ALPHAVANTAGE > INTERNAL
+ *  account/portfolio/orders: none (no broker integration; paper trading only)
  *  news:   INTERNAL (NLP processed) > FMP
  *  macro:  FRED > INTERNAL
  *  fundamentals: FMP > INTERNAL

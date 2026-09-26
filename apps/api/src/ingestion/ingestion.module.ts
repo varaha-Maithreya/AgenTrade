@@ -8,6 +8,8 @@ import { IngestionController } from './ingestion.controller'
 import { PrismaService } from '../prisma/prisma.service'
 import { SearchModule } from '../search/search.module'
 
+import { IntradayBackfillService } from './intraday-backfill.service'
+
 @Module({
   imports: [
     ConfigModule,
@@ -30,8 +32,9 @@ import { SearchModule } from '../search/search.module'
     IngestionService,
     IngestionScheduler,
     IngestionProcessor,
+    IntradayBackfillService,
   ],
   controllers: [IngestionController],
-  exports: [IngestionService],
+  exports: [IngestionService, IntradayBackfillService],
 })
 export class IngestionModule {}

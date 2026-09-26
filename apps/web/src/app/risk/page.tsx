@@ -9,7 +9,7 @@ import { SectorPieChart } from '@/components/risk/sector-pie'
 import { ConcentrationBars } from '@/components/risk/concentration-bars'
 
 function RiskGauge({ score, level }: { score: number; level: string }) {
-  const color = score >= 70 ? 'text-bullish' : score >= 40 ? 'text-warning' : 'text-bearish'
+  const color = score >= 70 ? 'text-bullish' : score >= 40 ? 'text-caution' : 'text-bearish'
   return (
     <div className="flex items-center gap-4">
       <div className="relative w-24 h-24">
@@ -19,7 +19,7 @@ function RiskGauge({ score, level }: { score: number; level: string }) {
             cx="50" cy="50" r="42" fill="none" strokeWidth="6"
             className={color}
             stroke="currentColor"
-            strokeDasharray={`${score * 2.64} 264`}
+            strokeDasharray={`${Math.max(0, Math.min(100, score)) * 2.639} 263.9`}
             strokeLinecap="round"
           />
         </svg>
@@ -49,9 +49,16 @@ function PositionSizer() {
   const [form, setForm] = useState({ ticker: '', entryPrice: '', stopLoss: '', portfolioValue: '' })
   const [result, setResult] = useState<PositionSizeResult | null>(null)
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
 
   async function handleCalc(e: React.FormEvent) {
     e.preventDefault()
+    setError('')
+    if (!form.ticker.trim() || !(Number(form.entryPrice) > 0) || !(Number(form.stopLoss) > 0) || !(Number(form.portfolioValue) > 0)) {
+      setResult(null)
+      setError('Enter a ticker and positive entry, stop loss and portfolio values.')
+      return
+    }
     setLoading(true)
     try {
       const res = await calculatePositionSize({
@@ -61,8 +68,9 @@ function PositionSizer() {
         portfolioValue: Number(form.portfolioValue),
       })
       setResult(res)
-    } catch {
+    } catch (err) {
       setResult(null)
+      setError(err instanceof Error ? err.message : 'Position size calculation failed')
     } finally {
       setLoading(false)
     }
@@ -88,17 +96,18 @@ function PositionSizer() {
         className="text-xs px-3 py-1.5 bg-accent text-white rounded hover:bg-accent/80 disabled:opacity-40">
         Calculate
       </button>
+      {error && <p className="mt-2 text-xs text-bearish">{error}</p>}
       {result && (
         <div className="mt-3 grid grid-cols-4 gap-2 text-xs">
           <div><span className="text-text-muted">Shares:</span> <span className="text-text-primary font-medium">{result.shares}</span></div>
           <div><span className="text-text-muted">Size:</span> <span className="text-text-primary font-medium">${result.positionSize?.toLocaleString()}</span></div>
           <div><span className="text-text-muted">% Port:</span> <span className="text-text-primary font-medium">{(result.portfolioPercent * 100).toFixed(1)}%</span></div>
           <div><span className="text-text-muted">Risk $:</span> <span className="text-bearish font-medium">${result.riskAmount?.toFixed(0)}</span></div>
-          {result.kellyFraction && result.kellyFraction > 0 && (
-            <div className="col-span-4"><span className="text-text-muted">Kelly Fraction:</span> <span className="text-accent font-medium">{(result.kellyFraction * 100).toFixed(1)}%</span></div>
+          {(result.kellyFraction ?? 0) > 0 && (
+            <div className="col-span-4"><span className="text-text-muted">Kelly Fraction:</span> <span className="text-accent font-medium">{((result.kellyFraction ?? 0) * 100).toFixed(1)}%</span></div>
           )}
           {result.warnings?.map((w: string, i: number) => (
-            <div key={i} className="col-span-4 text-warning">{w}</div>
+            <div key={i} className="col-span-4 text-caution">{w}</div>
           ))}
         </div>
       )}
@@ -195,7 +204,7 @@ export default function RiskPage() {
             </div>
             <div className="flex justify-between">
               <span className="text-text-muted">Diversification</span>
-              <span className={risk.correlationRisk.diversificationLevel === 'POOR' ? 'text-bearish' : risk.correlationRisk.diversificationLevel === 'MODERATE' ? 'text-warning' : 'text-bullish'}>
+              <span className={risk.correlationRisk.diversificationLevel === 'POOR' ? 'text-bearish' : risk.correlationRisk.diversificationLevel === 'MODERATE' ? 'text-caution' : 'text-bullish'}>
                 {risk.correlationRisk.diversificationLevel}
               </span>
             </div>
@@ -206,7 +215,7 @@ export default function RiskPage() {
       {/* Stress Tests */}
       <div className="bg-bg-secondary rounded-lg border border-border p-4">
         <h3 className="text-sm font-semibold text-text-primary mb-3 flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 text-warning" />
+          <AlertTriangle className="w-4 h-4 text-caution" />
           Stress Tests
         </h3>
         <div className="overflow-x-auto">

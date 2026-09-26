@@ -37,13 +37,15 @@ describe('Skeleton', () => {
     it('renders header row and default 5 data rows', () => {
       render(<SkeletonTable />)
       const skeletons = document.querySelectorAll('.animate-pulse')
-      expect(skeletons.length).toBe(20)
+      // 4 columns x (1 header row + 5 data rows)
+      expect(skeletons.length).toBe(24)
     })
 
     it('renders custom number of rows', () => {
       render(<SkeletonTable rows={3} />)
       const skeletons = document.querySelectorAll('.animate-pulse')
-      expect(skeletons.length).toBe(12)
+      // 4 columns x (1 header row + 3 data rows)
+      expect(skeletons.length).toBe(16)
     })
   })
 

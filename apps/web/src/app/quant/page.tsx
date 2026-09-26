@@ -69,6 +69,25 @@ function ErrorState({ message }: { message: string }) {
 
 
 type QuantDateRange = '1D' | '5D' | '1M' | '3M' | '6M' | '1Y' | 'ALL'
+
+function hexToRgba(hex: string, alpha: number): string {
+  const value = hex.replace('#', '')
+  const full = value.length === 3 ? value.split('').map((c) => c + c).join('') : value
+  const int = Number.parseInt(full, 16)
+  if (!Number.isFinite(int)) return `rgba(148,163,184,${alpha})`
+  return `rgba(${(int >> 16) & 255},${(int >> 8) & 255},${int & 255},${alpha})`
+}
+
+/** Min/max price labels on the right edge so the mini charts have a readable scale. */
+function MiniAxis({ min, max, width, top, bottom }: { min: number; max: number; width: number; top: number; bottom: number }) {
+  return (
+    <g fontSize="8" fill="#6b7280" fontFamily="monospace" textAnchor="end">
+      <text x={width - 2} y={top + 3}>${max.toFixed(2)}</text>
+      <text x={width - 2} y={bottom}>${min.toFixed(2)}</text>
+    </g>
+  )
+}
+
 function AnimatedOverlayChart({
   currentPrice,
   forecast,
@@ -84,81 +103,101 @@ function AnimatedOverlayChart({
   label: string
   lineColor?: string
 }) {
-  if (!forecast?.length || !Number.isFinite(currentPrice) || currentPrice <= 0) return null
+  const cleanForecast = (forecast ?? []).filter((value) => Number.isFinite(value))
+  if (!cleanForecast.length || !Number.isFinite(currentPrice) || currentPrice <= 0) return null
 
   const width = 320
   const height = 130
   const pad = 12
-  const baseSeries = [currentPrice, ...forecast]
-  const upperSeries = upper && upper.length === forecast.length ? [currentPrice, ...upper] : undefined
-  const lowerSeries = lower && lower.length === forecast.length ? [currentPrice, ...lower] : undefined
-  const allValues = [...baseSeries, ...(upperSeries || []), ...(lowerSeries || [])].filter((value) => Number.isFinite(value))
+  const axisWidth = 46
+  const plotRight = width - axisWidth
+  const baseSeries = [currentPrice, ...cleanForecast]
+  const bandSeries = (values?: number[]) =>
+    values && values.length === cleanForecast.length && values.every((value) => Number.isFinite(value)) ? [currentPrice, ...values] : undefined
+  const upperSeries = bandSeries(upper)
+  const lowerSeries = bandSeries(lower)
+  const allValues = [...baseSeries, ...(upperSeries ?? []), ...(lowerSeries ?? [])]
   const minValue = Math.min(...allValues)
   const maxValue = Math.max(...allValues)
-  const span = Math.max(maxValue - minValue, 1e-6)
+  const span = Math.max(maxValue - minValue, currentPrice * 0.002)
   const scaledMin = minValue - span * 0.08
   const scaledMax = maxValue + span * 0.08
   const total = baseSeries.length
-  const px = (index: number) => pad + (index * (width - pad * 2)) / Math.max(total - 1, 1)
+  const px = (index: number) => pad + (index * (plotRight - pad)) / Math.max(total - 1, 1)
   const py = (value: number) => height - pad - ((value - scaledMin) / (scaledMax - scaledMin)) * (height - pad * 2)
   const pathFrom = (values: number[]) => values.map((value, index) => `${index === 0 ? 'M' : 'L'} ${px(index).toFixed(2)} ${py(value).toFixed(2)}`).join(' ')
-  const forecastPath = pathFrom(baseSeries)
   const upperPath = upperSeries ? pathFrom(upperSeries) : ''
   const lowerPath = lowerSeries ? pathFrom(lowerSeries) : ''
   const bandPath = upperSeries && lowerSeries
-    ? `${upperPath} ${[...lowerSeries].reverse().map((value, reverseIndex) => {
-        const index = lowerSeries.length - 1 - reverseIndex
-        return `L ${px(index).toFixed(2)} ${py(value).toFixed(2)}`
-      }).join(' ')} Z`
+    ? `${upperPath} ${lowerSeries.map((value, index) => ({ value, index })).reverse().map(({ value, index }) => `L ${px(index).toFixed(2)} ${py(value).toFixed(2)}`).join(' ')} Z`
     : ''
   const currentY = py(currentPrice)
+  const endValue = baseSeries[baseSeries.length - 1]
+  const endChange = ((endValue - currentPrice) / currentPrice) * 100
 
   return (
     <div className="bg-bg-base/60 border border-white/10 rounded p-2">
       <div className="flex items-center justify-between mb-1">
         <span className="text-[8px] text-text-muted uppercase tracking-widest">{label}</span>
-        <span className="text-[8px] font-mono text-text-secondary">Now ${currentPrice.toFixed(2)}</span>
+        <span className="text-[8px] font-mono text-text-secondary">
+          ${currentPrice.toFixed(2)} → <span style={{ color: lineColor }}>${endValue.toFixed(2)}</span>{' '}
+          <span className={endChange >= 0 ? 'text-bullish' : 'text-bearish'}>({endChange >= 0 ? '+' : ''}{endChange.toFixed(1)}%)</span>
+        </span>
       </div>
-      <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-28">
-        <line x1={pad} y1={currentY} x2={width - pad} y2={currentY} stroke="rgba(255,255,255,0.16)" strokeDasharray="3 3" />
-        {bandPath ? <path d={bandPath} fill="rgba(79,110,247,0.10)" /> : null}
-        {upperPath ? <path d={upperPath} fill="none" stroke="rgba(79,110,247,0.45)" strokeDasharray="4 4" strokeWidth="1" /> : null}
-        {lowerPath ? <path d={lowerPath} fill="none" stroke="rgba(79,110,247,0.45)" strokeDasharray="4 4" strokeWidth="1" /> : null}
-        <path d={forecastPath} fill="none" stroke={lineColor} strokeWidth="2.25" />
+      <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-28" role="img" aria-label={label}>
+        <line x1={pad} y1={currentY} x2={plotRight} y2={currentY} stroke="rgba(255,255,255,0.16)" strokeDasharray="3 3" />
+        {bandPath ? <path d={bandPath} fill={hexToRgba(lineColor, 0.12)} /> : null}
+        {upperPath ? <path d={upperPath} fill="none" stroke={hexToRgba(lineColor, 0.5)} strokeDasharray="4 4" strokeWidth="1" /> : null}
+        {lowerPath ? <path d={lowerPath} fill="none" stroke={hexToRgba(lineColor, 0.5)} strokeDasharray="4 4" strokeWidth="1" /> : null}
+        <path d={pathFrom(baseSeries)} fill="none" stroke={lineColor} strokeWidth="2.25" strokeLinejoin="round" />
+        <circle cx={px(0)} cy={currentY} r={2.5} fill="#e5e7eb" />
+        <circle cx={px(total - 1)} cy={py(endValue)} r={2.5} fill={lineColor} />
+        <MiniAxis min={scaledMin} max={scaledMax} width={width} top={pad} bottom={height - pad} />
+        <text x={pad} y={height - 1} fontSize="8" fill="#6b7280" fontFamily="monospace">now</text>
+        <text x={plotRight} y={height - 1} fontSize="8" fill="#6b7280" fontFamily="monospace" textAnchor="end">+{total - 1}</text>
       </svg>
     </div>
   )
 }
 
 function KalmanHistoryChart({ history }: { history: Array<{ date: string; actual: number; filtered: number }> }) {
-  if (!history?.length) return null
+  // Keep only rows where both values exist so the two lines stay index-aligned.
+  const rows = (history ?? []).filter((row) => Number.isFinite(row.actual) && Number.isFinite(row.filtered))
+  if (rows.length < 2) return null
   const width = 320
   const height = 100
   const pad = 10
-  const actuals = history.map(h => h.actual).filter(v => Number.isFinite(v))
-  const filteredVals = history.map(h => h.filtered).filter(v => Number.isFinite(v))
-  if (actuals.length < 2) return null
-  const allValues = [...actuals, ...filteredVals]
+  const axisWidth = 46
+  const plotRight = width - axisWidth
+  const allValues = rows.flatMap((row) => [row.actual, row.filtered])
   const minVal = Math.min(...allValues)
   const maxVal = Math.max(...allValues)
   const span = Math.max(maxVal - minVal, 1e-6)
-  const total = history.length
-  const px = (i: number) => pad + (i * (width - pad * 2)) / Math.max(total - 1, 1)
+  const px = (i: number) => pad + (i * (plotRight - pad)) / Math.max(rows.length - 1, 1)
   const py = (v: number) => height - pad - ((v - minVal) / span) * (height - pad * 2)
-  const pathFor = (values: number[]) =>
-    values.map((v, i) => `${i === 0 ? 'M' : 'L'} ${px(i).toFixed(1)} ${py(v).toFixed(1)}`).join(' ')
-  const lastFiltered = filteredVals[filteredVals.length - 1]
-  const isRising = lastFiltered > filteredVals[0]
+  const pathFor = (key: 'actual' | 'filtered') =>
+    rows.map((row, i) => `${i === 0 ? 'M' : 'L'} ${px(i).toFixed(1)} ${py(row[key]).toFixed(1)}`).join(' ')
+  const lastFiltered = rows[rows.length - 1].filtered
+  const trendColor = lastFiltered > rows[0].filtered ? '#00e699' : '#ff4d4d'
   return (
     <div className="bg-bg-base/60 border border-white/10 rounded p-2">
       <div className="flex items-center justify-between mb-1">
-        <span className="text-[8px] text-text-muted uppercase tracking-widest">Kalman Filter</span>
+        <span className="flex items-center gap-2 text-[8px] text-text-muted uppercase tracking-widest">
+          Kalman Filter
+          <span className="flex items-center gap-1 normal-case tracking-normal"><span className="inline-block h-px w-3 bg-white/40" />actual</span>
+          <span className="flex items-center gap-1 normal-case tracking-normal"><span className="inline-block h-0.5 w-3" style={{ backgroundColor: trendColor }} />filtered</span>
+        </span>
         <span className="text-[8px] font-mono text-text-secondary">${lastFiltered.toFixed(2)}</span>
       </div>
-      <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-20">
-        <path d={pathFor(actuals)} fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="1" />
-        <path d={pathFor(filteredVals)} fill="none" stroke={isRising ? '#00e699' : '#ff4d4d'} strokeWidth="2" />
+      <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-20" role="img" aria-label="Kalman filtered price versus actual">
+        <path d={pathFor('actual')} fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="1" />
+        <path d={pathFor('filtered')} fill="none" stroke={trendColor} strokeWidth="2" strokeLinejoin="round" />
+        <MiniAxis min={minVal} max={maxVal} width={width} top={pad} bottom={height - pad} />
       </svg>
+      <div className="flex justify-between text-[8px] font-mono text-text-muted" style={{ paddingRight: `${(axisWidth / width) * 100}%` }}>
+        <span>{rows[0].date?.slice(0, 10)}</span>
+        <span>{rows[rows.length - 1].date?.slice(0, 10)}</span>
+      </div>
     </div>
   )
 }

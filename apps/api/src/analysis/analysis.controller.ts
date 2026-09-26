@@ -47,20 +47,24 @@ export class AnalysisController {
     
     // JIT Ingestion: Ensure ticker exists and has data
     try {
+      // Price history must be fetched FIRST because Technicals and MultiFactor depend on it
+      await this.priceService.ensurePriceData(t).catch(err => 
+        this.logger.error(`[ANALYSIS] Price data failed for ${t}: ${err.message}`)
+      )
+      
       await Promise.all([
-        this.priceService.ensurePriceData(t).catch(err => 
-          this.logger.error(`[ANALYSIS] Price data failed for ${t}: ${err.message}`)
-        ),
         this.fundamentalService.ensureFundamentalsData(t).catch(err =>
           this.logger.error(`[ANALYSIS] Fundamentals failed for ${t}: ${err.message}`)
         ),
         this.technicalService.ensureTechnicalAnalysis(t).catch(err =>
           this.logger.error(`[ANALYSIS] Technical failed for ${t}: ${err.message}`)
-        ),
-        this.multiFactorService.ensureMultiFactorScore(t).catch(err =>
-          this.logger.error(`[ANALYSIS] MultiFactor failed for ${t}: ${err.message}`)
         )
       ])
+      
+      // MultiFactor depends on both Technical and Fundamentals
+      await this.multiFactorService.ensureMultiFactorScore(t).catch(err =>
+        this.logger.error(`[ANALYSIS] MultiFactor failed for ${t}: ${err.message}`)
+      )
     } catch (err) {
       this.logger.warn(`[ANALYSIS] JIT Ingestion phase completed with warnings for ${t}`)
     }

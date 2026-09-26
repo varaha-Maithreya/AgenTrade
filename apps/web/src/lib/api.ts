@@ -526,16 +526,16 @@ export function getSignals(params: { limit?: number; ticker?: string } = {}): Pr
   const q = new URLSearchParams()
   if (params.limit) q.set('limit', String(params.limit))
   if (params.ticker) q.set('ticker', params.ticker)
-  return fetchAPI<{ signals: Signal[]; total: number }>(`/signals?${q}`)
-    .then(res => res.signals)
+  return fetchAPI<Signal[] | { signals?: Signal[]; total?: number }>(`/signals?${q}`)
+    .then(res => (Array.isArray(res) ? res : res?.signals ?? []))
 }
 
 export function getNews(params: { limit?: number; ticker?: string } = {}): Promise<Article[]> {
   const q = new URLSearchParams()
   if (params.limit) q.set('limit', String(params.limit))
   if (params.ticker) q.set('ticker', params.ticker)
-  return fetchAPI<{ articles: Article[]; total: number }>(`/news?${q}`)
-    .then(res => res.articles)
+  return fetchAPI<Article[] | { articles?: Article[]; total?: number }>(`/news?${q}`)
+    .then(res => (Array.isArray(res) ? res : res?.articles ?? []))
 }
 
 export function getTopMultiFactor(): Promise<MultiFactorEntry[]> {
@@ -685,138 +685,6 @@ export interface DataSourceStatus {
   hasAccountAccess: boolean
 }
 
-export interface WebullStatus {
-  hasAppKey: boolean
-  hasAppSecret: boolean
-  hasOAuthClientId: boolean
-  environment: string
-  runtimeConfigActive?: boolean
-}
-
-export interface WebullAccount {
-  accountId: string
-  accountType: string
-  currency: string
-  status: string
-}
-
-export interface WebullPosition {
-  symbol: string
-  instrumentId: string
-  quantity: number
-  avgCost: number
-  marketValue: number
-  unrealizedPnl: number
-  unrealizedPnlPercent: number
-  currentPrice: number
-}
-
-export interface WebullPortfolioSummary {
-  accounts: WebullAccount[]
-  balances: Array<{
-    accountId: string
-    netLiquidation: number
-    totalCash: number
-    buyingPower: number
-    unrealizedPnl: number
-    realizedPnl: number
-    currency: string
-  }>
-  positions: WebullPosition[]
-  totalNetLiquidation: number
-  totalUnrealizedPnl: number
-}
-
-export interface WebullStockSnapshot {
-  symbol: string
-  open: number
-  high: number
-  low: number
-  close: number
-  lastPrice: number
-  volume: number
-  changePercent: number
-  change: number
-  marketStatus: string
-}
-
-export interface WebullBar {
-  timestamp: string
-  open: number
-  high: number
-  low: number
-  close: number
-  volume: number
-}
-
-export function getDataSourceStatus(): Promise<DataSourceStatus> {
-  return fetchAPI<DataSourceStatus>('/data-sources/status')
-}
-
-export function getWebullStatus(): Promise<WebullStatus> {
-  return fetchAPI<WebullStatus>('/webull/status')
-}
-
-export function getWebullAccounts(): Promise<WebullAccount[]> {
-  return fetchAPI<WebullAccount[]>('/webull/accounts')
-}
-
-export function getWebullPortfolio(): Promise<WebullPortfolioSummary> {
-  return fetchAPI<WebullPortfolioSummary>('/webull/portfolio')
-}
-
-export function getWebullPositions(accountId: string): Promise<WebullPosition[]> {
-  return fetchAPI<WebullPosition[]>(`/webull/positions?accountId=${encodeURIComponent(accountId)}`)
-}
-
-export function getWebullSnapshot(symbols: string[]): Promise<WebullStockSnapshot[]> {
-  return fetchAPI<WebullStockSnapshot[]>(`/webull/snapshot?symbols=${encodeURIComponent(symbols.join(','))}`)
-}
-
-export function getWebullBars(symbol: string, timespan = 'd', count = 30): Promise<WebullBar[]> {
-  return fetchAPI<WebullBar[]>(`/webull/bars?symbol=${encodeURIComponent(symbol)}&timespan=${encodeURIComponent(timespan)}&count=${count}`)
-}
-
-export function createWebullToken(): Promise<{ token: string | null }> {
-  return fetchAPI<{ token: string | null }>('/webull/auth/token', { method: 'POST' })
-}
-
-export function checkWebullToken(token: string): Promise<{ token: string; status: string; expiry?: string } | null> {
-  return fetchAPI<{ token: string; status: string; expiry?: string } | null>(`/webull/auth/token/check?token=${encodeURIComponent(token)}`)
-}
-
-export function getWebullOAuthConnectUrl(redirectUri?: string): Promise<{ url: string }> {
-  const suffix = redirectUri ? `?redirectUri=${encodeURIComponent(redirectUri)}` : ''
-  return fetchAPI<{ url: string }>(`/webull/auth/oauth/connect${suffix}`)
-}
-
-export function setWebullRuntimeConfig(cfg: {
-  appKey: string
-  appSecret: string
-  oauthClientId?: string
-  oauthClientSecret?: string
-  oauthRedirectUri?: string
-  environment?: 'prod' | 'uat'
-}): Promise<{ success: boolean }> {
-  return fetchAPI<{ success: boolean }>('/webull/runtime-config', {
-    method: 'POST',
-    body: JSON.stringify(cfg),
-  })
-}
-
-export function clearWebullRuntimeConfig(): Promise<{ success: boolean }> {
-  return fetchAPI<{ success: boolean }>('/webull/runtime-config/clear', {
-    method: 'POST',
-  })
-}
-
-export function exchangeWebullOAuthCode(code: string, redirectUri?: string): Promise<{ token: string; expiry: string; refreshToken?: string; tokenType?: 'direct' | 'oauth' } | null> {
-  return fetchAPI<{ token: string; expiry: string; refreshToken?: string; tokenType?: 'direct' | 'oauth' } | null>('/webull/auth/oauth/token', {
-    method: 'POST',
-    body: JSON.stringify({ code, redirectUri }),
-  })
-}
-
 // ── Risk ──
 
 export function getPortfolioRisk(): Promise<RiskMetrics> {
@@ -836,15 +704,16 @@ export interface PositionSizeResult {
   warnings?: string[]
 }
 
-export function calculatePositionSize(params: { ticker: string; entryPrice: number; stopLoss: number; riskAmount?: number; riskPct?: number; portfolioValue?: number }): Promise<PositionSizeResult> {
-  const q = new URLSearchParams()
-  q.set('ticker', params.ticker)
-  q.set('entry', String(params.entryPrice))
-  q.set('stop', String(params.stopLoss))
-  if (params.riskAmount) q.set('riskAmount', String(params.riskAmount))
-  if (params.riskPct) q.set('riskPct', String(params.riskPct))
-  if (params.portfolioValue) q.set('portfolioValue', String(params.portfolioValue))
-  return fetchAPI<PositionSizeResult>(`/quant/size?${q}`)
+export function calculatePositionSize(params: { ticker: string; entryPrice: number; stopLoss: number; portfolioValue: number }): Promise<PositionSizeResult> {
+  return fetchAPI<PositionSizeResult>('/risk/position-size', {
+    method: 'POST',
+    body: JSON.stringify({
+      ticker: params.ticker,
+      entryPrice: params.entryPrice,
+      stopLoss: params.stopLoss,
+      portfolioValue: params.portfolioValue,
+    }),
+  })
 }
 
 // ── Quant Models ──

@@ -110,6 +110,7 @@ export function ChatPanel() {
             <div className="flex items-center gap-1">
               {messages.length > 0 && (
                 <button
+                  type="button"
                   onClick={() => { setMessages([]); setToolsUsed([]); setSessionId('') }}
                   className="text-[10px] text-text-muted hover:text-text-secondary px-1.5 py-0.5 rounded-sm hover:bg-bg-elevated transition-colors"
                 >
@@ -117,6 +118,8 @@ export function ChatPanel() {
                 </button>
               )}
               <button
+                type="button"
+                aria-label="Close AI Chat"
                 onClick={() => setOpen(false)}
                 className="w-6 h-6 flex items-center justify-center rounded-sm text-text-muted hover:text-text-primary hover:bg-bg-elevated transition-colors"
               >
@@ -193,12 +196,14 @@ export function ChatPanel() {
                 value={input}
                 onChange={e => setInput(e.target.value)}
                 placeholder="Ask about any ticker or signal…"
+                aria-label="Message the AI copilot"
                 className="flex-1 bg-bg-base border-0 border-r border-border-focus px-3 py-2 text-[11px] text-text-primary placeholder:text-text-muted focus:outline-none h-9"
                 style={{ borderRight: '1px solid var(--color-border-focus)' }}
                 disabled={loading}
               />
               <button
                 type="submit"
+                aria-label="Send message"
                 disabled={loading || !input.trim()}
                 className="w-9 h-9 flex items-center justify-center bg-ai text-white hover:bg-ai/80 transition-colors disabled:opacity-40 flex-shrink-0"
               >

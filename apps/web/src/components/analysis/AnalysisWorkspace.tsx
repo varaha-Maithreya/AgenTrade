@@ -227,7 +227,7 @@ function OverviewTab({
           ticker={data.ticker}
           history={data.priceHistory ?? []}
           analysis={data}
-          mode="analysis"          className="min-h-[460px]"
+          mode="analysis"
         />
         <div className="space-y-4">
           <FactorBreakdown mf={data.multiFactorScore} fundamental={data.fundamental} />
@@ -322,11 +322,21 @@ function FundamentalsTab({
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-4 md:grid-cols-3">
-        <MetricTile label="Valuation score" value={formatScore(data.fundamental?.valuationScore)} tone={scoreColor(data.fundamental?.valuationScore)} />
-        <MetricTile label="Growth score" value={formatScore(data.fundamental?.growthScore)} tone={scoreColor(data.fundamental?.growthScore)} />
-        <MetricTile label="Health score" value={formatScore(data.fundamental?.healthScore)} tone={scoreColor(data.fundamental?.healthScore)} />
-      </div>
+      {!data.fundamental ? (
+        <div className="bg-bg-card border border-border rounded-lg p-8 flex flex-col items-center justify-center text-center text-text-muted">
+          <div className="text-bearish text-2xl mb-2">⚠️</div>
+          <h3 className="text-sm font-medium text-text-primary mb-1">Fundamentals Unavailable</h3>
+          <p className="text-xs max-w-md mx-auto">
+            Fundamental data could not be loaded for {data.ticker}. This may happen if the FMP API key is missing or the data provider returned an error.
+          </p>
+        </div>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-3">
+          <MetricTile label="Valuation score" value={formatScore(data.fundamental.valuationScore)} tone={scoreColor(data.fundamental.valuationScore)} />
+          <MetricTile label="Growth score" value={formatScore(data.fundamental.growthScore)} tone={scoreColor(data.fundamental.growthScore)} />
+          <MetricTile label="Health score" value={formatScore(data.fundamental.healthScore)} tone={scoreColor(data.fundamental.healthScore)} />
+        </div>
+      )}
 
       {keyMetrics ? (
         <Panel title="Latest financial metrics">
@@ -776,7 +786,7 @@ export function AnalysisWorkspace({ ticker, embedded = false, onTickerSelect }: 
 
         {activeTab === 'technical' && (
           <div className="space-y-4">
-            <TechnicalChart technical={data.technical} />
+            <TechnicalChart technical={data.technical} history={data.priceHistory} currentPrice={currentPrice} />
             <div className="grid gap-4 lg:grid-cols-2">
               <TechnicalPanel t={data.technical} />
               <EntryExit data={data.entryExit} currentPrice={currentPrice} />

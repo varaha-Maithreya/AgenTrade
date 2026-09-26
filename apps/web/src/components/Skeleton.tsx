@@ -11,6 +11,8 @@ interface SkeletonProps extends HTMLAttributes<HTMLDivElement> {
 function SkeletonBase({ className = '', ...props }: SkeletonProps) {
   return (
     <div
+      role="presentation"
+      aria-hidden="true"
       className={`animate-pulse rounded-md bg-bg-tertiary ${className}`}
       {...props}
     />

@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import { runQuantBacktest, getQuantBacktestResults, type QuantBacktestResult } from '@/lib/api'
 import { 
-  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area 
+  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, ReferenceLine
 } from 'recharts'
 import { Loader2, TrendingUp, TrendingDown, History, Play, Database, Calendar } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -81,12 +81,15 @@ export function BacktestWindow({ initialTicker }: Props) {
   const equityData = useMemo(() => {
     if (!result || !result.trades) return []
     let currentEquity = result.initialCapital
+    const toDay = (raw: string) => String(raw ?? '').slice(0, 10)
     return [
-      { date: result.startDate, equity: result.initialCapital, pnl: 0 },
-      ...result.trades.map((t: any) => {
+      { date: toDay(result.startDate), equity: result.initialCapital, pnl: 0 },
+      ...[...result.trades]
+        .sort((a: any, b: any) => new Date(a.exitDate).getTime() - new Date(b.exitDate).getTime())
+        .map((t: any) => {
         currentEquity += t.pnl
         return {
-          date: new Date(t.exitDate).toLocaleDateString(),
+          date: toDay(t.exitDate),
           equity: currentEquity,
           pnl: t.pnl,
           pnlPct: t.pnlPct * 100
@@ -229,26 +232,43 @@ export function BacktestWindow({ initialTicker }: Props) {
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={equityData}>
                   <defs>
-                    <linearGradient id="colorEquity" x1="0" y1="0" x2="0" y2="1">
+                    <linearGradient id="backtestEquityFill" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%" stopColor="#4f6ef7" stopOpacity={0.3}/>
                       <stop offset="95%" stopColor="#4f6ef7" stopOpacity={0}/>
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#202437" vertical={false} />
-                  <XAxis dataKey="date" hide />
+                  <XAxis
+                    dataKey="date"
+                    tick={{ fontSize: 9, fill: '#7a8098' }}
+                    axisLine={false}
+                    tickLine={false}
+                    minTickGap={40}
+                    tickFormatter={(v: string) => {
+                      const date = new Date(`${v}T00:00:00Z`)
+                      return Number.isNaN(date.getTime()) ? v : date.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', year: '2-digit' })
+                    }}
+                  />
                   <YAxis 
                     domain={['auto', 'auto']} 
                     orientation="right" 
                     tick={{fontSize: 9, fill: '#7a8098'}} 
-                    tickFormatter={(v) => `$${(v/1000).toFixed(0)}k`}
+                    tickFormatter={(v: number) => (Math.abs(v) >= 1000 ? `$${(v / 1000).toFixed(v >= 100000 ? 0 : 1)}k` : `$${v.toFixed(0)}`)}
+                    width={52}
                     axisLine={false}
                     tickLine={false}
                   />
                   <Tooltip 
                     contentStyle={{ backgroundColor: '#0f111b', border: '1px solid rgba(255,255,255,0.1)', fontSize: '10px' }}
                     itemStyle={{ color: '#fff' }}
+                    labelStyle={{ color: '#7a8098' }}
+                    formatter={(value: number, name: string) => [
+                      name === 'equity' ? `$${value.toLocaleString(undefined, { maximumFractionDigits: 0 })}` : value,
+                      name === 'equity' ? 'Equity' : name,
+                    ]}
                   />
-                  <Area type="monotone" dataKey="equity" stroke="#4f6ef7" strokeWidth={2} fillOpacity={1} fill="url(#colorEquity)" animationDuration={1500} />
+                  <ReferenceLine y={result!.initialCapital} stroke="rgba(255,255,255,0.25)" strokeDasharray="4 4" />
+                  <Area type="monotone" dataKey="equity" stroke="#4f6ef7" strokeWidth={2} fillOpacity={1} fill="url(#backtestEquityFill)" animationDuration={1500} />
                 </AreaChart>
               </ResponsiveContainer>
             </div>

@@ -5,7 +5,9 @@ function mockFetch(data: unknown, ok = true) {
   return vi.fn().mockResolvedValue({
     ok,
     status: ok ? 200 : 500,
+    statusText: ok ? 'OK' : 'Internal Server Error',
     json: () => Promise.resolve(data),
+    text: () => Promise.resolve(JSON.stringify(data)),
   })
 }
 
@@ -119,7 +121,7 @@ describe('API functions', () => {
       const [url, options] = fetchMock.mock.calls[0] as [string, RequestInit]
       expect(url).toBe('/api/chat')
       expect(options.method).toBe('POST')
-      expect(JSON.parse(options.body as string)).toEqual({ message: 'Hello' })
+      expect(JSON.parse(options.body as string)).toEqual({ message: 'Hello', history: [] })
     })
 
     it('returns the chat response object', async () => {
@@ -131,7 +133,7 @@ describe('API functions', () => {
     })
 
     it('throws on error response', async () => {
-      vi.stubGlobal('fetch', mockFetch({}, false))
+      vi.stubGlobal('fetch', mockFetch({ message: 'Chat error' }, false))
       await expect(postChat('test')).rejects.toThrow('Chat error')
     })
   })

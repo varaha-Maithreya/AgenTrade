@@ -228,24 +228,50 @@ export class IngestionProcessor extends WorkerHost {
       // Step 3: Process each entity found in the article
       for (const entity of nlp.entities || []) {
         // Look up in default company universe first
-        const company = await this.prisma.company.findUnique({
+        let company = await this.prisma.company.findUnique({
           where: { ticker: entity.ticker },
         })
 
-        // If not in default universe, check watchlist
+        // Auto-create company if it doesn't exist yet
         if (!company) {
-          const watchlistCompany = await this.prisma.watchlistCompany.findUnique({
-            where: { ticker: entity.ticker },
-          })
-          if (!watchlistCompany) continue
+          try {
+            // Ensure a default sector exists for auto-discovered companies
+            const defaultSector = await this.prisma.sector.upsert({
+              where: { slug: 'uncategorized' },
+              create: { name: 'Uncategorized', slug: 'uncategorized', description: 'Auto-discovered companies' },
+              update: {},
+            })
 
-          // Generate signal for watchlist company
-          await this.generateWatchlistSignal(entity, nlp, article, watchlistCompany)
-          continue
+            company = await this.prisma.company.create({
+              data: {
+                ticker: entity.ticker,
+                name: entity.name || entity.ticker,
+                sectorId: defaultSector.id,
+              },
+            })
+            this.logger.log(`Auto-created company: ${entity.ticker} (${entity.name})`)
+          } catch (createErr: any) {
+            // Race condition: another worker may have created it
+            if (createErr.code === 'P2002') {
+              company = await this.prisma.company.findUnique({ where: { ticker: entity.ticker } })
+            }
+            if (!company) {
+              this.logger.warn(`Could not create company ${entity.ticker}: ${createErr.message}`)
+              continue
+            }
+          }
         }
 
-        // Generate signal for default universe company
+        // Generate signal for this company
         await this.generateSignal(entity, nlp, article, company)
+
+        // Also feed the watchlist signal stream when the ticker is being watched
+        const watchlistCompany = await this.prisma.watchlistCompany.findFirst({
+          where: { ticker: entity.ticker },
+        })
+        if (watchlistCompany) {
+          await this.generateWatchlistSignal(entity, nlp, article, watchlistCompany)
+        }
       }
 
       this.logger.log(

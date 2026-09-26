@@ -1,22 +1,23 @@
 'use client'
 
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { IChartApi, ISeriesApi, UTCTimestamp } from 'lightweight-charts'
+import type { IChartApi, IPriceLine, ISeriesApi, MouseEventParams, SeriesType, Time, UTCTimestamp } from 'lightweight-charts'
 import {
   Activity,
   BarChart3,
   LineChart,
-  Pencil,
+  Loader2,
+  Minus,
   RefreshCcw,
   Settings2,
   SlidersHorizontal,
   Trash2,
+  X,
 } from 'lucide-react'
 import {
   getAnalysis,
-  getFmpRealtimeChart,
   getExtendedHoursBars,
-  getKalman,
+  getFmpRealtimeChart,
   getKalmanCompute,
   getMonteCarloStock,
   getRegressionForecast,
@@ -24,20 +25,29 @@ import {
   type AnalysisData,
   type ExtendedHoursBars,
   type FmpIntradayBar,
-  type GarchResult,
   type KalmanResult,
   type MonteCarloStockResult,
   type PricePoint,
   type RegressionForecastResult,
   type TimesFMForecastResult,
 } from '@/lib/api'
-import { cn, formatPrice, formatRelativeTime } from '@/lib/utils'
-import { KalmanChartOverlay } from '@/components/chart/KalmanChartOverlay'
+import { calculateBollinger, calculateMacd, calculateRsi, calculateSma } from '@/lib/indicators'
+import { cn, formatLargeNumber, formatPrice, formatRelativeTime } from '@/lib/utils'
+import {
+  addTradingDays,
+  formatChartTime,
+  isIntradaySeries,
+  normalizeSeries,
+  toChartTime,
+  unixToExchangeTime,
+} from './chart-time'
+import { baseChartOptions, CHART_COLORS, LINE_STYLE, loadChartLib } from './chart-theme'
+import { IndicatorPane, type PaneLevel, type PaneSeries } from './IndicatorPane'
 
 type MainSeriesApi = ISeriesApi<'Candlestick'> | ISeriesApi<'Line'>
 type MarketTimeframe = '1D' | '3D' | '5D' | '1M' | '3M' | '6M' | '1Y' | 'ALL'
 type ChartStyle = 'candles' | 'line'
-type DrawerPanel = 'indicators' | 'settings' | null
+type PopoverPanel = 'indicators' | 'settings' | null
 type DrawingTool = 'none' | 'horizontal' | 'trend'
 
 type IndicatorState = {
@@ -65,38 +75,11 @@ type ChartSettings = {
   bottomMargin: number
 }
 
-type HorizontalDrawing = {
-  id: string
-  type: 'horizontal'
-  yPercent: number
-}
+type AnchorPoint = { time: number; price: number }
 
-type TrendDrawing = {
-  id: string
-  type: 'trend'
-  startXPercent: number
-  startYPercent: number
-  endXPercent: number
-  endYPercent: number
-}
-
-type Drawing = HorizontalDrawing | TrendDrawing
-
-type OverlayState = {
-  monte: MonteCarloStockResult | null
-  regression: RegressionForecastResult | null
-  timesfm: TimesFMForecastResult | null
-  kalman: KalmanResult | null
-  garch: GarchResult | null
-}
-
-type IndicatorSnapshot = {
-  rsi14: number | null
-  macdLine: number | null
-  macdSignal: number | null
-  macdHistogram: number | null
-  bollingerWidthPct: number | null
-}
+type Drawing =
+  | { id: string; type: 'horizontal'; price: number }
+  | { id: string; type: 'trend'; start: AnchorPoint; end: AnchorPoint }
 
 type QuantModelParams = {
   monteDays: number
@@ -116,11 +99,30 @@ type QuantModelParams = {
   garchBeta: number
 }
 
-type LocalGarchOverlay = {
-  annualizedVolPct: number | null
-  regime: 'LOW' | 'NORMAL' | 'HIGH' | null
-  series: Array<{ time: UTCTimestamp; value: number }>
+type ChartBar = {
+  time: UTCTimestamp
+  open: number
+  high: number
+  low: number
+  close: number
+  volume: number
 }
+
+type LinePoint = { time: number; value: number }
+
+type PriceOverlayLine = {
+  id: string
+  label: string
+  color: string
+  lineWidth: 1 | 2
+  lineStyle: number
+  points: LinePoint[]
+  /** Shown in the hover legend (bands and extended-hours lines are not). */
+  legend: boolean
+}
+
+type RemoteState<T> = { data: T | null; loading: boolean; error: string | null }
+
 interface ProMarketChartProps {
   ticker: string
   history?: PricePoint[]
@@ -128,28 +130,31 @@ interface ProMarketChartProps {
   initialTimeframe?: MarketTimeframe
   className?: string
   mode?: 'analysis' | 'quant'
+  /** Re-run enabled model overlays on every intraday poll. */
   liveSimulation?: boolean
   historicalRange?: { start: string; end: string }
   quantParams?: Partial<QuantModelParams>
   quantOverlayPreset?: Partial<QuantOverlayState>
 }
 
+const TIMEFRAMES: MarketTimeframe[] = ['1D', '3D', '5D', '1M', '3M', '6M', '1Y', 'ALL']
+
 const TIMEFRAME_CONFIG: Record<MarketTimeframe, {
-  label: string
   kind: 'intraday' | 'daily'
   interval?: '1min' | '5min' | '15min' | '30min' | '1hour' | '4hour'
   limit?: number
+  /** Calendar days of daily history to show (and to fall back to for intraday). */
   analysisDays: number
   pollMs: number
 }> = {
-  '1D': { label: '1D', kind: 'intraday', interval: '1min', limit: 390, analysisDays: 30, pollMs: 45000 },
-  '3D': { label: '3D', kind: 'intraday', interval: '5min', limit: 234, analysisDays: 30, pollMs: 60000 },
-  '5D': { label: '5D', kind: 'intraday', interval: '5min', limit: 390, analysisDays: 45, pollMs: 60000 },
-  '1M': { label: '1M', kind: 'daily', analysisDays: 30, pollMs: 180000 },
-  '3M': { label: '3M', kind: 'daily', analysisDays: 90, pollMs: 300000 },
-  '6M': { label: '6M', kind: 'daily', analysisDays: 180, pollMs: 300000 },
-  '1Y': { label: '1Y', kind: 'daily', analysisDays: 365, pollMs: 600000 },
-  ALL: { label: 'ALL', kind: 'daily', analysisDays: 2000, pollMs: 600000 },
+  '1D': { kind: 'intraday', interval: '1min', limit: 390, analysisDays: 30, pollMs: 45000 },
+  '3D': { kind: 'intraday', interval: '5min', limit: 234, analysisDays: 30, pollMs: 60000 },
+  '5D': { kind: 'intraday', interval: '5min', limit: 390, analysisDays: 45, pollMs: 60000 },
+  '1M': { kind: 'daily', analysisDays: 30, pollMs: 0 },
+  '3M': { kind: 'daily', analysisDays: 90, pollMs: 0 },
+  '6M': { kind: 'daily', analysisDays: 180, pollMs: 0 },
+  '1Y': { kind: 'daily', analysisDays: 365, pollMs: 0 },
+  ALL: { kind: 'daily', analysisDays: 2000, pollMs: 0 },
 }
 
 const DEFAULT_INDICATORS: IndicatorState = {
@@ -191,103 +196,43 @@ const DEFAULT_QUANT_PARAMS: QuantModelParams = {
 const DEFAULT_SETTINGS: ChartSettings = {
   autoScale: true,
   logScale: false,
-  topMargin: 0.12,
+  topMargin: 0.1,
   bottomMargin: 0.22,
 }
 
-function toUtcTimestamp(rawDate: string): UTCTimestamp {
-  if (!rawDate) return 0 as UTCTimestamp
-  const normalized = rawDate.includes('T') || rawDate.includes(':') ? rawDate : `${rawDate}T00:00:00.000Z`
-  const ts = Math.floor(new Date(normalized).getTime() / 1000)
-  return (Number.isFinite(ts) ? ts : 0) as UTCTimestamp
+const RIGHT_OFFSET = 4
+const RSI_LEVELS: PaneLevel[] = [
+  { price: 70, color: 'rgba(255,170,0,0.55)' },
+  { price: 30, color: 'rgba(0,230,153,0.55)' },
+]
+const RSI_RANGE = { min: 0, max: 100 }
+const IDLE: RemoteState<never> = { data: null, loading: false, error: null }
+
+// ── Data helpers ─────────────────────────────────────────────
+
+function toNumber(value: unknown): number {
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : 0
 }
 
-function shiftIsoDays(rawDate: string, days: number): string {
-  const base = new Date(rawDate.includes('T') ? rawDate : `${rawDate}T00:00:00.000Z`)
-  const shifted = new Date(base)
-  shifted.setUTCDate(shifted.getUTCDate() + days)
-  return shifted.toISOString()
-}
-
-function alignForecastDateToAnchorTime(anchorRawDate: string, forecastRawDate: string): UTCTimestamp {
-  const anchor = new Date(anchorRawDate.includes('T') ? anchorRawDate : `${anchorRawDate}T00:00:00.000Z`)
-  const forecastDateOnly = forecastRawDate.slice(0, 10)
-  const forecastAtAnchorTime = new Date(Date.UTC(
-    Number(forecastDateOnly.slice(0, 4)),
-    Number(forecastDateOnly.slice(5, 7)) - 1,
-    Number(forecastDateOnly.slice(8, 10)),
-    anchor.getUTCHours(),
-    anchor.getUTCMinutes(),
-    anchor.getUTCSeconds(),
-    anchor.getUTCMilliseconds(),
-  ))
-  return Math.floor(forecastAtAnchorTime.getTime() / 1000) as UTCTimestamp
-}
-
-function computeLocalGarchOverlay(
-  bars: PricePoint[],
-  params: QuantModelParams,
-  rangeMode: 'chart' | 'custom',
-): LocalGarchOverlay {
-  const sourceBars = rangeMode === 'custom'
-    ? bars.slice(-Math.max(20, Math.min(params.garchLookbackBars, bars.length)))
-    : bars
-
-  if (sourceBars.length < 30) {
-    return { annualizedVolPct: null, regime: null, series: [] }
-  }
-
-  const closes = sourceBars.map((bar) => Number(bar.close || bar.price || 0)).filter((value) => Number.isFinite(value) && value > 0)
-  if (closes.length < 30) {
-    return { annualizedVolPct: null, regime: null, series: [] }
-  }
-
-  const returns: number[] = []
-  for (let index = 1; index < closes.length; index += 1) {
-    returns.push(Math.log(closes[index] / closes[index - 1]))
-  }
-
-  if (returns.length < 20) {
-    return { annualizedVolPct: null, regime: null, series: [] }
-  }
-
-  const squaredReturns = returns.map((value) => value * value)
-  const sampleVariance = squaredReturns.reduce((sum, value) => sum + value, 0) / squaredReturns.length
-
-  const omega = Math.max(1e-8, Math.min(params.garchOmega, 0.01))
-  const alpha = Math.max(0.01, Math.min(params.garchAlpha, 0.4))
-  const betaCap = Math.max(0.5, 0.995 - alpha)
-  const beta = Math.max(0.5, Math.min(params.garchBeta, betaCap))
-
-  const variance: number[] = new Array(returns.length).fill(sampleVariance)
-  variance[0] = sampleVariance
-  for (let index = 1; index < returns.length; index += 1) {
-    variance[index] = omega + alpha * (returns[index - 1] ** 2) + beta * variance[index - 1]
-  }
-
-  const series = variance
-    .map((pointVariance, index) => ({
-      time: toUtcTimestamp(sourceBars[index + 1]?.date ?? sourceBars[sourceBars.length - 1].date),
-      value: Math.sqrt(Math.max(pointVariance, 0)) * Math.sqrt(252) * 100,
-    }))
-    .filter((point) => Number.isFinite(point.value))
-
-  const annualizedVolPct = series[series.length - 1]?.value ?? null
-  const longRunVariance = omega / Math.max(1e-6, 1 - alpha - beta)
-  const longRunAnnualizedPct = Math.sqrt(Math.max(longRunVariance, 0)) * Math.sqrt(252) * 100
-  const regime: 'LOW' | 'NORMAL' | 'HIGH' | null = annualizedVolPct == null
-    ? null
-    : annualizedVolPct < longRunAnnualizedPct * 0.7
-      ? 'LOW'
-      : annualizedVolPct > longRunAnnualizedPct * 1.5
-        ? 'HIGH'
-        : 'NORMAL'
-
-  return { annualizedVolPct, regime, series }
+function toChartBars(points: PricePoint[]): ChartBar[] {
+  const mapped = points.map((point) => {
+    const close = toNumber(point.close) || toNumber(point.price)
+    const open = toNumber(point.open) || close
+    return {
+      time: (toChartTime(point.date) ?? 0) as UTCTimestamp,
+      open,
+      high: Math.max(toNumber(point.high) || close, open, close),
+      low: Math.min(toNumber(point.low) || close, open, close),
+      close,
+      volume: toNumber(point.volume),
+    }
+  })
+  return normalizeSeries(mapped, (bar) => bar.close > 0)
 }
 
 function mapIntradayBars(bars: FmpIntradayBar[]): PricePoint[] {
-  return (bars ?? []).map((bar) => ({
+  return bars.map((bar) => ({
     date: bar.date,
     price: Number(bar.close),
     open: Number(bar.open),
@@ -298,138 +243,119 @@ function mapIntradayBars(bars: FmpIntradayBar[]): PricePoint[] {
   }))
 }
 
-function calculateSma(values: number[], period: number): Array<number | null> {
-  let rollingSum = 0
-  return values.map((value, index) => {
-    rollingSum += value
-    if (index >= period) {
-      rollingSum -= values[index - period]
-    }
-    if (index < period - 1) {
-      return null
-    }
-    return rollingSum / period
-  })
+function historySpan(points: PricePoint[]): { first: number; last: number } | null {
+  let first = Infinity
+  let last = -Infinity
+  for (const point of points) {
+    const time = toChartTime(point.date)
+    if (time == null) continue
+    first = Math.min(first, time)
+    last = Math.max(last, time)
+  }
+  return Number.isFinite(first) ? { first, last } : null
 }
 
-function calculateBollinger(values: number[], period = 20, stdMultiplier = 2): Array<{ middle: number | null; upper: number | null; lower: number | null }> {
-  const sma = calculateSma(values, period)
-  return values.map((_, index) => {
-    const middle = sma[index]
-    if (middle == null || index < period - 1) {
-      return { middle: null, upper: null, lower: null }
-    }
-
-    const window = values.slice(index - period + 1, index + 1)
-    const variance = window.reduce((sum, point) => sum + (point - middle) ** 2, 0) / period
-    const deviation = Math.sqrt(variance)
-    return {
-      middle,
-      upper: middle + deviation * stdMultiplier,
-      lower: middle - deviation * stdMultiplier,
-    }
-  })
+/** Keeps the trailing `days` calendar days (not bar count: 365 bars is ~1.5 years). */
+function sliceCalendarDays(points: PricePoint[], days: number): PricePoint[] {
+  const span = historySpan(points)
+  if (!span) return []
+  const cutoff = span.last - days * 86400
+  return points.filter((point) => (toChartTime(point.date) ?? 0) >= cutoff)
 }
 
-function calculateRsi(values: number[], period = 14): Array<number | null> {
-  if (values.length === 0) {
-    return []
-  }
-
-  const output: Array<number | null> = new Array(values.length).fill(null)
-  if (values.length <= period) {
-    return output
-  }
-
-  let avgGain = 0
-  let avgLoss = 0
-  for (let index = 1; index <= period; index += 1) {
-    const delta = values[index] - values[index - 1]
-    if (delta >= 0) {
-      avgGain += delta
-    } else {
-      avgLoss += Math.abs(delta)
-    }
-  }
-  avgGain /= period
-  avgLoss /= period
-  output[period] = avgLoss === 0 ? 100 : 100 - (100 / (1 + avgGain / avgLoss))
-
-  for (let index = period + 1; index < values.length; index += 1) {
-    const delta = values[index] - values[index - 1]
-    const gain = Math.max(delta, 0)
-    const loss = Math.max(-delta, 0)
-    avgGain = ((avgGain * (period - 1)) + gain) / period
-    avgLoss = ((avgLoss * (period - 1)) + loss) / period
-    output[index] = avgLoss === 0 ? 100 : 100 - (100 / (1 + avgGain / avgLoss))
-  }
-
-  return output
+function coversCalendarDays(points: PricePoint[], days: number): boolean {
+  const span = historySpan(points)
+  // A few days of slack for weekends and holidays at the range start.
+  return span != null && span.last - span.first >= (days - 5) * 86400
 }
 
-function calculateEma(values: number[], period: number): Array<number | null> {
-  if (values.length === 0) {
-    return []
+function toLinePoints<T>(rows: T[], accessor: (row: T, index: number) => { time: number | null; value: number | null | undefined }): LinePoint[] {
+  const points: LinePoint[] = []
+  for (let index = 0; index < rows.length; index += 1) {
+    const { time, value } = accessor(rows[index], index)
+    if (time != null && value != null && Number.isFinite(value)) points.push({ time, value })
   }
-
-  const smoothing = 2 / (period + 1)
-  const output: Array<number | null> = new Array(values.length).fill(null)
-  let previous: number | null = null
-
-  values.forEach((value, index) => {
-    if (index < period - 1) {
-      return
-    }
-    if (index === period - 1) {
-      const seed = values.slice(0, period).reduce((sum, point) => sum + point, 0) / period
-      previous = seed
-      output[index] = seed
-      return
-    }
-    previous = value * smoothing + (previous ?? value) * (1 - smoothing)
-    output[index] = previous
-  })
-
-  return output
+  return normalizeSeries(points)
 }
 
-function calculateMacd(values: number[]): { line: Array<number | null>; signal: Array<number | null>; histogram: Array<number | null> } {
-  const ema12 = calculateEma(values, 12)
-  const ema26 = calculateEma(values, 26)
-  const macdLine = values.map((_, index) => {
-    if (ema12[index] == null || ema26[index] == null) {
-      return null
-    }
-    return (ema12[index] ?? 0) - (ema26[index] ?? 0)
+function computeLocalGarch(bars: ChartBar[], params: QuantModelParams): { series: LinePoint[]; latestPct: number | null; longRunPct: number; regime: 'LOW' | 'NORMAL' | 'HIGH' | null } {
+  const omega = Math.max(1e-8, Math.min(params.garchOmega, 0.01))
+  const alpha = Math.max(0.01, Math.min(params.garchAlpha, 0.4))
+  const beta = Math.max(0.5, Math.min(params.garchBeta, Math.max(0.5, 0.995 - alpha)))
+  const longRunPct = Math.sqrt(omega / Math.max(1e-6, 1 - alpha - beta)) * Math.sqrt(252) * 100
+
+  if (bars.length < 31) {
+    return { series: [], latestPct: null, longRunPct, regime: null }
+  }
+
+  const returns: number[] = []
+  for (let index = 1; index < bars.length; index += 1) {
+    returns.push(Math.log(bars[index].close / bars[index - 1].close))
+  }
+  const sampleVariance = returns.reduce((sum, value) => sum + value * value, 0) / returns.length
+
+  const series: LinePoint[] = []
+  let variance = sampleVariance
+  returns.forEach((_, index) => {
+    if (index > 0) variance = omega + alpha * returns[index - 1] ** 2 + beta * variance
+    series.push({ time: bars[index + 1].time, value: Math.sqrt(Math.max(variance, 0) * 252) * 100 })
   })
 
-  const macdValues = macdLine.map((value) => value ?? 0)
-  const signalLineRaw = calculateEma(macdValues, 9)
-  const signalLine = macdLine.map((value, index) => (value == null ? null : signalLineRaw[index]))
-  const histogram = macdLine.map((value, index) => {
-    if (value == null || signalLine[index] == null) {
-      return null
-    }
-    return value - (signalLine[index] ?? 0)
-  })
-
-  return { line: macdLine, signal: signalLine, histogram }
+  const latestPct = series[series.length - 1]?.value ?? null
+  const regime = latestPct == null ? null : latestPct < longRunPct * 0.7 ? 'LOW' : latestPct > longRunPct * 1.5 ? 'HIGH' : 'NORMAL'
+  return { series, latestPct, longRunPct, regime }
 }
 
-function formatSignedPercent(change: number): string {
-  if (!Number.isFinite(change)) {
-    return '--'
-  }
+function formatSignedPercent(change: number | null): string {
+  if (change == null || !Number.isFinite(change)) return '--'
   return `${change >= 0 ? '+' : ''}${change.toFixed(2)}%`
 }
 
-function ToggleButton({ active, children, onClick }: { active: boolean; children: React.ReactNode; onClick: () => void }) {
+function errorMessage(caught: unknown, fallback: string): string {
+  return caught instanceof Error && caught.message ? caught.message : fallback
+}
+
+/** Fetches a model overlay whenever it is enabled and its request key changes. */
+function useRemoteOverlay<T>(enabled: boolean, requestKey: string, fetcher: () => Promise<T>): RemoteState<T> {
+  const [state, setState] = useState<RemoteState<T>>(IDLE)
+  const fetcherRef = useRef(fetcher)
+  fetcherRef.current = fetcher
+
+  useEffect(() => {
+    if (!enabled) {
+      setState(IDLE)
+      return undefined
+    }
+    let cancelled = false
+    setState((current) => ({ ...current, loading: true, error: null }))
+    fetcherRef.current()
+      .then((data) => {
+        if (!cancelled) setState({ data, loading: false, error: null })
+      })
+      .catch((caught) => {
+        if (!cancelled) setState({ data: null, loading: false, error: errorMessage(caught, 'Model request failed') })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [enabled, requestKey])
+
+  return enabled ? state : IDLE
+}
+
+// ── Small UI pieces ──────────────────────────────────────────
+
+function ToolbarButton({ active = false, children, onClick, title, disabled }: { active?: boolean; children: React.ReactNode; onClick: () => void; title?: string; disabled?: boolean }) {
   return (
     <button
+      type="button"
+      title={title}
+      aria-pressed={active}
+      disabled={disabled}
       onClick={onClick}
       className={cn(
-        'rounded-full border px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.22em] transition-colors',
-        active ? 'border-accent bg-accent/15 text-white' : 'border-white/10 text-text-muted hover:border-white/25 hover:text-white',
+        'inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] transition-colors disabled:opacity-40',
+        active ? 'border-accent/60 bg-accent/15 text-white' : 'border-white/10 text-text-muted hover:border-white/25 hover:text-white',
       )}
     >
       {children}
@@ -437,46 +363,117 @@ function ToggleButton({ active, children, onClick }: { active: boolean; children
   )
 }
 
-function DrawerSection({ title, children }: { title: string; children: React.ReactNode }) {
+function PopoverSection({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
   return (
-    <div className="border-b border-white/10 pb-4 last:border-b-0 last:pb-0">
-      <div className="mb-3 text-[10px] font-semibold uppercase tracking-[0.24em] text-text-muted">{title}</div>
-      <div className="space-y-2">{children}</div>
+    <div className="border-b border-white/10 pb-3 last:border-b-0 last:pb-0">
+      <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-text-muted">{title}</div>
+      {note ? <div className="mb-2 text-[10px] leading-snug text-text-muted">{note}</div> : null}
+      <div className="space-y-1.5">{children}</div>
     </div>
   )
 }
 
-function ToggleRow({ label, value, onChange }: { label: string; value: boolean; onChange: (next: boolean) => void }) {
+function ToggleRow({ label, swatch, value, onChange, status, disabled }: {
+  label: string
+  swatch?: string
+  value: boolean
+  onChange: (next: boolean) => void
+  status?: RemoteState<unknown>
+  disabled?: boolean
+}) {
   return (
-    <label className="flex items-center justify-between gap-3 text-[11px] text-text-secondary">
-      <span>{label}</span>
+    <div className={cn('flex items-center justify-between gap-3 text-[11px] text-text-secondary', disabled && 'opacity-45')}>
+      <span className="flex min-w-0 items-center gap-2">
+        {swatch ? <span className="h-0.5 w-3 shrink-0 rounded" style={{ backgroundColor: swatch }} /> : null}
+        <span className="truncate">{label}</span>
+        {status?.loading ? <Loader2 className="h-3 w-3 shrink-0 animate-spin text-text-muted" /> : null}
+        {status?.error ? <span className="truncate text-[10px] text-bearish" title={status.error}>failed</span> : null}
+      </span>
       <button
         type="button"
+        role="switch"
+        aria-checked={value}
+        aria-label={label}
+        disabled={disabled}
         onClick={() => onChange(!value)}
-        className={cn(
-          'h-6 w-11 rounded-full border transition-colors',
-          value ? 'border-accent bg-accent/25' : 'border-white/10 bg-white/5',
-        )}
+        className={cn('h-5 w-9 shrink-0 rounded-full border transition-colors', value ? 'border-accent bg-accent/30' : 'border-white/10 bg-white/5')}
       >
-        <span
-          className={cn(
-            'block h-4 w-4 rounded-full bg-white transition-transform',
-            value ? 'translate-x-5' : 'translate-x-1',
-          )}
-        />
+        <span className={cn('block h-3.5 w-3.5 rounded-full bg-white transition-transform', value ? 'translate-x-4' : 'translate-x-0.5')} />
       </button>
-    </label>
-  )
-}
-
-function StatCard({ label, value, tone = 'text-white' }: { label: string; value: string; tone?: string }) {
-  return (
-    <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-3">
-      <div className="text-[10px] uppercase tracking-[0.18em] text-text-muted">{label}</div>
-      <div className={cn('mt-2 text-lg font-semibold tabular-nums', tone)}>{value}</div>
     </div>
   )
 }
+
+function LegendValue({ label, value, color }: { label: string; value: string; color?: string }) {
+  return (
+    <span className="whitespace-nowrap">
+      <span className="text-text-muted">{label} </span>
+      <span style={color ? { color } : undefined} className={color ? undefined : 'text-white'}>{value}</span>
+    </span>
+  )
+}
+
+/** OHLC + overlay values for the hovered bar (or the latest bar). Owns its own hover state so mouse moves don't re-render the whole chart. */
+function PriceLegend({ chart, barsByTime, latestBar, lines, intraday }: {
+  chart: IChartApi | null
+  barsByTime: Map<number, ChartBar>
+  latestBar: ChartBar | null
+  lines: PriceOverlayLine[]
+  intraday: boolean
+}) {
+  const [hoverTime, setHoverTime] = useState<number | null>(null)
+
+  useEffect(() => {
+    if (!chart) return undefined
+    const handler = (param: MouseEventParams<Time>) => setHoverTime(param.time == null ? null : (param.time as number))
+    chart.subscribeCrosshairMove(handler)
+    return () => {
+      try {
+        chart.unsubscribeCrosshairMove(handler)
+      } catch {
+        // chart already disposed
+      }
+    }
+  }, [chart])
+
+  const lineMaps = useMemo(() => lines.filter((line) => line.legend).map((line) => ({
+    line,
+    values: new Map(line.points.map((point) => [point.time, point.value])),
+    last: line.points[line.points.length - 1] ?? null,
+  })), [lines])
+
+  const bar = (hoverTime != null ? barsByTime.get(hoverTime) : null) ?? (hoverTime == null ? latestBar : null)
+  const time = hoverTime ?? latestBar?.time ?? null
+  const up = bar ? bar.close >= bar.open : true
+  const tone = up ? CHART_COLORS.up : CHART_COLORS.down
+
+  return (
+    <div className="pointer-events-none absolute left-3 top-2 z-10 max-w-[calc(100%-96px)] space-y-1 font-mono text-[10px]">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+        {time != null ? <span className="text-text-secondary">{formatChartTime(time, intraday)}</span> : null}
+        {bar ? (
+          <>
+            <LegendValue label="O" value={formatPrice(bar.open)} color={tone} />
+            <LegendValue label="H" value={formatPrice(bar.high)} color={tone} />
+            <LegendValue label="L" value={formatPrice(bar.low)} color={tone} />
+            <LegendValue label="C" value={formatPrice(bar.close)} color={tone} />
+            {bar.volume > 0 ? <LegendValue label="Vol" value={formatLargeNumber(bar.volume)} /> : null}
+          </>
+        ) : null}
+      </div>
+      {lineMaps.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+          {lineMaps.map(({ line, values, last }) => {
+            const value = hoverTime != null ? values.get(hoverTime) : last?.value
+            return <LegendValue key={line.id} label={line.label} value={value != null ? formatPrice(value) : '--'} color={line.color} />
+          })}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+// ── Main component ───────────────────────────────────────────
 
 export function ProMarketChart({
   ticker,
@@ -486,758 +483,869 @@ export function ProMarketChart({
   className,
   mode = 'analysis',
   liveSimulation = false,
-  historicalRange,
   quantParams,
   quantOverlayPreset,
 }: ProMarketChartProps) {
+  const normalizedTicker = ticker.toUpperCase()
   const containerRef = useRef<HTMLDivElement>(null)
-  const chartRef = useRef<IChartApi | null>(null)
+  const popoverRef = useRef<HTMLDivElement>(null)
   const mainSeriesRef = useRef<MainSeriesApi | null>(null)
+  const fitKeyRef = useRef<string | null>(null)
+  const timelineLengthRef = useRef(0)
+  /** Visible logical range captured just before the series are torn down for a rebuild. */
+  const savedRangeRef = useRef<{ from: number; to: number } | null>(null)
+  const requestIdRef = useRef(0)
+  const historyRef = useRef(history)
+  historyRef.current = history
 
+  const [chart, setChart] = useState<IChartApi | null>(null)
+  const [mainSeries, setMainSeries] = useState<MainSeriesApi | null>(null)
   const [timeframe, setTimeframe] = useState<MarketTimeframe>(initialTimeframe)
   const [chartStyle, setChartStyle] = useState<ChartStyle>('candles')
-  const [drawerPanel, setDrawerPanel] = useState<DrawerPanel>(null)
+  const [popover, setPopover] = useState<PopoverPanel>(null)
   const [drawingTool, setDrawingTool] = useState<DrawingTool>('none')
   const [drawings, setDrawings] = useState<Drawing[]>([])
-  const [pendingTrendPoint, setPendingTrendPoint] = useState<{ xPercent: number; yPercent: number } | null>(null)
-  const [overlaySize, setOverlaySize] = useState({ width: 0, height: 0 })
+  const [pendingTrend, setPendingTrend] = useState<AnchorPoint | null>(null)
+  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null)
+  const [projectionTick, setProjectionTick] = useState(0)
   const [indicators, setIndicators] = useState<IndicatorState>(DEFAULT_INDICATORS)
-  const [quantOverlays, setQuantOverlays] = useState<QuantOverlayState>({
-    ...DEFAULT_QUANT,
-    ...quantOverlayPreset,
-  })
+  const [quantOverlays, setQuantOverlays] = useState<QuantOverlayState>({ ...DEFAULT_QUANT, ...quantOverlayPreset })
   const [settings, setSettings] = useState<ChartSettings>(DEFAULT_SETTINGS)
-  const [bars, setBars] = useState<PricePoint[]>(history ?? analysis?.priceHistory ?? [])
+  const [bars, setBars] = useState<PricePoint[]>(() => {
+    const seed = history ?? analysis?.priceHistory ?? []
+    const config = TIMEFRAME_CONFIG[initialTimeframe]
+    return config.kind === 'daily' && coversCalendarDays(seed, config.analysisDays) ? sliceCalendarDays(seed, config.analysisDays) : []
+  })
   const [summary, setSummary] = useState<Partial<AnalysisData> | null>(analysis ?? null)
-  const [overlayState, setOverlayState] = useState<OverlayState>({ monte: null, regression: null, timesfm: null, kalman: null, garch: null })
+  const [extendedHours, setExtendedHours] = useState<ExtendedHoursBars | null>(null)
   const [loadingBars, setLoadingBars] = useState(false)
-  const [loadingOverlays, setLoadingOverlays] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const [lastUpdated, setLastUpdated] = useState<string | null>(null)
-  const [chartVersion, setChartVersion] = useState(0)
+  const [overlayNonce, setOverlayNonce] = useState(0)
   const [visibleTimeRange, setVisibleTimeRange] = useState<{ from: number; to: number } | null>(null)
-  const [extendedHoursBars, setExtendedHoursBars] = useState<ExtendedHoursBars | null>(null)
 
   const timeframeConfig = TIMEFRAME_CONFIG[timeframe]
-  const normalizedTicker = ticker.toUpperCase()
-  const resolvedQuantParams = useMemo<QuantModelParams>(() => ({
-    ...DEFAULT_QUANT_PARAMS,
-    ...quantParams,
-  }), [quantParams])
-  const kalmanDateRange = resolvedQuantParams.kalmanSyncToChart
-    ? (timeframe === '1D' || timeframe === '3D' || timeframe === '5D' ? '1M' : timeframe)
-    : resolvedQuantParams.kalmanDateRange
+  const params = useMemo<QuantModelParams>(() => ({ ...DEFAULT_QUANT_PARAMS, ...quantParams }), [quantParams])
+  const historyKey = history?.length ? `${history.length}:${history[history.length - 1]?.date}` : ''
 
-  const hydratedBars = useMemo(() => {
-    const closes = bars.map((bar) => Number(bar.close || bar.price || 0))
-    const sma20 = calculateSma(closes, 20)
-    const sma50 = calculateSma(closes, 50)
-    const sma200 = calculateSma(closes, 200)
-    const bollinger = calculateBollinger(closes)
-    const rsiSeries = calculateRsi(closes)
-    const macd = calculateMacd(closes)
+  useEffect(() => {
+    if (analysis) setSummary(analysis)
+  }, [analysis])
 
-    const enriched = bars.map((bar, index) => ({
-      ...bar,
-      close: Number(bar.close || bar.price || 0),
-      open: Number(bar.open || bar.close || bar.price || 0),
-      high: Number(bar.high || bar.close || bar.price || 0),
-      low: Number(bar.low || bar.close || bar.price || 0),
-      volume: Number(bar.volume || 0),
-      sma20: sma20[index],
-      sma50: sma50[index],
-      sma200: sma200[index],
-      bollingerUpper: bollinger[index]?.upper ?? null,
-      bollingerMiddle: bollinger[index]?.middle ?? null,
-      bollingerLower: bollinger[index]?.lower ?? null,
-      rsi14: rsiSeries[index],
-      macdLine: macd.line[index],
-      macdSignal: macd.signal[index],
-      macdHistogram: macd.histogram[index],
-    }))
+  // ── Bars ──
 
-    return enriched
-  }, [bars])
+  const loadBars = useCallback(async ({ silent = false }: { silent?: boolean } = {}) => {
+    const requestId = ++requestIdRef.current
+    const config = TIMEFRAME_CONFIG[timeframe]
+    if (!silent) setLoadingBars(true)
 
-  const chartRangeBars = useMemo(() => {
-    if (!visibleTimeRange) {
-      return hydratedBars
+    const loadDaily = async (days: number): Promise<PricePoint[]> => {
+      const local = historyRef.current ?? []
+      if (coversCalendarDays(local, days)) return sliceCalendarDays(local, days)
+      const payload = await getAnalysis(normalizedTicker, days)
+      if (requestId === requestIdRef.current) setSummary(payload)
+      return sliceCalendarDays(payload.priceHistory ?? [], days)
     }
 
-    const filtered = hydratedBars.filter((bar) => {
-      if (!bar.date) return false
-      const timestamp = toUtcTimestamp(bar.date)
-      return Number.isFinite(timestamp) && timestamp > 0 && timestamp >= visibleTimeRange.from && timestamp <= visibleTimeRange.to
-    })
-
-    return filtered.length > 0 ? filtered : hydratedBars
-  }, [hydratedBars, visibleTimeRange])
-
-  const garchSourceBars = useMemo(
-    () => (resolvedQuantParams.garchRangeMode === 'chart' ? chartRangeBars : hydratedBars),
-    [chartRangeBars, hydratedBars, resolvedQuantParams.garchRangeMode],
-  )
-
-  const garchOverlay = useMemo(
-    () => computeLocalGarchOverlay(garchSourceBars, resolvedQuantParams, resolvedQuantParams.garchRangeMode),
-    [garchSourceBars, resolvedQuantParams],
-  )
-
-  const overlayAnchor = chartRangeBars[chartRangeBars.length - 1] ?? hydratedBars[hydratedBars.length - 1] ?? null
-
-  const latestBar = hydratedBars[hydratedBars.length - 1] ?? null
-  const previousBar = hydratedBars[hydratedBars.length - 2] ?? null
-  const visibleChangePct = latestBar && previousBar && previousBar.close > 0
-    ? ((latestBar.close - previousBar.close) / previousBar.close) * 100
-    : 0
-
-  const indicatorSnapshot = useMemo<IndicatorSnapshot>(() => {
-    if (!latestBar) {
-      return {
-        rsi14: null,
-        macdLine: null,
-        macdSignal: null,
-        macdHistogram: null,
-        bollingerWidthPct: null,
-      }
-    }
-    const width = latestBar.bollingerUpper != null && latestBar.bollingerLower != null && latestBar.close > 0
-      ? ((latestBar.bollingerUpper - latestBar.bollingerLower) / latestBar.close) * 100
-      : null
-
-    return {
-      rsi14: latestBar.rsi14 ?? null,
-      macdLine: latestBar.macdLine ?? null,
-      macdSignal: latestBar.macdSignal ?? null,
-      macdHistogram: latestBar.macdHistogram ?? null,
-      bollingerWidthPct: width,
-    }
-  }, [latestBar])
-
-  const loadBars = useCallback(async (targetTimeframe?: MarketTimeframe) => {
-    const activeTimeframe = targetTimeframe ?? timeframe
-    const activeConfig = TIMEFRAME_CONFIG[activeTimeframe]
-    setLoadingBars(true)
-    setError(null)
-    // Clear extended hours when switching away from intraday
-    if (activeConfig.kind !== 'intraday') {
-      setExtendedHoursBars(null)
-    }
     try {
-      if (activeConfig.kind === 'intraday' && activeConfig.interval && activeConfig.limit) {
-        // Fetch FMP intraday + Yahoo extended hours in parallel
-        const [intradayBars] = await Promise.all([
-          getFmpRealtimeChart(normalizedTicker, activeConfig.interval, activeConfig.limit),
-          getExtendedHoursBars(normalizedTicker).then(setExtendedHoursBars).catch(() => null),
+      let nextBars: PricePoint[]
+      let nextExtended: ExtendedHoursBars | null = null
+      let nextNotice: string | null = null
+
+      if (config.kind === 'intraday' && config.interval && config.limit) {
+        const [intraday, extended] = await Promise.all([
+          getFmpRealtimeChart(normalizedTicker, config.interval, config.limit).catch(() => [] as FmpIntradayBar[]),
+          getExtendedHoursBars(normalizedTicker).catch(() => null),
         ])
-        // Fallback: intraday unavailable (market closed / free FMP plan) — show EOD slice instead of blanking
-        if (!intradayBars || intradayBars.length === 0) {
-          const fallback = history && history.length > 0
-            ? history.slice(-activeConfig.analysisDays)
-            : (await getAnalysis(normalizedTicker, activeConfig.analysisDays)).priceHistory ?? []
-          startTransition(() => {
-            setBars(fallback)
-            setLastUpdated(new Date().toISOString())
-          })
+        if (intraday.length > 0) {
+          nextBars = mapIntradayBars(intraday)
+          nextExtended = extended
         } else {
-          startTransition(() => {
-            setBars(mapIntradayBars(intradayBars))
-            setLastUpdated(new Date().toISOString())
-          })
+          nextBars = await loadDaily(config.analysisDays)
+          nextNotice = 'Intraday feed unavailable (market closed or plan limit). Showing daily bars.'
         }
-      } else if (history && history.length > 0 && history.length >= activeConfig.analysisDays) {
-        startTransition(() => {
-          setBars(history.slice(-activeConfig.analysisDays))
-          setLastUpdated(new Date().toISOString())
-        })
       } else {
-        const payload = await getAnalysis(
-          normalizedTicker,
-          activeConfig.analysisDays,
-        )
-        startTransition(() => {
-          setBars(payload.priceHistory ?? [])
-          setSummary(payload)
-          setLastUpdated(new Date().toISOString())
-        })
+        nextBars = await loadDaily(config.analysisDays)
       }
-    } catch (caught) {
-      // On error, keep existing bars visible rather than blanking the chart
-      setError(caught instanceof Error ? caught.message : 'Chart data request failed')
-    } finally {
-      setLoadingBars(false)
-    }
-  }, [history, normalizedTicker, timeframe])
 
-  const loadOverlays = useCallback(async (spotHint?: number) => {
-    setLoadingOverlays(true)
-    try {
-      const currentSpot = spotHint ?? latestBar?.close ?? summary?.quote?.price ?? 0
-      const [monte, regression, timesfm, kalman] = await Promise.allSettled([
-        quantOverlays.monte
-          ? getMonteCarloStock({
-              ticker: normalizedTicker,
-              days: resolvedQuantParams.monteDays,
-              numSimulations: resolvedQuantParams.monteSimulations,
-              currentPrice: currentSpot > 0 ? currentSpot : undefined,
-            })
-          : Promise.resolve(null),
-        quantOverlays.regression
-          ? getRegressionForecast({
-              ticker: normalizedTicker,
-              lookbackDays: resolvedQuantParams.regressionLookbackDays,
-              forecastDays: resolvedQuantParams.regressionForecastDays,
-              confidenceLevel: resolvedQuantParams.regressionConfidenceLevel,
-            })
-          : Promise.resolve(null),
-        quantOverlays.timesfm ? getTimesFMForecast(normalizedTicker, resolvedQuantParams.timesfmHorizon) : Promise.resolve(null),
-        quantOverlays.kalman
-          ? getKalmanCompute(normalizedTicker, {
-              dateRange: kalmanDateRange,
-              processNoise: resolvedQuantParams.kalmanProcessNoise,
-              measurementNoise: resolvedQuantParams.kalmanMeasurementNoise,
-            })
-          : Promise.resolve(null),
-      ])
-
+      if (requestId !== requestIdRef.current) return
       startTransition(() => {
-        setOverlayState({
-          monte: monte.status === 'fulfilled' ? monte.value : null,
-          regression: regression.status === 'fulfilled' ? regression.value : null,
-          timesfm: timesfm.status === 'fulfilled' ? timesfm.value : null,
-          garch: null,
-          kalman: kalman.status === 'fulfilled' ? kalman.value : null,
-        })
+        setBars(nextBars)
+        setExtendedHours(nextExtended)
+        setNotice(nextNotice)
+        setError(null)
+        setLastUpdated(new Date().toISOString())
       })
+    } catch (caught) {
+      // Keep whatever bars are on screen; the error is surfaced as a banner.
+      if (requestId === requestIdRef.current) setError(errorMessage(caught, 'Chart data request failed'))
     } finally {
-      setLoadingOverlays(false)
+      if (requestId === requestIdRef.current) setLoadingBars(false)
     }
-  }, [
-    latestBar?.close,
-    normalizedTicker,
-    quantOverlays.kalman,
-    quantOverlays.monte,
-    quantOverlays.regression,
-    quantOverlays.timesfm,
-    resolvedQuantParams.monteDays,
-    resolvedQuantParams.monteSimulations,
-    resolvedQuantParams.kalmanMeasurementNoise,
-    resolvedQuantParams.kalmanProcessNoise,
-    resolvedQuantParams.kalmanSyncToChart,
-    resolvedQuantParams.regressionConfidenceLevel,
-    resolvedQuantParams.regressionForecastDays,
-    resolvedQuantParams.regressionLookbackDays,
-    resolvedQuantParams.timesfmHorizon,
-    summary?.quote?.price,
-    kalmanDateRange,
-  ])
-
-  const refreshAll = useCallback(async () => {
-    await loadBars()
-    await loadOverlays(latestBar?.close ?? summary?.quote?.price)
-  }, [latestBar?.close, loadBars, loadOverlays, summary?.quote?.price])
+    // historyKey stands in for `history` so a new-but-identical array from the parent doesn't refetch
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [normalizedTicker, timeframe, historyKey])
 
   useEffect(() => {
     void loadBars()
-  }, [loadBars, timeframe])
+  }, [loadBars])
 
   useEffect(() => {
-    if (hydratedBars.length === 0) {
-      return
-    }
-    void loadOverlays(latestBar?.close ?? summary?.quote?.price)
-  }, [hydratedBars.length, latestBar?.close, loadOverlays, summary?.quote?.price])
-
-  useEffect(() => {
-    if (timeframeConfig.kind !== 'intraday') {
-      return undefined
-    }
+    if (!timeframeConfig.pollMs) return undefined
     const intervalId = window.setInterval(() => {
-      void loadBars().then(() => {
-        if (liveSimulation) {
-          void loadOverlays()
-        }
-      })
+      if (document.hidden) return
+      void loadBars({ silent: true })
+      if (liveSimulation) setOverlayNonce((current) => current + 1)
     }, timeframeConfig.pollMs)
     return () => window.clearInterval(intervalId)
-  }, [loadBars, loadOverlays, timeframeConfig, liveSimulation])
+  }, [liveSimulation, loadBars, timeframeConfig.pollMs])
+
+  // A different ticker invalidates the bars and drawings on screen.
+  const previousTickerRef = useRef(normalizedTicker)
+  useEffect(() => {
+    if (previousTickerRef.current === normalizedTicker) return
+    previousTickerRef.current = normalizedTicker
+    setBars([])
+    setDrawings([])
+    setPendingTrend(null)
+    fitKeyRef.current = null
+  }, [normalizedTicker])
+
+  const chartBars = useMemo(() => toChartBars(bars), [bars])
+  const barsAreIntraday = useMemo(() => isIntradaySeries(chartBars.map((bar) => bar.time)), [chartBars])
+  const barsByTime = useMemo(() => new Map<number, ChartBar>(chartBars.map((bar) => [bar.time, bar])), [chartBars])
+  const latestBar = chartBars[chartBars.length - 1] ?? null
+  const firstBar = chartBars[0] ?? null
+  const rangeChangePct = latestBar && firstBar && firstBar.close > 0 ? ((latestBar.close - firstBar.close) / firstBar.close) * 100 : null
+
+  const studies = useMemo(() => {
+    const closes = chartBars.map((bar) => bar.close)
+    return {
+      sma20: calculateSma(closes, 20),
+      sma50: calculateSma(closes, 50),
+      sma200: calculateSma(closes, 200),
+      bollinger: calculateBollinger(closes),
+      rsi: calculateRsi(closes),
+      macd: calculateMacd(closes),
+    }
+  }, [chartBars])
+
+  // ── Model overlays (daily-horizon models only make sense on daily bars) ──
+
+  const modelsAvailable = chartBars.length > 0 && !barsAreIntraday
+  const spotRef = useRef(0)
+  spotRef.current = latestBar?.close ?? summary?.quote?.price ?? 0
+  const kalmanDateRange: QuantModelParams['kalmanDateRange'] = params.kalmanSyncToChart
+    ? (timeframe === '1D' || timeframe === '3D' || timeframe === '5D' ? '1M' : timeframe)
+    : params.kalmanDateRange
+
+  const monte = useRemoteOverlay<MonteCarloStockResult>(
+    quantOverlays.monte && modelsAvailable,
+    `${normalizedTicker}|${params.monteDays}|${params.monteSimulations}|${overlayNonce}`,
+    () => getMonteCarloStock({
+      ticker: normalizedTicker,
+      days: params.monteDays,
+      numSimulations: params.monteSimulations,
+      currentPrice: spotRef.current > 0 ? spotRef.current : undefined,
+    }),
+  )
+  const regression = useRemoteOverlay<RegressionForecastResult>(
+    quantOverlays.regression && modelsAvailable,
+    `${normalizedTicker}|${params.regressionLookbackDays}|${params.regressionForecastDays}|${params.regressionConfidenceLevel}|${overlayNonce}`,
+    () => getRegressionForecast({
+      ticker: normalizedTicker,
+      lookbackDays: params.regressionLookbackDays,
+      forecastDays: params.regressionForecastDays,
+      confidenceLevel: params.regressionConfidenceLevel,
+    }),
+  )
+  const timesfm = useRemoteOverlay<TimesFMForecastResult>(
+    quantOverlays.timesfm && modelsAvailable,
+    `${normalizedTicker}|${params.timesfmHorizon}|${overlayNonce}`,
+    () => getTimesFMForecast(normalizedTicker, params.timesfmHorizon),
+  )
+  const kalman = useRemoteOverlay<KalmanResult>(
+    quantOverlays.kalman && modelsAvailable,
+    `${normalizedTicker}|${kalmanDateRange}|${params.kalmanProcessNoise}|${params.kalmanMeasurementNoise}|${overlayNonce}`,
+    () => getKalmanCompute(normalizedTicker, {
+      dateRange: kalmanDateRange,
+      processNoise: params.kalmanProcessNoise,
+      measurementNoise: params.kalmanMeasurementNoise,
+    }),
+  )
+  const loadingOverlays = monte.loading || regression.loading || timesfm.loading || kalman.loading
+
+  const garchBars = useMemo(() => {
+    if (params.garchRangeMode === 'custom') return chartBars.slice(-Math.max(31, params.garchLookbackBars))
+    if (!visibleTimeRange) return chartBars
+    const visible = chartBars.filter((bar) => bar.time >= visibleTimeRange.from && bar.time <= visibleTimeRange.to)
+    return visible.length >= 31 ? visible : chartBars
+  }, [chartBars, params.garchLookbackBars, params.garchRangeMode, visibleTimeRange])
+  const garch = useMemo(
+    () => (quantOverlays.garch && modelsAvailable ? computeLocalGarch(garchBars, params) : null),
+    [garchBars, modelsAvailable, params, quantOverlays.garch],
+  )
+
+  // ── Everything drawn on the price pane besides the main series ──
+
+  const priceLines = useMemo<PriceOverlayLine[]>(() => {
+    const lines: PriceOverlayLine[] = []
+    const add = (line: Omit<PriceOverlayLine, 'lineWidth' | 'lineStyle' | 'legend'> & Partial<Pick<PriceOverlayLine, 'lineWidth' | 'lineStyle' | 'legend'>>) => {
+      if (line.points.length === 0) return
+      lines.push({ lineWidth: 2, lineStyle: LINE_STYLE.solid, legend: true, ...line })
+    }
+    const fromStudy = (values: Array<number | null>) => toLinePoints(chartBars, (bar, index) => ({ time: bar.time, value: values[index] }))
+
+    if (indicators.sma20) add({ id: 'sma20', label: 'SMA20', color: CHART_COLORS.sma20, points: fromStudy(studies.sma20) })
+    if (indicators.sma50) add({ id: 'sma50', label: 'SMA50', color: CHART_COLORS.sma50, points: fromStudy(studies.sma50) })
+    if (indicators.sma200) add({ id: 'sma200', label: 'SMA200', color: CHART_COLORS.sma200, points: fromStudy(studies.sma200) })
+    if (indicators.bollinger) {
+      add({ id: 'bb-upper', label: 'BB↑', color: CHART_COLORS.bollinger, lineWidth: 1, lineStyle: LINE_STYLE.dashed, points: fromStudy(studies.bollinger.map((band) => band.upper)) })
+      add({ id: 'bb-mid', label: 'BB', color: CHART_COLORS.bollingerMid, lineWidth: 1, legend: false, points: fromStudy(studies.bollinger.map((band) => band.middle)) })
+      add({ id: 'bb-lower', label: 'BB↓', color: CHART_COLORS.bollinger, lineWidth: 1, lineStyle: LINE_STYLE.dashed, points: fromStudy(studies.bollinger.map((band) => band.lower)) })
+    }
+
+    if (barsAreIntraday && extendedHours) {
+      const toExchange = (rows: ExtendedHoursBars['preMarket']) => toLinePoints(rows, (row) => ({ time: unixToExchangeTime(row.time), value: row.close }))
+      add({ id: 'pre', label: 'Pre', color: CHART_COLORS.preMarket, lineWidth: 1, legend: false, points: toExchange(extendedHours.preMarket ?? []) })
+      add({ id: 'post', label: 'Post', color: CHART_COLORS.postMarket, lineWidth: 1, legend: false, points: toExchange(extendedHours.postMarket ?? []) })
+    }
+
+    const anchor = latestBar
+    if (anchor && !barsAreIntraday) {
+      const start: LinePoint = { time: anchor.time, value: anchor.close }
+      const future = (points: LinePoint[]) => [start, ...points.filter((point) => point.time > anchor.time)]
+
+      if (monte.data?.confidenceBands?.length) {
+        const bands = monte.data.confidenceBands.filter((band) => band.day > 0)
+        const band = (key: 'p10' | 'p50' | 'p90') => future(toLinePoints(bands, (row) => ({ time: addTradingDays(anchor.time, row.day), value: anchor.close * (1 + row[key]) })))
+        add({ id: 'mc-p90', label: 'MC P90', color: CHART_COLORS.monte, lineWidth: 1, lineStyle: LINE_STYLE.dashed, legend: false, points: band('p90') })
+        add({ id: 'mc-p50', label: 'MC P50', color: CHART_COLORS.monte, points: band('p50') })
+        add({ id: 'mc-p10', label: 'MC P10', color: CHART_COLORS.monte, lineWidth: 1, lineStyle: LINE_STYLE.dashed, legend: false, points: band('p10') })
+      }
+
+      if (regression.data?.forecast?.length) {
+        const rows = regression.data.forecast
+        const timeOf = (row: (typeof rows)[number]) => {
+          const parsed = toChartTime(row.date)
+          return parsed != null && parsed > anchor.time ? parsed : addTradingDays(anchor.time, row.day)
+        }
+        add({ id: 'reg-upper', label: 'OLS ↑', color: CHART_COLORS.regression, lineWidth: 1, lineStyle: LINE_STYLE.dashed, legend: false, points: future(toLinePoints(rows, (row) => ({ time: timeOf(row), value: row.upper95 }))) })
+        add({ id: 'reg', label: 'OLS', color: CHART_COLORS.regression, points: future(toLinePoints(rows, (row) => ({ time: timeOf(row), value: row.price }))) })
+        add({ id: 'reg-lower', label: 'OLS ↓', color: CHART_COLORS.regression, lineWidth: 1, lineStyle: LINE_STYLE.dashed, legend: false, points: future(toLinePoints(rows, (row) => ({ time: timeOf(row), value: row.lower95 }))) })
+      }
+
+      if (timesfm.data?.forecast?.length) {
+        add({ id: 'timesfm', label: 'TimesFM', color: CHART_COLORS.timesfm, points: future(toLinePoints(timesfm.data.forecast, (row) => ({ time: addTradingDays(anchor.time, row.step), value: row.price }))) })
+      }
+
+      if (kalman.data?.history?.length) {
+        const firstTime = chartBars[0]?.time ?? 0
+        const kalmanPoints = toLinePoints(kalman.data.history, (row) => ({ time: toChartTime(row.date), value: row.filtered }))
+        add({ id: 'kalman', label: 'Kalman', color: CHART_COLORS.kalman, lineStyle: LINE_STYLE.dashed, points: kalmanPoints.filter((point) => point.time >= firstTime && point.time <= anchor.time) })
+      }
+    }
+
+    return lines
+  }, [barsAreIntraday, chartBars, extendedHours, indicators.bollinger, indicators.sma20, indicators.sma200, indicators.sma50, kalman.data, latestBar, monte.data, regression.data, studies, timesfm.data])
+
+  /** Every time slot on the main chart. Indicator panes use it so bar indexes line up. */
+  const timeline = useMemo(() => {
+    const times = new Set<number>(chartBars.map((bar) => bar.time))
+    priceLines.forEach((line) => line.points.forEach((point) => times.add(point.time)))
+    return [...times].sort((left, right) => left - right)
+  }, [chartBars, priceLines])
+
+  // ── Chart lifecycle ──
 
   useEffect(() => {
-    const container = containerRef.current
-    if (!container) {
-      return undefined
+    let disposed = false
+    let created: IChartApi | null = null
+    void loadChartLib()
+      .then(({ createChart }) => {
+        const container = containerRef.current
+        if (disposed || !container) return
+        const options = baseChartOptions()
+        created = createChart(container, {
+          ...options,
+          width: container.clientWidth,
+          height: container.clientHeight,
+          timeScale: { ...options.timeScale, lockVisibleTimeRangeOnResize: true },
+        })
+        setChart(created)
+      })
+      .catch((caught) => {
+        if (!disposed) setError(errorMessage(caught, 'Chart failed to load'))
+      })
+    return () => {
+      disposed = true
+      created?.remove()
+      setChart(null)
+      setMainSeries(null)
+      mainSeriesRef.current = null
     }
-    const observer = new ResizeObserver((entries) => {
-      const entry = entries[0]
-      if (!entry) {
-        return
-      }
-      setOverlaySize({ width: entry.contentRect.width, height: entry.contentRect.height })
-      setChartVersion((current) => current + 1)
-    })
-    observer.observe(container)
-    return () => observer.disconnect()
   }, [])
 
   useEffect(() => {
-    let cancelled = false
+    chart?.applyOptions({
+      rightPriceScale: {
+        autoScale: settings.autoScale,
+        mode: settings.logScale ? 1 : 0,
+        scaleMargins: { top: settings.topMargin, bottom: settings.bottomMargin },
+      },
+      timeScale: { timeVisible: barsAreIntraday },
+    })
+  }, [barsAreIntraday, chart, settings])
 
-    async function renderChart() {
-      const container = containerRef.current
-      if (!container || hydratedBars.length === 0) {
-        return
-      }
+  useEffect(() => {
+    if (!chart || chartBars.length === 0) return undefined
 
-      const lightweightCharts = await import('lightweight-charts')
-      if (cancelled) {
-        return
-      }
+    const timeScale = chart.timeScale()
+    const previousRange = savedRangeRef.current
+    const previousLength = timelineLengthRef.current
+    const created: Array<ISeriesApi<SeriesType>> = []
 
-      chartRef.current?.remove()
-      chartRef.current = null
-      mainSeriesRef.current = null
-
-      const chart = lightweightCharts.createChart(container, {
-        width: container.clientWidth,
-        height: Math.max(container.clientHeight, mode === 'quant' ? 460 : 400),
-        layout: {
-          background: { color: '#08101c' },
-          textColor: '#93a0bb',
-          fontSize: 11,
-        },
-        grid: {
-          vertLines: { color: 'rgba(255,255,255,0.05)' },
-          horzLines: { color: 'rgba(255,255,255,0.05)' },
-        },
-        crosshair: {
-          vertLine: { color: 'rgba(94,234,212,0.45)', width: 1 },
-          horzLine: { color: 'rgba(94,234,212,0.45)', width: 1 },
-        },
-        rightPriceScale: {
-          borderColor: 'rgba(255,255,255,0.08)',
-          autoScale: settings.autoScale,
-          mode: settings.logScale ? 1 : 0,
-          scaleMargins: { top: settings.topMargin, bottom: settings.bottomMargin },
-        },
-        timeScale: {
-          borderColor: 'rgba(255,255,255,0.08)',
-          timeVisible: timeframeConfig.kind === 'intraday',
-          secondsVisible: false,
-        },
+    let main: MainSeriesApi
+    if (chartStyle === 'candles') {
+      const candles = chart.addCandlestickSeries({
+        upColor: CHART_COLORS.up,
+        downColor: CHART_COLORS.down,
+        borderUpColor: CHART_COLORS.up,
+        borderDownColor: CHART_COLORS.down,
+        wickUpColor: CHART_COLORS.up,
+        wickDownColor: CHART_COLORS.down,
       })
+      candles.setData(chartBars.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })))
+      main = candles
+    } else {
+      const line = chart.addLineSeries({ color: CHART_COLORS.line, lineWidth: 2 })
+      line.setData(chartBars.map(({ time, close }) => ({ time, value: close })))
+      main = line
+    }
+    created.push(main)
 
-      const candleData = hydratedBars.map((bar) => ({
-        time: toUtcTimestamp(bar.date),
-        open: bar.open,
-        high: bar.high,
-        low: bar.low,
-        close: bar.close,
-      }))
-
-      const lineData = hydratedBars.map((bar) => ({
-        time: toUtcTimestamp(bar.date),
-        value: bar.close,
-      }))
-
-      if (chartStyle === 'candles') {
-        const candleSeries = chart.addCandlestickSeries({
-          upColor: '#22c55e',
-          downColor: '#ef4444',
-          borderUpColor: '#22c55e',
-          borderDownColor: '#ef4444',
-          wickUpColor: 'rgba(34,197,94,0.6)',
-          wickDownColor: 'rgba(239,68,68,0.6)',
-        })
-        candleSeries.setData(candleData)
-        mainSeriesRef.current = candleSeries
-      } else {
-        const priceLine = chart.addLineSeries({
-          color: '#7dd3fc',
-          lineWidth: 2,
-        })
-        priceLine.setData(lineData)
-        mainSeriesRef.current = priceLine
-      }
-
-      if (indicators.volume) {
-        const volumeSeries = chart.addHistogramSeries({
-          priceFormat: { type: 'volume' },
-          priceScaleId: 'volume',
-        })
-        chart.priceScale('volume').applyOptions({
-          scaleMargins: { top: 0.82, bottom: 0 },
-        })
-        volumeSeries.setData(hydratedBars.map((bar) => ({
-          time: toUtcTimestamp(bar.date),
-          value: bar.volume,
-          color: bar.close >= bar.open ? 'rgba(34,197,94,0.28)' : 'rgba(239,68,68,0.28)',
-        })))
-      }
-
-      const addIndicatorLine = (
-        enabled: boolean,
-        accessor: (bar: typeof hydratedBars[number]) => number | null,
-        color: string,
-        lineWidth: 1 | 2 | 3 | 4 = 1,
-        lineStyle: 0 | 1 | 2 | 3 | 4 = 0,
-      ) => {
-        if (!enabled) {
-          return
-        }
-        const series = chart.addLineSeries({ color, lineWidth, lineStyle, priceLineVisible: false, lastValueVisible: true })
-        series.setData(hydratedBars
-          .filter((bar) => accessor(bar) != null)
-          .map((bar) => ({ time: toUtcTimestamp(bar.date), value: Number(accessor(bar)) })))
-      }
-
-      addIndicatorLine(indicators.sma20, (bar) => bar.sma20, '#f59e0b', 2)
-      addIndicatorLine(indicators.sma50, (bar) => bar.sma50, '#2dd4bf', 2)
-      addIndicatorLine(indicators.sma200, (bar) => bar.sma200, '#f472b6', 1, 2)
-      addIndicatorLine(indicators.bollinger, (bar) => bar.bollingerUpper, 'rgba(125,211,252,0.6)', 1, 2)
-      addIndicatorLine(indicators.bollinger, (bar) => bar.bollingerMiddle, 'rgba(148,163,184,0.8)', 1)
-      addIndicatorLine(indicators.bollinger, (bar) => bar.bollingerLower, 'rgba(125,211,252,0.6)', 1, 2)
-
-      // Extended hours overlay (pre-market + after-hours from Yahoo Finance)
-      // Only shown on intraday timeframes where timestamps align with FMP bars
-      if (timeframeConfig.kind === 'intraday' && extendedHoursBars) {
-        if (extendedHoursBars.preMarket.length > 0) {
-          const preSeries = chart.addLineSeries({
-            color: 'rgba(147, 160, 187, 0.6)',
-            lineWidth: 1,
-            priceLineVisible: false,
-            lastValueVisible: false,
-          })
-          preSeries.setData(
-            extendedHoursBars.preMarket.map((bar) => ({ time: bar.time as UTCTimestamp, value: bar.close })),
-          )
-        }
-        if (extendedHoursBars.postMarket.length > 0) {
-          const postSeries = chart.addLineSeries({
-            color: 'rgba(251, 191, 36, 0.6)',
-            lineWidth: 1,
-            priceLineVisible: false,
-            lastValueVisible: false,
-          })
-          postSeries.setData(
-            extendedHoursBars.postMarket.map((bar) => ({ time: bar.time as UTCTimestamp, value: bar.close })),
-          )
-        }
-      }
-
-      const anchor = overlayAnchor ?? hydratedBars[hydratedBars.length - 1]
-
-      if (!anchor) {
-        return
-      }
-
-      const syncVisibleRange = () => {
-        const range = chart.timeScale().getVisibleRange()
-        if (!range) return
-        const from = Number(range.from)
-        const to = Number(range.to)
-        setVisibleTimeRange((prev) => {
-          if (prev !== null && prev.from === from && prev.to === to) return prev
-          return { from, to }
-        })
-      }
-
-      chart.timeScale().fitContent()
-      syncVisibleRange()
-      chart.timeScale().subscribeVisibleTimeRangeChange(() => {
-        if (cancelled) return
-        syncVisibleRange()
-        setChartVersion((current) => current + 1)
-      })
-      chartRef.current = chart
-      setChartVersion((current) => current + 1)
+    if (indicators.volume && chartBars.some((bar) => bar.volume > 0)) {
+      const volume = chart.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: 'volume', priceLineVisible: false, lastValueVisible: false })
+      chart.priceScale('volume').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } })
+      volume.setData(chartBars.map((bar) => ({
+        time: bar.time,
+        value: bar.volume,
+        color: bar.close >= bar.open ? CHART_COLORS.upVolume : CHART_COLORS.downVolume,
+      })))
+      created.push(volume)
     }
 
-    renderChart().catch((err) => {
-      if (!cancelled) {
-        setError(err instanceof Error ? err.message : 'Chart render failed')
-      }
+    priceLines.forEach((definition) => {
+      const line = chart.addLineSeries({
+        color: definition.color,
+        lineWidth: definition.lineWidth,
+        lineStyle: definition.lineStyle,
+        priceLineVisible: false,
+        lastValueVisible: definition.legend,
+        crosshairMarkerVisible: false,
+      })
+      line.setData(definition.points.map((point) => ({ time: point.time as UTCTimestamp, value: point.value })))
+      created.push(line)
     })
+
+    mainSeriesRef.current = main
+    setMainSeries(main)
+
+    // Only reset the viewport for a new ticker/timeframe. Toggling an indicator or
+    // a poll refresh keeps the user's zoom; if they were looking at the latest bars,
+    // extend the view so new bars or forecast points stay visible.
+    const fitKey = `${normalizedTicker}|${timeframe}|${barsAreIntraday}`
+    if (fitKeyRef.current !== fitKey || !previousRange) {
+      timeScale.fitContent()
+      fitKeyRef.current = fitKey
+    } else if (previousRange.to >= previousLength - 1) {
+      timeScale.setVisibleLogicalRange({ from: previousRange.from, to: timeline.length - 1 + RIGHT_OFFSET })
+    } else {
+      timeScale.setVisibleLogicalRange(previousRange)
+    }
+    timelineLengthRef.current = timeline.length
 
     return () => {
-      cancelled = true
-      chartRef.current?.remove()
-      chartRef.current = null
+      try {
+        const range = chart.timeScale().getVisibleLogicalRange()
+        savedRangeRef.current = range ? { from: range.from, to: range.to } : null
+      } catch {
+        savedRangeRef.current = null
+      }
       mainSeriesRef.current = null
-    }
-  }, [chartStyle, extendedHoursBars, garchOverlay.series, hydratedBars, indicators, mode, overlayAnchor, overlayState, quantOverlays, settings, timeframeConfig.kind])
-
-  const projectedDrawings = useMemo(() => {
-    if (!overlaySize.width || !overlaySize.height || drawings.length === 0) {
-      return []
-    }
-    return drawings.map((drawing) => {
-      if (drawing.type === 'horizontal') {
-        return {
-          ...drawing,
-          y: drawing.yPercent * overlaySize.height,
+      setMainSeries(null)
+      created.forEach((series) => {
+        try {
+          chart.removeSeries(series)
+        } catch {
+          // chart already disposed
         }
+      })
+    }
+  }, [barsAreIntraday, chart, chartBars, chartStyle, indicators.volume, normalizedTicker, priceLines, timeframe, timeline])
+
+  // GARCH in "chart range" mode follows the visible window (debounced while panning).
+  useEffect(() => {
+    if (!chart || !quantOverlays.garch || params.garchRangeMode !== 'chart') return undefined
+    let timer: number | undefined
+    const update = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        const range = chart.timeScale().getVisibleRange()
+        if (!range) return
+        const next = { from: Number(range.from), to: Number(range.to) }
+        setVisibleTimeRange((current) => (current && current.from === next.from && current.to === next.to ? current : next))
+      }, 200)
+    }
+    update()
+    chart.timeScale().subscribeVisibleLogicalRangeChange(update)
+    return () => {
+      window.clearTimeout(timer)
+      try {
+        chart.timeScale().unsubscribeVisibleLogicalRangeChange(update)
+      } catch {
+        // chart already disposed
       }
-      return {
-        ...drawing,
-        x1: drawing.startXPercent * overlaySize.width,
-        y1: drawing.startYPercent * overlaySize.height,
-        x2: drawing.endXPercent * overlaySize.width,
-        y2: drawing.endYPercent * overlaySize.height,
+    }
+  }, [chart, params.garchRangeMode, quantOverlays.garch])
+
+  // ── Drawings ──
+
+  useEffect(() => {
+    if (!mainSeries) return undefined
+    const lines: IPriceLine[] = drawings
+      .filter((drawing): drawing is Extract<Drawing, { type: 'horizontal' }> => drawing.type === 'horizontal')
+      .map((drawing) => mainSeries.createPriceLine({
+        price: drawing.price,
+        color: CHART_COLORS.drawing,
+        lineWidth: 1,
+        lineStyle: LINE_STYLE.dashed,
+        axisLabelVisible: true,
+        title: '',
+      }))
+    return () => {
+      lines.forEach((line) => {
+        try {
+          mainSeries.removePriceLine(line)
+        } catch {
+          // series already removed
+        }
+      })
+    }
+  }, [drawings, mainSeries])
+
+  const hasTrendGeometry = pendingTrend != null || drawings.some((drawing) => drawing.type === 'trend')
+  useEffect(() => {
+    // Trend lines live in an SVG layer, so re-project them whenever the chart moves.
+    if (!chart || !hasTrendGeometry) return undefined
+    let frame = 0
+    const schedule = () => {
+      if (frame) return
+      frame = window.requestAnimationFrame(() => {
+        frame = 0
+        setProjectionTick((current) => current + 1)
+      })
+    }
+    chart.timeScale().subscribeVisibleLogicalRangeChange(schedule)
+    chart.timeScale().subscribeSizeChange(schedule)
+    chart.subscribeCrosshairMove(schedule)
+    return () => {
+      window.cancelAnimationFrame(frame)
+      try {
+        chart.timeScale().unsubscribeVisibleLogicalRangeChange(schedule)
+        chart.timeScale().unsubscribeSizeChange(schedule)
+        chart.unsubscribeCrosshairMove(schedule)
+      } catch {
+        // chart already disposed
       }
-    })
-  }, [drawings, overlaySize, chartVersion])
+    }
+  }, [chart, hasTrendGeometry])
+
+  useEffect(() => {
+    if (drawingTool === 'none') return undefined
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setDrawingTool('none')
+        setPendingTrend(null)
+        setCursor(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [drawingTool])
+
+  useEffect(() => {
+    if (!popover) return undefined
+    const onPointerDown = (event: PointerEvent) => {
+      if (!popoverRef.current?.contains(event.target as Node)) setPopover(null)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => document.removeEventListener('pointerdown', onPointerDown)
+  }, [popover])
+
+  const eventToAnchor = useCallback((event: React.MouseEvent<HTMLDivElement>): { anchor: AnchorPoint; x: number; y: number } | null => {
+    if (!chart || !mainSeries || timeline.length === 0) return null
+    const bounds = event.currentTarget.getBoundingClientRect()
+    const x = event.clientX - bounds.left
+    const y = event.clientY - bounds.top
+    const logical = chart.timeScale().coordinateToLogical(x)
+    const price = mainSeries.coordinateToPrice(y)
+    if (logical == null || price == null) return null
+    const index = Math.max(0, Math.min(timeline.length - 1, Math.round(logical)))
+    return { anchor: { time: timeline[index], price }, x, y }
+  }, [chart, mainSeries, timeline])
 
   const onOverlayClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
-    if (drawingTool === 'none') {
-      return
-    }
-    const bounds = event.currentTarget.getBoundingClientRect()
-    if (!bounds.width || !bounds.height) {
-      return
-    }
-
-    const xPercent = (event.clientX - bounds.left) / bounds.width
-    const yPercent = (event.clientY - bounds.top) / bounds.height
-
+    const hit = eventToAnchor(event)
+    if (!hit) return
     if (drawingTool === 'horizontal') {
-      setDrawings((current) => [...current, { id: crypto.randomUUID(), type: 'horizontal', yPercent }])
+      setDrawings((current) => [...current, { id: crypto.randomUUID(), type: 'horizontal', price: hit.anchor.price }])
+      setDrawingTool('none')
       return
     }
-
-    if (!pendingTrendPoint) {
-      setPendingTrendPoint({ xPercent, yPercent })
-      return
+    if (drawingTool === 'trend') {
+      if (!pendingTrend) {
+        setPendingTrend(hit.anchor)
+        return
+      }
+      setDrawings((current) => [...current, { id: crypto.randomUUID(), type: 'trend', start: pendingTrend, end: hit.anchor }])
+      setPendingTrend(null)
+      setCursor(null)
+      setDrawingTool('none')
     }
+  }, [drawingTool, eventToAnchor, pendingTrend])
 
-    setDrawings((current) => ([
-      ...current,
+  const project = useCallback((point: AnchorPoint) => {
+    if (!chart || !mainSeries) return null
+    const x = chart.timeScale().timeToCoordinate(point.time as UTCTimestamp)
+    const y = mainSeries.priceToCoordinate(point.price)
+    return x == null || y == null ? null : { x, y }
+  }, [chart, mainSeries])
+
+  const trendSegments = useMemo(() => {
+    void projectionTick
+    return drawings.flatMap((drawing) => {
+      if (drawing.type !== 'trend') return []
+      const start = project(drawing.start)
+      const end = project(drawing.end)
+      return start && end ? [{ id: drawing.id, start, end }] : []
+    })
+  }, [drawings, project, projectionTick])
+  const pendingProjected = useMemo(() => {
+    void projectionTick
+    return pendingTrend ? project(pendingTrend) : null
+  }, [pendingTrend, project, projectionTick])
+
+  // ── Indicator panes ──
+
+  const rsiSeries = useMemo<PaneSeries[]>(() => [{
+    id: 'rsi',
+    kind: 'line',
+    color: CHART_COLORS.rsi,
+    points: toLinePoints(chartBars, (bar, index) => ({ time: bar.time, value: studies.rsi[index] })),
+  }], [chartBars, studies.rsi])
+
+  const macdSeries = useMemo<PaneSeries[]>(() => {
+    const at = (values: Array<number | null>) => toLinePoints(chartBars, (bar, index) => ({ time: bar.time, value: values[index] }))
+    return [
       {
-        id: crypto.randomUUID(),
-        type: 'trend',
-        startXPercent: pendingTrendPoint.xPercent,
-        startYPercent: pendingTrendPoint.yPercent,
-        endXPercent: xPercent,
-        endYPercent: yPercent,
+        id: 'macd-hist',
+        kind: 'histogram',
+        color: CHART_COLORS.up,
+        points: at(studies.macd.histogram).map((point) => ({ ...point, color: point.value >= 0 ? CHART_COLORS.upVolume : CHART_COLORS.downVolume })),
       },
-    ]))
-    setPendingTrendPoint(null)
-  }, [drawingTool, pendingTrendPoint])
+      { id: 'macd-line', kind: 'line', color: CHART_COLORS.macd, lineWidth: 1, points: at(studies.macd.line) },
+      { id: 'macd-signal', kind: 'line', color: CHART_COLORS.macdSignal, lineWidth: 1, points: at(studies.macd.signal) },
+    ]
+  }, [chartBars, studies.macd])
+
+  const garchSeries = useMemo<PaneSeries[]>(() => (garch ? [{ id: 'garch', kind: 'line', color: CHART_COLORS.garch, points: garch.series }] : []), [garch])
+  const garchLevels = useMemo<PaneLevel[]>(() => (garch ? [{ price: garch.longRunPct, color: 'rgba(148,163,184,0.5)', title: 'LR' }] : []), [garch])
+
+  const lastDefined = (values: Array<number | null>) => {
+    for (let index = values.length - 1; index >= 0; index -= 1) {
+      if (values[index] != null) return values[index]
+    }
+    return null
+  }
+  const latestRsi = lastDefined(studies.rsi)
+  const latestMacd = { line: lastDefined(studies.macd.line), signal: lastDefined(studies.macd.signal), histogram: lastDefined(studies.macd.histogram) }
+  const rsiTone = latestRsi == null ? undefined : latestRsi > 70 ? '#ffaa00' : latestRsi < 30 ? CHART_COLORS.up : CHART_COLORS.rsi
+
+  // ── Render ──
+
+  const refreshAll = () => {
+    void loadBars()
+    setOverlayNonce((current) => current + 1)
+  }
+  const toggleIndicator = (key: keyof IndicatorState) => (next: boolean) => setIndicators((current) => ({ ...current, [key]: next }))
+  const toggleModel = (key: keyof QuantOverlayState) => (next: boolean) => setQuantOverlays((current) => ({ ...current, [key]: next }))
+  const modelNote = modelsAvailable ? undefined : 'Model overlays forecast daily closes, so they are only plotted on daily bars (1M and longer).'
+  const chartHeight = mode === 'quant' ? 480 : 420
+  const showEmpty = !loadingBars && !error && chartBars.length === 0
+  const modelStates: Array<[string, RemoteState<unknown>]> = [['Monte Carlo', monte], ['Regression', regression], ['TimesFM', timesfm], ['Kalman', kalman]]
+  const modelWarnings = [
+    ...(timesfm.data?.warning ? [`TimesFM: ${timesfm.data.warning}`] : []),
+    ...modelStates.flatMap(([label, state]) => (state.error ? [`${label} failed: ${state.error}`] : [])),
+  ]
 
   return (
-    <div className={cn('rounded-[28px] border border-white/10 bg-[#07111f] shadow-[0_25px_80px_rgba(0,0,0,0.45)]', className)}>
-      <div className="border-b border-white/10 bg-[radial-gradient(circle_at_top,rgba(45,212,191,0.16),transparent_48%),linear-gradient(180deg,rgba(255,255,255,0.04),rgba(255,255,255,0))] px-4 py-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <div className="rounded-full border border-accent/30 bg-accent/10 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.24em] text-accent">Legend Workspace</div>
-              <div className="text-[10px] uppercase tracking-[0.24em] text-text-muted">{mode === 'quant' ? 'Quant terminal' : 'Analysis deck'}</div>
-            </div>
-            <div className="mt-3 flex items-end gap-3">
-              <div className="text-3xl font-semibold tracking-tight text-white">{normalizedTicker}</div>
-              <div className="pb-1 text-sm text-text-secondary">{summary?.companyName ?? normalizedTicker}</div>
-            </div>
-            <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-text-muted">
-              <span>Last sync {lastUpdated ? formatRelativeTime(lastUpdated) : 'pending'}</span>
-              <span className={cn('font-medium', visibleChangePct >= 0 ? 'text-bullish' : 'text-bearish')}>{formatSignedPercent(visibleChangePct)}</span>
-              {garchOverlay.regime ? <span>Vol regime {garchOverlay.regime}</span> : null}
-              {overlayState.timesfm?.warning ? <span className="text-[#fbbf24]">TimesFM fallback active</span> : null}
-            </div>
+    <div className={cn('overflow-hidden rounded-2xl border border-white/10 bg-[#07111f]', className)}>
+      {/* Header */}
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-white/10 px-4 pb-3 pt-4">
+        <div className="min-w-0">
+          <div className="flex items-baseline gap-3">
+            <span className="text-2xl font-semibold tracking-tight text-white">{normalizedTicker}</span>
+            <span className="truncate text-sm text-text-secondary">{summary?.companyName ?? ''}</span>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {(['1D', '3D', '5D', '1M', '3M', '6M', '1Y', 'ALL'] as MarketTimeframe[]).map((option) => (
-              <ToggleButton
-                key={option}
-                active={timeframe === option}
-                onClick={() => {
-                  setTimeframe(option)
-                }}
-              >
-                {option}
-              </ToggleButton>
+          <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span className="text-xl font-semibold tabular-nums text-white">{latestBar ? formatPrice(latestBar.close) : '--'}</span>
+            <span className={cn('text-sm font-medium tabular-nums', (rangeChangePct ?? 0) >= 0 ? 'text-bullish' : 'text-bearish')}>
+              {formatSignedPercent(rangeChangePct)}
+              <span className="ml-1 text-[10px] font-normal uppercase tracking-wider text-text-muted">{timeframe}</span>
+            </span>
+            <span className="text-[11px] text-text-muted">
+              {lastUpdated ? `Updated ${formatRelativeTime(lastUpdated)}` : loadingBars ? 'Loading…' : ''}
+              {chartBars.length > 0 ? ` · ${chartBars.length} bars` : ''}
+              {garch?.regime ? ` · Vol regime ${garch.regime}` : ''}
+            </span>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          {TIMEFRAMES.map((option) => (
+            <ToolbarButton key={option} active={timeframe === option} onClick={() => setTimeframe(option)}>
+              {option}
+            </ToolbarButton>
+          ))}
+        </div>
+      </div>
+
+      {/* Toolbar */}
+      <div className="relative flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-4 py-2" ref={popoverRef}>
+        <div className="flex flex-wrap items-center gap-1">
+          <ToolbarButton active={chartStyle === 'candles'} onClick={() => setChartStyle('candles')} title="Candlesticks">
+            <BarChart3 className="h-3.5 w-3.5" /> Candles
+          </ToolbarButton>
+          <ToolbarButton active={chartStyle === 'line'} onClick={() => setChartStyle('line')} title="Close line">
+            <LineChart className="h-3.5 w-3.5" /> Line
+          </ToolbarButton>
+          <span className="mx-1 h-4 w-px bg-white/10" />
+          <ToolbarButton active={popover === 'indicators'} onClick={() => setPopover((current) => (current === 'indicators' ? null : 'indicators'))}>
+            <SlidersHorizontal className="h-3.5 w-3.5" /> Indicators
+          </ToolbarButton>
+          <ToolbarButton active={popover === 'settings'} onClick={() => setPopover((current) => (current === 'settings' ? null : 'settings'))}>
+            <Settings2 className="h-3.5 w-3.5" /> Scale
+          </ToolbarButton>
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          <ToolbarButton
+            active={drawingTool === 'horizontal'}
+            title="Horizontal level: click once on the chart"
+            onClick={() => {
+              setPendingTrend(null)
+              setDrawingTool((current) => (current === 'horizontal' ? 'none' : 'horizontal'))
+            }}
+          >
+            <Minus className="h-3.5 w-3.5" /> Level
+          </ToolbarButton>
+          <ToolbarButton
+            active={drawingTool === 'trend'}
+            title="Trend line: click start and end points"
+            onClick={() => {
+              setPendingTrend(null)
+              setDrawingTool((current) => (current === 'trend' ? 'none' : 'trend'))
+            }}
+          >
+            <Activity className="h-3.5 w-3.5" /> Trend
+          </ToolbarButton>
+          <ToolbarButton
+            disabled={drawings.length === 0 && !pendingTrend}
+            title="Remove all drawings"
+            onClick={() => {
+              setDrawings([])
+              setPendingTrend(null)
+            }}
+          >
+            <Trash2 className="h-3.5 w-3.5" /> Clear{drawings.length > 0 ? ` (${drawings.length})` : ''}
+          </ToolbarButton>
+          <ToolbarButton onClick={refreshAll} title="Reload bars and models">
+            <RefreshCcw className={cn('h-3.5 w-3.5', (loadingBars || loadingOverlays) && 'animate-spin')} /> Refresh
+          </ToolbarButton>
+        </div>
+
+        {popover ? (
+          <div className="absolute left-4 top-full z-30 mt-1 w-72 rounded-xl border border-white/10 bg-[#0b1526] p-4 shadow-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white">{popover === 'indicators' ? 'Indicators' : 'Price scale'}</span>
+              <button type="button" aria-label="Close" onClick={() => setPopover(null)} className="text-text-muted hover:text-white">
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            {popover === 'indicators' ? (
+              <div className="space-y-3">
+                <PopoverSection title="Price overlays">
+                  <ToggleRow label="Volume" value={indicators.volume} onChange={toggleIndicator('volume')} />
+                  <ToggleRow label="SMA 20" swatch={CHART_COLORS.sma20} value={indicators.sma20} onChange={toggleIndicator('sma20')} />
+                  <ToggleRow label="SMA 50" swatch={CHART_COLORS.sma50} value={indicators.sma50} onChange={toggleIndicator('sma50')} />
+                  <ToggleRow label="SMA 200" swatch={CHART_COLORS.sma200} value={indicators.sma200} onChange={toggleIndicator('sma200')} />
+                  <ToggleRow label="Bollinger bands (20, 2)" swatch={CHART_COLORS.bollinger} value={indicators.bollinger} onChange={toggleIndicator('bollinger')} />
+                </PopoverSection>
+                <PopoverSection title="Lower panes">
+                  <ToggleRow label="RSI 14" swatch={CHART_COLORS.rsi} value={indicators.rsiPanel} onChange={toggleIndicator('rsiPanel')} />
+                  <ToggleRow label="MACD (12, 26, 9)" swatch={CHART_COLORS.macd} value={indicators.macdPanel} onChange={toggleIndicator('macdPanel')} />
+                  <ToggleRow label="GARCH(1,1) volatility" swatch={CHART_COLORS.garch} value={quantOverlays.garch} onChange={toggleModel('garch')} disabled={!modelsAvailable} />
+                </PopoverSection>
+                <PopoverSection title="Model overlays" note={modelNote}>
+                  <ToggleRow label={`Monte Carlo ${params.monteDays}D (P10–P90)`} swatch={CHART_COLORS.monte} value={quantOverlays.monte} onChange={toggleModel('monte')} status={monte} disabled={!modelsAvailable} />
+                  <ToggleRow label={`Regression ${params.regressionForecastDays}D (${params.regressionConfidenceLevel}% CI)`} swatch={CHART_COLORS.regression} value={quantOverlays.regression} onChange={toggleModel('regression')} status={regression} disabled={!modelsAvailable} />
+                  <ToggleRow label={`TimesFM ${params.timesfmHorizon}D`} swatch={CHART_COLORS.timesfm} value={quantOverlays.timesfm} onChange={toggleModel('timesfm')} status={timesfm} disabled={!modelsAvailable} />
+                  <ToggleRow label="Kalman filter" swatch={CHART_COLORS.kalman} value={quantOverlays.kalman} onChange={toggleModel('kalman')} status={kalman} disabled={!modelsAvailable} />
+                </PopoverSection>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <PopoverSection title="Scale behavior">
+                  <ToggleRow label="Auto scale" value={settings.autoScale} onChange={(next) => setSettings((current) => ({ ...current, autoScale: next }))} />
+                  <ToggleRow label="Log scale" value={settings.logScale} onChange={(next) => setSettings((current) => ({ ...current, logScale: next }))} />
+                </PopoverSection>
+                <PopoverSection title="Scale margins">
+                  {([['topMargin', 'Top', 0.02, 0.3], ['bottomMargin', 'Bottom', 0.02, 0.35]] as const).map(([key, label, min, max]) => (
+                    <label key={key} className="block text-[11px] text-text-secondary">
+                      <div className="mb-1 flex items-center justify-between"><span>{label}</span><span className="font-mono text-white">{Math.round(settings[key] * 100)}%</span></div>
+                      <input
+                        type="range"
+                        min={min}
+                        max={max}
+                        step="0.01"
+                        value={settings[key]}
+                        onChange={(event) => setSettings((current) => ({ ...current, [key]: Number(event.target.value) }))}
+                        className="w-full accent-[var(--color-accent)]"
+                      />
+                    </label>
+                  ))}
+                  <button type="button" onClick={() => setSettings(DEFAULT_SETTINGS)} className="text-[10px] uppercase tracking-wider text-accent hover:text-white">Reset</button>
+                </PopoverSection>
+              </div>
+            )}
+          </div>
+        ) : null}
+      </div>
+
+      {/* Status banners */}
+      {(notice || (error && chartBars.length > 0) || modelWarnings.length > 0) ? (
+        <div className="space-y-1 border-b border-white/10 px-4 py-2 text-[11px]">
+          {error && chartBars.length > 0 ? <div className="text-bearish">Refresh failed: {error}. Showing the last loaded bars.</div> : null}
+          {notice ? <div className="text-[#fbbf24]">{notice}</div> : null}
+          {modelWarnings.map((warning) => <div key={warning} className="text-[#fbbf24]">{warning}</div>)}
+        </div>
+      ) : null}
+
+      {/* Price pane */}
+      <div className="relative" style={{ height: chartHeight }}>
+        <div ref={containerRef} className="absolute inset-0" />
+
+        <PriceLegend chart={chart} barsByTime={barsByTime} latestBar={latestBar} lines={priceLines} intraday={barsAreIntraday} />
+
+        <div
+          className={cn('absolute inset-0 z-20', drawingTool === 'none' ? 'pointer-events-none' : 'cursor-crosshair')}
+          onClick={drawingTool === 'none' ? undefined : onOverlayClick}
+          onMouseMove={drawingTool === 'trend' && pendingTrend ? (event) => {
+            const bounds = event.currentTarget.getBoundingClientRect()
+            setCursor({ x: event.clientX - bounds.left, y: event.clientY - bounds.top })
+          } : undefined}
+          onMouseLeave={() => setCursor(null)}
+        >
+          <svg className="h-full w-full overflow-visible">
+            {trendSegments.map((segment) => (
+              <g key={segment.id}>
+                <line x1={segment.start.x} y1={segment.start.y} x2={segment.end.x} y2={segment.end.y} stroke={CHART_COLORS.trend} strokeWidth="2" />
+                <circle cx={segment.start.x} cy={segment.start.y} r={3} fill={CHART_COLORS.trend} />
+                <circle cx={segment.end.x} cy={segment.end.y} r={3} fill={CHART_COLORS.trend} />
+              </g>
             ))}
-          </div>
-        </div>
-
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <ToggleButton active={chartStyle === 'candles'} onClick={() => setChartStyle('candles')}>
-              <BarChart3 className="mr-1 inline h-3.5 w-3.5" /> Candles
-            </ToggleButton>
-            <ToggleButton active={chartStyle === 'line'} onClick={() => setChartStyle('line')}>
-              <LineChart className="mr-1 inline h-3.5 w-3.5" /> Line
-            </ToggleButton>
-            <ToggleButton active={drawerPanel === 'indicators'} onClick={() => setDrawerPanel((current) => current === 'indicators' ? null : 'indicators')}>
-              <SlidersHorizontal className="mr-1 inline h-3.5 w-3.5" /> Indicators
-            </ToggleButton>
-            <ToggleButton active={drawerPanel === 'settings'} onClick={() => setDrawerPanel((current) => current === 'settings' ? null : 'settings')}>
-              <Settings2 className="mr-1 inline h-3.5 w-3.5" /> Scale
-            </ToggleButton>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <ToggleButton active={drawingTool === 'horizontal'} onClick={() => setDrawingTool((current) => current === 'horizontal' ? 'none' : 'horizontal')}>
-              <Pencil className="mr-1 inline h-3.5 w-3.5" /> H-Line
-            </ToggleButton>
-            <ToggleButton active={drawingTool === 'trend'} onClick={() => setDrawingTool((current) => current === 'trend' ? 'none' : 'trend')}>
-              <Activity className="mr-1 inline h-3.5 w-3.5" /> Trend
-            </ToggleButton>
-            <button
-              onClick={() => {
-                setDrawings([])
-                setPendingTrendPoint(null)
-              }}
-              className="rounded-full border border-white/10 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.22em] text-text-muted transition-colors hover:border-white/25 hover:text-white"
-            >
-              <Trash2 className="mr-1 inline h-3.5 w-3.5" /> Clear
-            </button>
-            <button
-              onClick={() => void refreshAll()}
-              className="rounded-full border border-accent/25 bg-accent/10 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.22em] text-accent transition-colors hover:bg-accent/20"
-            >
-              <RefreshCcw className={cn('mr-1 inline h-3.5 w-3.5', loadingBars || loadingOverlays ? 'animate-spin' : '')} /> Refresh
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div className="grid gap-4 p-4 xl:grid-cols-[minmax(0,1fr)_300px]">
-        <div className="min-w-0 space-y-4">
-          <div className="grid gap-3 md:grid-cols-4">
-            <StatCard label="Last" value={latestBar ? formatPrice(latestBar.close) : '--'} />
-            <StatCard label="Change" value={formatSignedPercent(visibleChangePct)} tone={visibleChangePct >= 0 ? 'text-bullish' : 'text-bearish'} />
-            <StatCard label="RSI 14" value={indicatorSnapshot.rsi14 != null ? indicatorSnapshot.rsi14.toFixed(1) : '--'} tone={indicatorSnapshot.rsi14 != null && indicatorSnapshot.rsi14 > 70 ? 'text-caution' : indicatorSnapshot.rsi14 != null && indicatorSnapshot.rsi14 < 30 ? 'text-bearish' : 'text-white'} />
-            <StatCard label="Kalman" value={overlayState.kalman?.filteredPrice != null ? formatPrice(overlayState.kalman.filteredPrice) : '--'} tone="text-accent" />
-          </div>
-
-          <div className="relative overflow-hidden rounded-[24px] border border-white/10 bg-[#050b14]">
-            <div ref={containerRef} className="h-[480px] w-full" />
-
-            <div
-              className={cn('absolute inset-0', drawingTool === 'none' ? 'pointer-events-none' : 'pointer-events-auto cursor-crosshair')}
-              onClick={onOverlayClick}
-            >
-              <svg width="100%" height="100%" viewBox={`0 0 ${Math.max(overlaySize.width, 1)} ${Math.max(overlaySize.height, 1)}`} preserveAspectRatio="none">
-                {projectedDrawings.map((drawing) => (
-                  drawing.type === 'horizontal' ? (
-                    <line key={drawing.id} x1={0} y1={drawing.y} x2={overlaySize.width} y2={drawing.y} stroke="#f8fafc" strokeWidth="1.5" strokeDasharray="6 4" opacity="0.9" />
-                  ) : (
-                    <line key={drawing.id} x1={drawing.x1} y1={drawing.y1} x2={drawing.x2} y2={drawing.y2} stroke="#38bdf8" strokeWidth="2" opacity="0.95" />
-                  )
-                ))}
-                {pendingTrendPoint ? (
-                  <circle cx={pendingTrendPoint.xPercent * overlaySize.width} cy={pendingTrendPoint.yPercent * overlaySize.height} r={5} fill="#f59e0b" />
-                ) : null}
-              </svg>
-            </div>
-
-            {error ? (
-              <div className="absolute inset-0 flex items-center justify-center bg-[#050b14]/90 px-6 text-center text-sm text-bearish">{error}</div>
+            {pendingProjected ? (
+              <>
+                {cursor ? <line x1={pendingProjected.x} y1={pendingProjected.y} x2={cursor.x} y2={cursor.y} stroke={CHART_COLORS.trend} strokeWidth="1.5" strokeDasharray="5 4" /> : null}
+                <circle cx={pendingProjected.x} cy={pendingProjected.y} r={4} fill={CHART_COLORS.sma20} />
+              </>
             ) : null}
+          </svg>
+        </div>
 
-            {(loadingBars || loadingOverlays) && !latestBar ? (
-              <div className="absolute inset-0 flex items-center justify-center bg-[#050b14]/88 text-sm text-text-secondary">Loading chart workspace…</div>
+        {drawingTool !== 'none' ? (
+          <div className="pointer-events-none absolute bottom-10 left-1/2 z-30 -translate-x-1/2 rounded-full border border-white/10 bg-[#0b1526]/95 px-3 py-1 text-[10px] text-text-secondary">
+            {drawingTool === 'horizontal' ? 'Click to place a price level' : pendingTrend ? 'Click the end point' : 'Click the start point'} · Esc to cancel
+          </div>
+        ) : null}
+
+        {chartBars.length === 0 ? (
+          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-[#050b14]/92 px-6 text-center text-sm">
+            {loadingBars ? (
+              <span className="flex items-center gap-2 text-text-secondary"><Loader2 className="h-4 w-4 animate-spin" /> Loading {normalizedTicker} {timeframe} bars…</span>
+            ) : error ? (
+              <>
+                <span className="text-bearish">{error}</span>
+                <button type="button" onClick={() => void loadBars()} className="rounded-md border border-white/15 px-3 py-1 text-[11px] text-white hover:border-white/30">Retry</button>
+              </>
+            ) : showEmpty ? (
+              <span className="text-text-muted">No price data for {normalizedTicker} in this range.</span>
             ) : null}
           </div>
-
-          {(indicators.rsiPanel || indicators.macdPanel) ? (
-            <div className="grid gap-3 lg:grid-cols-2">
-              {indicators.rsiPanel ? (
-                <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-                  <div className="text-[10px] uppercase tracking-[0.22em] text-text-muted">RSI panel</div>
-                  <div className="mt-3 flex items-center justify-between">
-                    <div className="text-4xl font-semibold text-white">{indicatorSnapshot.rsi14 != null ? indicatorSnapshot.rsi14.toFixed(1) : '--'}</div>
-                    <div className={cn('rounded-full px-3 py-1 text-[10px] uppercase tracking-[0.22em]', indicatorSnapshot.rsi14 != null && indicatorSnapshot.rsi14 > 70 ? 'bg-caution/10 text-caution' : indicatorSnapshot.rsi14 != null && indicatorSnapshot.rsi14 < 30 ? 'bg-bearish/10 text-bearish' : 'bg-white/5 text-text-secondary')}>
-                      {indicatorSnapshot.rsi14 != null && indicatorSnapshot.rsi14 > 70 ? 'Overbought' : indicatorSnapshot.rsi14 != null && indicatorSnapshot.rsi14 < 30 ? 'Oversold' : 'Balanced'}
-                    </div>
-                  </div>
-                </div>
-              ) : null}
-
-              {indicators.macdPanel ? (
-                <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-                  <div className="text-[10px] uppercase tracking-[0.22em] text-text-muted">MACD panel</div>
-                  <div className="mt-3 grid grid-cols-3 gap-3 text-sm">
-                    <div>
-                      <div className="text-[10px] uppercase tracking-[0.18em] text-text-muted">Line</div>
-                      <div className="mt-1 font-semibold text-white">{indicatorSnapshot.macdLine != null ? indicatorSnapshot.macdLine.toFixed(3) : '--'}</div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] uppercase tracking-[0.18em] text-text-muted">Signal</div>
-                      <div className="mt-1 font-semibold text-white">{indicatorSnapshot.macdSignal != null ? indicatorSnapshot.macdSignal.toFixed(3) : '--'}</div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] uppercase tracking-[0.18em] text-text-muted">Histogram</div>
-                      <div className={cn('mt-1 font-semibold', indicatorSnapshot.macdHistogram != null && indicatorSnapshot.macdHistogram >= 0 ? 'text-bullish' : 'text-bearish')}>
-                        {indicatorSnapshot.macdHistogram != null ? indicatorSnapshot.macdHistogram.toFixed(3) : '--'}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-
-        <div className="space-y-4">
-          <div className="rounded-[24px] border border-white/10 bg-white/[0.03] p-4">
-            <div className="flex items-center justify-between">
-              <div className="text-[10px] uppercase tracking-[0.22em] text-text-muted">Workspace summary</div>
-              <div className="text-[10px] uppercase tracking-[0.22em] text-text-muted">{loadingOverlays ? 'Modeling' : 'Ready'}</div>
-            </div>
-            <div className="mt-4 space-y-2 text-sm">
-              <div className="flex items-center justify-between text-text-secondary"><span>Bars loaded</span><span className="font-mono text-white">{hydratedBars.length}</span></div>
-              <div className="flex items-center justify-between text-text-secondary"><span>Bollinger width</span><span className="font-mono text-white">{indicatorSnapshot.bollingerWidthPct != null ? `${indicatorSnapshot.bollingerWidthPct.toFixed(1)}%` : '--'}</span></div>
-            </div>
-          </div>
-
-          {drawerPanel ? (
-            <div className="rounded-[24px] border border-white/10 bg-[#091323] p-4">
-              {drawerPanel === 'indicators' ? (
-                <div className="space-y-4">
-                  <DrawerSection title="Price overlays">
-                    <ToggleRow label="Volume" value={indicators.volume} onChange={(next) => setIndicators((current) => ({ ...current, volume: next }))} />
-                    <ToggleRow label="SMA 20" value={indicators.sma20} onChange={(next) => setIndicators((current) => ({ ...current, sma20: next }))} />
-                    <ToggleRow label="SMA 50" value={indicators.sma50} onChange={(next) => setIndicators((current) => ({ ...current, sma50: next }))} />
-                    <ToggleRow label="SMA 200" value={indicators.sma200} onChange={(next) => setIndicators((current) => ({ ...current, sma200: next }))} />
-                    <ToggleRow label="Bollinger bands" value={indicators.bollinger} onChange={(next) => setIndicators((current) => ({ ...current, bollinger: next }))} />
-                  </DrawerSection>
-                  <DrawerSection title="Signal panels">
-                    <ToggleRow label="RSI panel" value={indicators.rsiPanel} onChange={(next) => setIndicators((current) => ({ ...current, rsiPanel: next }))} />
-                    <ToggleRow label="MACD panel" value={indicators.macdPanel} onChange={(next) => setIndicators((current) => ({ ...current, macdPanel: next }))} />
-                  </DrawerSection>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  <DrawerSection title="Scale behavior">
-                    <ToggleRow label="Auto scale" value={settings.autoScale} onChange={(next) => setSettings((current) => ({ ...current, autoScale: next }))} />
-                    <ToggleRow label="Log scale" value={settings.logScale} onChange={(next) => setSettings((current) => ({ ...current, logScale: next }))} />
-                  </DrawerSection>
-                  <DrawerSection title="Scale margins">
-                    <label className="block text-[11px] text-text-secondary">
-                      <div className="mb-2 flex items-center justify-between"><span>Top margin</span><span className="font-mono text-white">{settings.topMargin.toFixed(2)}</span></div>
-                      <input type="range" min="0.05" max="0.3" step="0.01" value={settings.topMargin} onChange={(event) => setSettings((current) => ({ ...current, topMargin: Number(event.target.value) }))} className="w-full" />
-                    </label>
-                    <label className="block text-[11px] text-text-secondary">
-                      <div className="mb-2 flex items-center justify-between"><span>Bottom margin</span><span className="font-mono text-white">{settings.bottomMargin.toFixed(2)}</span></div>
-                      <input type="range" min="0.05" max="0.35" step="0.01" value={settings.bottomMargin} onChange={(event) => setSettings((current) => ({ ...current, bottomMargin: Number(event.target.value) }))} className="w-full" />
-                    </label>
-                  </DrawerSection>
-                </div>
-              )}
-            </div>
-          ) : null}
-
-          <div className="rounded-[24px] border border-white/10 bg-white/[0.03] p-4">
-            <div className="text-[10px] uppercase tracking-[0.22em] text-text-muted">Drawing tools</div>
-            <div className="mt-3 space-y-2 text-sm text-text-secondary">
-              <div>Horizontal line: click once to place a level.</div>
-              <div>Trend line: click twice to anchor a path.</div>
-              <div>Drawings stay attached to this workspace until cleared.</div>
-            </div>
-          </div>
-        </div>
+        ) : null}
       </div>
+
+      {/* Indicator panes */}
+      {chartBars.length > 0 && indicators.rsiPanel ? (
+        <IndicatorPane
+          mainChart={chart}
+          timeline={timeline}
+          series={rsiSeries}
+          levels={RSI_LEVELS}
+          fixedRange={RSI_RANGE}
+          height={110}
+          legend={(
+            <>
+              <span className="text-text-muted">RSI 14</span>
+              <span style={{ color: rsiTone }}>{latestRsi != null ? latestRsi.toFixed(1) : '--'}</span>
+              {latestRsi != null && (latestRsi > 70 || latestRsi < 30) ? <span style={{ color: rsiTone }}>{latestRsi > 70 ? 'Overbought' : 'Oversold'}</span> : null}
+            </>
+          )}
+        />
+      ) : null}
+      {chartBars.length > 0 && indicators.macdPanel ? (
+        <IndicatorPane
+          mainChart={chart}
+          timeline={timeline}
+          series={macdSeries}
+          height={130}
+          precision={3}
+          legend={(
+            <>
+              <span className="text-text-muted">MACD 12 26 9</span>
+              <LegendValue label="MACD" value={latestMacd.line?.toFixed(3) ?? '--'} color={CHART_COLORS.macd} />
+              <LegendValue label="Signal" value={latestMacd.signal?.toFixed(3) ?? '--'} color={CHART_COLORS.macdSignal} />
+              <LegendValue label="Hist" value={latestMacd.histogram?.toFixed(3) ?? '--'} color={(latestMacd.histogram ?? 0) >= 0 ? CHART_COLORS.up : CHART_COLORS.down} />
+            </>
+          )}
+        />
+      ) : null}
+      {garch && garch.series.length > 0 ? (
+        <IndicatorPane
+          mainChart={chart}
+          timeline={timeline}
+          series={garchSeries}
+          levels={garchLevels}
+          height={110}
+          legend={(
+            <>
+              <span className="text-text-muted">GARCH(1,1) σ ann. %</span>
+              <span style={{ color: CHART_COLORS.garch }}>{garch.latestPct != null ? `${garch.latestPct.toFixed(1)}%` : '--'}</span>
+              <span className="text-text-muted">long-run {garch.longRunPct.toFixed(1)}% · {garch.regime ?? '--'}</span>
+            </>
+          )}
+        />
+      ) : null}
     </div>
   )
 }
-

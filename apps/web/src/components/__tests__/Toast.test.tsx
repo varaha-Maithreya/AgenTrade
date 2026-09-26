@@ -94,7 +94,7 @@ describe('ToastProvider', () => {
     renderWithProvider()
     fireEvent.click(screen.getByTestId('add-success'))
     expect(screen.getByText('Success!')).toBeInTheDocument()
-    const dismissBtn = screen.getByRole('button', { hidden: true })
+    const dismissBtn = screen.getByRole('button', { name: /dismiss notification/i })
     fireEvent.click(dismissBtn)
     expect(screen.queryByText('Success!')).not.toBeInTheDocument()
     expect(screen.getByTestId('count')).toHaveTextContent('0')

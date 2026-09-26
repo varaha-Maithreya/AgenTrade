@@ -1,4 +1,4 @@
-﻿'use client'
+'use client'
 
 import { useEffect, useState, useCallback } from 'react'
 import { X, ExternalLink, TrendingUp, TrendingDown, Minus, ChevronRight } from 'lucide-react'
@@ -231,7 +231,7 @@ function OverviewTab({ data }: { data: AnalysisData }) {
         </div>
       )}
 
-      {fund && (
+      {fund ? (
         <div>
           <p className="panel-label mb-2">Fundamentals</p>
           <StatRow label="P/E Ratio"     value={fund.peRatio?.toFixed(1) ?? 'N/A'} />
@@ -240,6 +240,11 @@ function OverviewTab({ data }: { data: AnalysisData }) {
           <StatRow label="Rev Growth"    value={fund.revenueGrowth != null ? (fund.revenueGrowth * 100).toFixed(1) + '%' : 'N/A'} color={(fund.revenueGrowth ?? 0) >= 0 ? 'text-[var(--bullish)]' : 'text-[var(--bearish)]'} />
           <StatRow label="Profit Margin" value={fund.profitMargin != null ? (fund.profitMargin * 100).toFixed(1) + '%' : 'N/A'} />
           <StatRow label="ROE"           value={fund.roe != null ? (fund.roe * 100).toFixed(1) + '%' : 'N/A'} />
+        </div>
+      ) : (
+        <div>
+          <p className="panel-label mb-2">Fundamentals</p>
+          <p className="text-[10px] text-text-muted italic">Fundamental data unavailable</p>
         </div>
       )}
 

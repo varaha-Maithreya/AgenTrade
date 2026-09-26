@@ -58,7 +58,6 @@ const WINDOW_SIZES: Record<string, { width: number; height: number }> = {
   SECTOR:     { width: 850, height: 550 },
   BACKTEST:   { width: 900, height: 600 },
   CHAT:       { width: 600, height: 560 },
-  WEBULL:     { width: 860, height: 580 },
   RISK:       { width: 800, height: 500 },
   MARKET_CHART:    { width: 820, height: 300 },
   SECTOR_HEATMAP:  { width: 520, height: 400 },

@@ -40,10 +40,10 @@ describe('ErrorBoundary', () => {
 
   it('resets error state when reset button is clicked', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    let renderCount = 0
+    // React 19 retries a failed render once, so gate the throw on an explicit flag
+    let shouldThrow = true
     const ConditionalChild = () => {
-      renderCount++
-      if (renderCount === 1) throw new Error('First render error')
+      if (shouldThrow) throw new Error('First render error')
       return <div>Recovered</div>
     }
 
@@ -55,6 +55,7 @@ describe('ErrorBoundary', () => {
 
     expect(screen.getByText('Something went wrong')).toBeInTheDocument()
 
+    shouldThrow = false
     fireEvent.click(screen.getByRole('button', { name: /try again/i }))
 
     expect(screen.getByText('Recovered')).toBeInTheDocument()

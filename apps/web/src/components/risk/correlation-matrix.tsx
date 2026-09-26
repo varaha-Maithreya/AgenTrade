@@ -1,7 +1,6 @@
 'use client'
 
-import { useMemo } from 'react'
-import { usePortfolio } from '@/components/portfolio/PortfolioContext'
+import { Fragment } from 'react'
 
 interface CorrelationMatrixProps {
   tickers: string[]
@@ -55,8 +54,8 @@ export function CorrelationMatrix({ tickers, matrix }: CorrelationMatrixProps) {
           
           {/* Data rows */}
           {tickers.map((rowTicker, rowIdx) => (
-            <>
-              <div key={`label-${rowIdx}`} className="text-[10px] text-text-muted truncate flex items-center">
+            <Fragment key={rowTicker}>
+              <div className="text-[10px] text-text-muted truncate flex items-center">
                 {rowTicker.slice(0, 4)}
               </div>
               {tickers.map((_, colIdx) => {
@@ -64,12 +63,12 @@ export function CorrelationMatrix({ tickers, matrix }: CorrelationMatrixProps) {
                 return (
                   <div
                     key={`${rowIdx}-${colIdx}`}
-                    className="rounded text-[10px] font-medium flex items-center justify-center transition-all hover:scale-110"
+                    className="rounded text-[10px] font-medium tabular-nums flex items-center justify-center transition-transform hover:scale-110"
                     style={{
                       width: cellSize,
                       height: cellSize - 4,
                       backgroundColor: getColor(corr),
-                      color: Math.abs(corr) > 0.5 ? 'white' : 'inherit',
+                      color: Math.abs(corr) > 0.5 ? 'white' : 'var(--color-text-secondary, #9ca3af)',
                     }}
                     title={`${rowTicker} vs ${tickers[colIdx]}: ${corr.toFixed(2)}`}
                   >
@@ -77,25 +76,19 @@ export function CorrelationMatrix({ tickers, matrix }: CorrelationMatrixProps) {
                   </div>
                 )
               })}
-            </>
+            </Fragment>
           ))}
         </div>
       </div>
       
       {/* Legend */}
       <div className="mt-3 flex items-center justify-center gap-4 text-[10px]">
-        <span className="flex items-center gap-1">
-          <span className="w-3 h-3 rounded bg-bearish" />
-          Negative
-        </span>
-        <span className="flex items-center gap-1">
-          <span className="w-3 h-3 rounded bg-neutral" />
-          None
-        </span>
-        <span className="flex items-center gap-1">
-          <span className="w-3 h-3 rounded bg-bullish" />
-          Positive
-        </span>
+        <span className="text-text-muted">-1</span>
+        <span
+          className="h-2 w-40 rounded-full"
+          style={{ background: 'linear-gradient(90deg, rgba(239,68,68,0.8), rgba(100,100,120,0.3) 50%, rgba(34,197,94,0.8))' }}
+        />
+        <span className="text-text-muted">+1</span>
       </div>
     </div>
   )

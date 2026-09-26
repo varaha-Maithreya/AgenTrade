@@ -169,3 +169,23 @@ class TestEntityResultFormat:
         results = ner_mod.extract_entities("Nvidia reports")
         for r in results:
             assert isinstance(r["in_title"], bool)
+
+
+class TestAliasWordBoundaries:
+
+    def test_alias_inside_longer_word_is_ignored(self, ner_mod):
+        results = ner_mod.extract_entities("Metal prices rise as startups in major cities expand")
+        tickers = {r["ticker"] for r in results}
+        assert "META" not in tickers
+        assert "UPS" not in tickers
+        assert "C" not in tickers
+
+    def test_common_word_alias_is_ignored_by_string_matching(self, ner_mod):
+        results = ner_mod.extract_entities("Yields climb 25 bp as markets see ups and downs")
+        tickers = {r["ticker"] for r in results}
+        assert "BP" not in tickers
+        assert "UPS" not in tickers
+
+    def test_standalone_alias_still_matches(self, ner_mod):
+        results = ner_mod.extract_entities("Meta unveils new AI model")
+        assert "META" in {r["ticker"] for r in results}

@@ -28,6 +28,13 @@ export class IngestionService {
   ) {
     const redisUrl = this.config.get<string>('REDIS_URL') || 'redis://localhost:6379'
     this.redis = new Redis(redisUrl)
+    // Without a listener ioredis prints an unhandled-error stack on every reconnect attempt
+    let lastRedisError = ''
+    this.redis.on('error', (err: Error) => {
+      if (err.message !== lastRedisError) this.logger.warn(`Redis error: ${err.message}`)
+      lastRedisError = err.message
+    })
+    this.redis.on('ready', () => { lastRedisError = '' })
     this.analysisQueue = analysisQueue
   }
 

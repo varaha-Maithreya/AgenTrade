@@ -40,7 +40,7 @@ describe('ChatPanel', () => {
     render(<ChatPanel />)
     fireEvent.click(screen.getByRole('button', { name: /open ai chat/i }))
     expect(
-      screen.getByPlaceholderText(/ask about signals, portfolio/i),
+      screen.getByPlaceholderText(/ask about any ticker or signal/i),
     ).toBeInTheDocument()
   })
 

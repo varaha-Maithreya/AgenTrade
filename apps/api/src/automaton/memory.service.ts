@@ -5,6 +5,7 @@ import { GeminiService } from '../llm/gemini.service';
 @Injectable()
 export class AutomatonMemoryService {
   private readonly logger = new Logger(AutomatonMemoryService.name);
+  private static readonly MAX_MEMORIES_SCANNED = 500;
 
   constructor(
     private prisma: PrismaService,
@@ -16,7 +17,7 @@ export class AutomatonMemoryService {
       this.logger.log(`Saving post-mortem for agent ${agentId} on trade ${tradeId}`);
 
       const embeddingArray = await this.gemini.embed(lesson);
-      const embedding = JSON.stringify(embeddingArray);
+      const embedding = JSON.stringify(embeddingArray ?? []);
 
       await this.prisma.automatonMemory.create({
         data: {
@@ -26,8 +27,8 @@ export class AutomatonMemoryService {
           transcript,
           outcome,
           lesson,
-          embedding
-        }
+          embedding,
+        },
       });
       return true;
     } catch (err: any) {
@@ -41,16 +42,25 @@ export class AutomatonMemoryService {
       const queryEmbedding = await this.gemini.embed(contextQuery);
       if (!queryEmbedding || queryEmbedding.length === 0) return '';
 
-      // Fetch memories for the agent
+      // Fetch the agent's most recent memories. Similarity is computed in-process,
+      // so cap the scan to keep retrieval cost bounded as memories accumulate.
       const memories = await this.prisma.automatonMemory.findMany({
-        where: { agentId }
+        where: { agentId },
+        orderBy: { createdAt: 'desc' },
+        take: AutomatonMemoryService.MAX_MEMORIES_SCANNED,
+        select: { lesson: true, embedding: true },
       });
 
       if (memories.length === 0) return '';
 
       // Simple cosine similarity (in a real system, you'd use a vector DB or pgvector)
       const scoredMemories = memories.map(mem => {
-        const memVector = JSON.parse(mem.embedding);
+        let memVector: number[] = [];
+        try {
+          memVector = JSON.parse(mem.embedding);
+        } catch {
+          // Corrupt or legacy embedding: treat as dissimilar
+        }
         const similarity = this.cosineSimilarity(queryEmbedding, memVector);
         return { lesson: mem.lesson, similarity };
       });

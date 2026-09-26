@@ -9,7 +9,7 @@ export function ConcentrationBars({ holdings }: ConcentrationBarsProps) {
   
   const getColor = (weight: number) => {
     if (weight > 20) return 'bg-bearish'
-    if (weight > 10) return 'bg-warning'
+    if (weight > 10) return 'bg-caution'
     return 'bg-bullish'
   }
 
@@ -57,14 +57,14 @@ export function ConcentrationBars({ holdings }: ConcentrationBarsProps) {
       <div className="space-y-2">
         {sortedHoldings.map((holding, i) => (
           <div key={holding.ticker} className="flex items-center gap-2">
-            <span className="text-xs text-text-muted w-8 shrink-0">{holding.ticker}</span>
+            <span className="text-xs text-text-muted w-12 shrink-0 truncate" title={holding.ticker}>{holding.ticker}</span>
             <div className="flex-1 h-4 bg-bg-primary rounded-full overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all ${getColor(holding.weight)}`}
-                style={{ width: `${Math.min(holding.weight, 100)}%` }}
+                style={{ width: `${Math.max(0, Math.min(holding.weight, 100))}%` }}
               />
             </div>
-            <span className="text-xs text-text-primary w-10 text-right">{holding.weight.toFixed(1)}%</span>
+            <span className="text-xs text-text-primary w-12 text-right tabular-nums">{holding.weight.toFixed(1)}%</span>
           </div>
         ))}
       </div>
@@ -73,7 +73,7 @@ export function ConcentrationBars({ holdings }: ConcentrationBarsProps) {
       <div className="mt-3 flex items-center justify-between text-xs">
         <span className="text-text-muted">Concentration Level:</span>
         <span className={`font-medium ${
-          top1Weight > 20 ? 'text-bearish' : top1Weight > 10 ? 'text-warning' : 'text-bullish'
+          top1Weight > 20 ? 'text-bearish' : top1Weight > 10 ? 'text-caution' : 'text-bullish'
         }`}>
           {getLabel(top1Weight)}
         </span>

@@ -5,6 +5,56 @@ import { GeminiService } from '../llm/gemini.service'
 import { RegressionService } from '../quant/regression.service'
 import { HMMService } from '../quant/hmm.service'
 import { RegimeSwitchingService } from '../quant/regime-switching.service'
+import { FUNDAMENTALS_ANALYST_SYSTEM_PROMPT } from '../llm/prompts/fundamentals-analyst'
+import { MARKET_ANALYST_SYSTEM_PROMPT } from '../llm/prompts/market-analyst'
+import { NEWS_ANALYST_SYSTEM_PROMPT } from '../llm/prompts/news-analyst'
+import { SENTIMENT_ANALYST_SYSTEM_PROMPT } from '../llm/prompts/sentiment-analyst'
+
+const AGENT_OUTPUT_CONTRACT = `
+
+Respond in at most 250 words. No tools are available: every piece of data you have is in this prompt, so do not ask for more.
+End your reply with exactly one line in this form, choosing one option:
+FINAL TRANSACTION PROPOSAL: **BUY** | **HOLD** | **SELL**`
+
+/**
+ * Fill the template placeholders used by the ported analyst prompts.
+ * The orchestrator runs agents without tool access, so tool references are
+ * neutralised and all market data is injected as inline context.
+ */
+function renderAgentPrompt(template: string, ticker: string, dataContext: string): string {
+  const now = new Date()
+  const weekAgo = new Date(now.getTime() - 7 * 86400000)
+  const iso = (d: Date) => d.toISOString().slice(0, 10)
+  const values: Record<string, string> = {
+    tool_names: 'none (all available data is provided inline below)',
+    current_date: iso(now),
+    start_date: iso(weekAgo),
+    end_date: iso(now),
+    ticker,
+    instrument_context: `\n\n${dataContext}`,
+    news_block: '(no headlines supplied; rely on the recent signals in the context above)',
+    stocktwits_block: '(not available)',
+    reddit_block: '(not available)',
+  }
+  const filled = template.replace(/\{\{(\w+)\}\}/g, (match, key: string) => values[key] ?? match)
+  return `${filled}${AGENT_OUTPUT_CONTRACT}`
+}
+
+/** Extract BUY/HOLD/SELL, preferring the explicit proposal line over free-text mentions. */
+export function parseRecommendation(text: string): string {
+  if (!text) return 'N/A'
+  const proposals = [...text.matchAll(/FINAL TRANSACTION PROPOSAL:\s*\**\s*(BUY|HOLD|SELL)\b/gi)]
+  if (proposals.length > 0) return proposals[proposals.length - 1][1].toUpperCase()
+  const verdict = text.match(/\b(?:verdict|recommendation)\s*[:\-]\s*\**\s*(BUY|HOLD|SELL)\b/i)
+  if (verdict) return verdict[1].toUpperCase()
+  const upper = text.toUpperCase()
+  const counts = (['BUY', 'SELL', 'HOLD'] as const).map(
+    k => [k, (upper.match(new RegExp(`\\b${k}\\b`, 'g')) || []).length] as const,
+  )
+  const bestCount = Math.max(...counts.map(c => c[1]))
+  const leaders = counts.filter(c => c[1] === bestCount)
+  return bestCount === 0 || leaders.length > 1 ? 'HOLD' : leaders[0][0]
+}
 
 interface AgentResult {
   agent: string
@@ -161,44 +211,44 @@ export class OrchestratorService {
   }
 
   private async runAgent(role: string, ticker: string, data: any): Promise<AgentResult> {
-    const prompts: Record<string, string> = {
-      analyst: `You are a senior equity analyst. Analyze ${ticker} based on this data and give a clear BUY/HOLD/SELL with reasoning.
-Technical: RSI=${data.technical?.rsi14}, MACD=${data.technical?.macdLine}/${data.technical?.macdSignal}, SMA20=${data.technical?.sma20}, SMA50=${data.technical?.sma50}
+    const dataContext = `
+Instrument: ${ticker}
+Technical: RSI=${data.technical?.rsi14}, MACD=${data.technical?.macdLine}/${data.technical?.macdSignal}, SMA20=${data.technical?.sma20}, SMA50=${data.technical?.sma50}, BB=${data.technical?.bollingerLower}-${data.technical?.bollingerUpper}, VolumeRatio=${data.technical?.volumeRatio}
 Fundamental: P/E=${data.fundamental?.peRatio}, RevGrowth=${data.fundamental?.revenueGrowth}, Margin=${data.fundamental?.profitMargin}
 Multi-Factor Score: ${data.multifactor?.finalScore} (${data.multifactor?.label})
 Quant Insights: OLS Trend=${data.regression?.predictedTrend}, HMM State=${data.hmm?.currentState}, Regime=${data.regime?.currentRegime}
 Price: ${data.quote?.price}, Change: ${data.quote?.changePercent}%
-Recent signals: ${data.signals?.map((s: any) => `${s.label}(${s.score})`).join(', ')}
-Be concise. 3-4 sentences max.`,
+Recent signals: ${data.signals?.map((s: any) => `${s.label}(${s.score})`).join(', ') || 'none'}
+Event types detected: ${[...new Set((data.signals ?? []).map((s: any) => s.eventType).filter(Boolean))].join(', ') || 'none'}
+`
+    const render = (template: string) => renderAgentPrompt(template, ticker, dataContext)
 
+    const prompts: Record<string, string> = {
+      analyst: render(FUNDAMENTALS_ANALYST_SYSTEM_PROMPT),
+      market: render(MARKET_ANALYST_SYSTEM_PROMPT),
+      macro: render(NEWS_ANALYST_SYSTEM_PROMPT),
+      news: render(NEWS_ANALYST_SYSTEM_PROMPT),
+      sentiment: render(SENTIMENT_ANALYST_SYSTEM_PROMPT),
       risk: `You are a risk manager. For ${ticker}, assess:
 1. Position sizing risk (what % of portfolio max?)
 2. Stop loss placement
 3. Downside scenario
-Technical: RSI=${data.technical?.rsi14}, BB Upper=${data.technical?.bollingerUpper}, BB Lower=${data.technical?.bollingerLower}
-Volume ratio: ${data.technical?.volumeRatio}
-Price: ${data.quote?.price}
-Give specific numbers. 3-4 sentences.`,
-
-      macro: `You are a macro strategist. How do current macro conditions affect ${ticker}?
-Consider: Fed policy, geopolitical risks, sector rotation, commodity prices.
-Sector peers signals: ${data.signals?.length || 0} signals in last 24h
-Event types detected: ${[...new Set(data.signals?.map((s: any) => s.eventType) || [])].join(', ')}
-Be specific to ${ticker}'s sector exposure. 3-4 sentences.`,
-
+Give specific numbers.
+${dataContext}${AGENT_OUTPUT_CONTRACT}`,
       contrarian: `You are a contrarian analyst. Challenge the consensus on ${ticker}.
-Multi-Factor Score: ${data.multifactor?.finalScore} (${data.multifactor?.label})
-Sentiment: ${data.signals?.length ? (data.signals.reduce((a: number, s: any) => a + Number(s.sentiment), 0) / data.signals.length).toFixed(2) : 'N/A'}
 What could go wrong if the consensus is BUY? What could go right if it's SELL?
-Be the devil's advocate. 3-4 sentences.`,
+Be the devil's advocate.
+${dataContext}${AGENT_OUTPUT_CONTRACT}`,
+    }
+
+    const prompt = prompts[role]
+    if (!prompt) {
+      return { agent: role, analysis: `Unknown agent role: ${role}`, confidence: 0, recommendation: 'N/A' }
     }
 
     try {
-      const text = await this.gemini.generate(prompts[role] || prompts.analyst, { temperature: 0.4, maxTokens: 500 })
-      const rec = text.toLowerCase().includes('buy') ? 'BUY' :
-                  text.toLowerCase().includes('sell') ? 'SELL' : 'HOLD'
-
-      return { agent: role, analysis: text, confidence: 0.7, recommendation: rec }
+      const text = await this.gemini.generate(prompt, { temperature: 0.4, maxTokens: 900 })
+      return { agent: role, analysis: text, confidence: 0.7, recommendation: parseRecommendation(text) }
     } catch (err: any) {
       return { agent: role, analysis: `Agent unavailable: ${err.message}`, confidence: 0, recommendation: 'N/A' }
     }

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useEffect, useId, useState } from 'react'
 import {
   AreaChart,
   Area,
@@ -33,17 +33,24 @@ interface CustomTooltipProps {
   label?: string
 }
 
+function formatAxisDate(raw: string | undefined): string {
+  if (!raw) return ''
+  const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T00:00:00Z` : raw)
+  return Number.isNaN(date.getTime()) ? raw : date.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' })
+}
+
 function PriceTooltip({ active, payload, label }: CustomTooltipProps) {
   if (!active || !payload?.length) return null
   return (
     <div className="bg-bg-tertiary border border-border rounded px-2 py-1 text-xs shadow-lg">
-      <p className="text-text-secondary mb-0.5">{label}</p>
+      <p className="text-text-secondary mb-0.5">{formatAxisDate(label)}</p>
       <p className="text-accent tabular-nums font-semibold">${payload[0].value.toFixed(2)}</p>
     </div>
   )
 }
 
 export function MarketChart() {
+  const gradientId = `market-chart-fill-${useId().replace(/:/g, '')}`
   const [activeTab, setActiveTab] = useState<Tab>('SPY')
   const [quotes, setQuotes] = useState<Partial<Record<Tab, QuoteData>>>({})
   const [loading, setLoading] = useState(true)
@@ -101,7 +108,7 @@ export function MarketChart() {
 
   const minPrice = prices.length ? Math.min(...prices) : 0
   const maxPrice = prices.length ? Math.max(...prices) : 1
-  const pad = (maxPrice - minPrice) * 0.1
+  const pad = Math.max((maxPrice - minPrice) * 0.1, maxPrice * 0.002)
   const yDomain: [number, number] = [
     Math.floor((minPrice - pad) * 100) / 100,
     Math.ceil((maxPrice + pad) * 100) / 100,
@@ -157,7 +164,7 @@ export function MarketChart() {
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={data} margin={{ top: 10, right: 10, bottom: 0, left: -20 }}>
               <defs>
-                <linearGradient id="priceGradient" x1="0" y1="0" x2="0" y2="1">
+                <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
                   <stop offset="5%" stopColor={isUp ? '#00e699' : '#ff4d4d'} stopOpacity={0.15} />
                   <stop offset="95%" stopColor={isUp ? '#00e699' : '#ff4d4d'} stopOpacity={0} />
                 </linearGradient>
@@ -170,14 +177,15 @@ export function MarketChart() {
                 axisLine={false}
                 interval="preserveStartEnd"
                 minTickGap={30}
+                tickFormatter={formatAxisDate}
               />
               <YAxis
                 domain={yDomain}
                 tick={{ fill: '#5a5a75', fontSize: 8, fontFamily: 'JetBrains Mono' }}
                 tickLine={false}
                 axisLine={false}
-                tickFormatter={(v: number) => v.toFixed(0)}
-                width={40}
+                tickFormatter={(v: number) => (maxPrice - minPrice < 10 ? v.toFixed(1) : v.toFixed(0))}
+                width={44}
               />
               <Tooltip content={<PriceTooltip />} cursor={{ stroke: 'var(--color-border)', strokeWidth: 1 }} />
               <Area
@@ -185,7 +193,7 @@ export function MarketChart() {
                 dataKey="price"
                 stroke={isUp ? '#00e699' : '#ff4d4d'}
                 strokeWidth={1.5}
-                fill="url(#priceGradient)"
+                fill={`url(#${gradientId})`}
                 isAnimationActive={false}
               />
             </AreaChart>

@@ -2,6 +2,8 @@
 Tests for the FastAPI endpoints (main.py).
 """
 
+import shutil
+
 import pytest
 
 
@@ -256,6 +258,24 @@ class TestResponseFormat:
         data = response.json()
         assert data["error"] is None
 
+requires_bwrap = pytest.mark.skipif(
+    shutil.which("bwrap") is None,
+    reason="Sandbox tests need Bubblewrap (Linux / Docker image)",
+)
+
+
+class TestExecuteSandboxUnavailable:
+
+    def test_execute_fails_closed_without_bwrap(self, client, monkeypatch):
+        monkeypatch.setattr(shutil, "which", lambda name: None)
+        response = client.post("/execute", json={"code": "result = 1", "context": {}})
+        assert response.status_code == 200
+        data = response.json()
+        assert data["success"] is False
+        assert "Bubblewrap" in data["error"]
+
+
+@requires_bwrap
 class TestExecuteEndpoint:
 
     def test_execute_returns_200_for_math(self, client):

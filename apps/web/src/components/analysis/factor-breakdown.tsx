@@ -72,12 +72,14 @@ export function FactorBreakdown({ mf, fundamental }: Props) {
       )}
 
       {/* Key fundamentals */}
-      {fundamental && (
+      {fundamental ? (
         <div className="mt-4 pt-3 border-t border-border-subtle">
-          <div className="text-[10px] font-medium text-text-muted mb-2">Fundamentals</div>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[10px]">
+          <div className="text-[10px] font-medium text-text-muted mb-2 uppercase tracking-widest">
+            Fundamentals
+          </div>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-[10px]">
             <div className="flex justify-between">
-              <span className="text-text-muted">P/E</span>
+              <span className="text-text-muted">P/E Ratio</span>
               <span className="tabular-nums">{fundamental.peRatio?.toFixed(1) ?? '—'}</span>
             </div>
             <div className="flex justify-between">
@@ -95,6 +97,10 @@ export function FactorBreakdown({ mf, fundamental }: Props) {
               <span className="tabular-nums">{fundamental.roe ? `${(fundamental.roe * 100).toFixed(1)}%` : '—'}</span>
             </div>
           </div>
+        </div>
+      ) : (
+        <div className="mt-4 pt-3 border-t border-border-subtle flex flex-col items-center justify-center py-2">
+          <span className="text-[10px] text-text-muted italic">Fundamental data unavailable</span>
         </div>
       )}
     </div>

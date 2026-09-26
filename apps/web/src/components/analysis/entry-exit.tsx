@@ -27,14 +27,18 @@ export function EntryExit({ data, currentPrice }: Props) {
 
   const stopLoss = exitTargets.stopLoss
   const trailingStop = exitTargets.trailingStop
-  const rrRatio = riskReward.ratio
+  const rrRatio = typeof riskReward?.ratio === 'number' ? riskReward.ratio : null
+  const levels = keyLevels ?? ({} as Partial<EntryExitData['keyLevels']>)
+  const confidencePct = typeof confidence === 'number' && Number.isFinite(confidence)
+    ? (confidence * 100).toFixed(0)
+    : '—'
 
   return (
     <div className="bg-bg-card border border-border rounded-lg p-4 h-full">
       <div className="flex items-center justify-between mb-3">
         <h2 className="text-sm font-medium text-text-secondary">Entry / Exit Strategy</h2>
         <span className="text-[10px] text-text-muted">
-          Confidence: {(confidence * 100)?.toFixed(0) ?? '0'}%
+          Confidence: {confidencePct}%
         </span>
       </div>
 
@@ -66,8 +70,8 @@ export function EntryExit({ data, currentPrice }: Props) {
           <LevelRow label="Trailing Stop" price={trailingStop} current={currentPrice} />
           <div className="flex justify-between">
             <span className="text-text-muted">Risk/Reward</span>
-            <span className={`tabular-nums font-medium ${rrRatio >= 2 ? 'text-bullish' : rrRatio >= 1.5 ? 'text-caution' : 'text-bearish'}`}>
-              1:{rrRatio?.toFixed(1) ?? '1.0'}
+            <span className={`tabular-nums font-medium ${rrRatio == null ? 'text-text-muted' : rrRatio >= 2 ? 'text-bullish' : rrRatio >= 1.5 ? 'text-caution' : 'text-bearish'}`}>
+              {rrRatio == null ? '—' : `1:${rrRatio.toFixed(1)}`}
             </span>
           </div>
         </div>
@@ -79,19 +83,19 @@ export function EntryExit({ data, currentPrice }: Props) {
         <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[10px]">
           <div className="flex justify-between">
             <span className="text-text-muted">S1</span>
-            <span className="tabular-nums">{formatPrice(keyLevels.support1)}</span>
+            <span className="tabular-nums">{formatPrice(levels.support1)}</span>
           </div>
           <div className="flex justify-between">
             <span className="text-text-muted">R1</span>
-            <span className="tabular-nums">{formatPrice(keyLevels.resistance1)}</span>
+            <span className="tabular-nums">{formatPrice(levels.resistance1)}</span>
           </div>
           <div className="flex justify-between">
             <span className="text-text-muted">S2</span>
-            <span className="tabular-nums">{formatPrice(keyLevels.support2)}</span>
+            <span className="tabular-nums">{formatPrice(levels.support2)}</span>
           </div>
           <div className="flex justify-between">
             <span className="text-text-muted">R2</span>
-            <span className="tabular-nums">{formatPrice(keyLevels.resistance2)}</span>
+            <span className="tabular-nums">{formatPrice(levels.resistance2)}</span>
           </div>
         </div>
       </div>
@@ -108,16 +112,17 @@ export function EntryExit({ data, currentPrice }: Props) {
   )
 }
 
-function LevelRow({ label, price, current }: { label: string; price: number; current?: number }) {
-  const diff = current ? ((price - current) / current * 100) : 0
+function LevelRow({ label, price, current }: { label: string; price?: number | null; current?: number }) {
+  const hasPrice = typeof price === 'number' && Number.isFinite(price)
+  const diff = hasPrice && current ? ((price - current) / current * 100) : null
   return (
     <div className="flex justify-between">
       <span className="text-text-muted">{label}</span>
       <span className="tabular-nums">
-        {formatPrice(price)}
-        {current && (
+        {hasPrice ? formatPrice(price) : '—'}
+        {diff != null && (
           <span className={`ml-1 text-[10px] ${diff >= 0 ? 'text-bullish/60' : 'text-bearish/60'}`}>
-            ({diff >= 0 ? '+' : ''}{diff?.toFixed(1) ?? '0.0'}%)
+            ({diff >= 0 ? '+' : ''}{diff.toFixed(1)}%)
           </span>
         )}
       </span>

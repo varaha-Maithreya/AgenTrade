@@ -2,10 +2,10 @@
   "name": "agentrade-api",
   "version": "1.0.0",
   "description": "AgenTrade backend API",
-  "main": "dist/main.js",
+  "main": "dist/src/main.js",
   "scripts": {
     "build": "nest build",
-    "start": "node dist/main",
+    "start": "node dist/src/main",
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "test:e2e": "jest --config test/jest-e2e.json --runInBand",

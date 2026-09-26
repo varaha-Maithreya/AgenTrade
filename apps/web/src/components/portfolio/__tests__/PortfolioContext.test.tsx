@@ -28,7 +28,7 @@ function TestComponent() {
       <div data-testid="error">{error || 'no-error'}</div>
       <div data-testid="holdings-count">{holdings.length}</div>
       {holdings.map(h => (
-        <div key={h.id} data-testid={`holding-${h.ticker}`}>
+        <div key={h.ticker} data-testid={`holding-${h.ticker}`}>
           {h.ticker}
         </div>
       ))}

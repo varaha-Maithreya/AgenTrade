@@ -97,6 +97,7 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       NLP_SERVICE_URL: http://nlp:8000
+      NODE_ENV: development
       API_PORT: 3001
     depends_on:
       postgres:

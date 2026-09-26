@@ -3,7 +3,6 @@ import { AgentFactory, AgentState } from './agent.factory'
 import { AutomatonLedger } from './ledger.service'
 import { KnowledgeBase } from './knowledge.service'
 import { GeminiService } from '../llm/gemini.service'
-import { WebullService } from '../webull/webull.service'
 import { AutomatonMemoryService } from './memory.service'
 import { Cron, CronExpression } from '@nestjs/schedule'
 
@@ -23,7 +22,6 @@ export class AutomatonEngine implements OnApplicationBootstrap {
     private ledger: AutomatonLedger,
     private knowledge: KnowledgeBase,
     private gemini: GeminiService,
-    private webull: WebullService,
     private memory: AutomatonMemoryService
   ) {}
 

@@ -1,82 +1,66 @@
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common'
 import { Cron, CronExpression } from '@nestjs/schedule'
 import { ConfigService } from '@nestjs/config'
 import { SwarmCoordinatorService } from '../agents/swarm-coordinator.service'
-import { WebullService } from '../webull/webull.service'
 
+/**
+ * Paper-trading loop: asks the agent swarm for a consensus on one ticker each
+ * minute and logs the decision. There is no broker integration, so no orders
+ * are ever placed.
+ *
+ * Disabled by default because every iteration spends LLM quota. Enable with
+ * TRADING_LOOP_ENABLED=true and choose the ticker with TRADING_LOOP_TICKER.
+ */
 @Injectable()
-export class TradingLoopWorker {
+export class TradingLoopWorker implements OnModuleInit {
   private readonly logger = new Logger(TradingLoopWorker.name)
+  private running = false
 
   constructor(
     private readonly swarmCoordinator: SwarmCoordinatorService,
     private readonly configService: ConfigService,
-    private readonly webullService: WebullService
   ) {}
+
+  private get enabled(): boolean {
+    return String(this.configService.get('TRADING_LOOP_ENABLED') ?? '').toLowerCase() === 'true'
+  }
+
+  private get ticker(): string {
+    return String(this.configService.get('TRADING_LOOP_TICKER') || 'AAPL').trim().toUpperCase()
+  }
+
+  onModuleInit() {
+    if (this.enabled) {
+      this.logger.log(`Paper trading loop enabled for ${this.ticker} (runs every minute, no live orders).`)
+    } else {
+      this.logger.log('Paper trading loop disabled. Set TRADING_LOOP_ENABLED=true to enable it.')
+    }
+  }
 
   @Cron(CronExpression.EVERY_MINUTE)
   async executeLoop() {
-    this.logger.log('Starting Execution Loop iteration...')
-
-    // Zero-Trust Security: fetch PIN securely at runtime
-    const pin = this.configService.get<string>('WEBULL_TRADE_PIN')
-    if (!pin) {
-      this.logger.warn('WEBULL_TRADE_PIN is not configured. Execution loop skipping trade.')
+    if (!this.enabled) return
+    if (this.running) {
+      this.logger.warn('Previous trading loop iteration still running; skipping this tick.')
       return
     }
 
-    const testTicker = 'AAPL'
-    this.logger.log(`Requesting swarm consensus for ${testTicker}...`)
+    this.running = true
+    const ticker = this.ticker
+    try {
+      this.logger.log(`Requesting swarm consensus for ${ticker}...`)
+      const consensus = await this.swarmCoordinator.getConsensus(ticker)
+      this.logger.log(`Swarm consensus reached: ${consensus}`)
 
-    const consensus = await this.swarmCoordinator.getConsensus(testTicker)
-    this.logger.log(`Swarm consensus reached: ${consensus}`)
-
-    if (consensus === 'TRADE') {
-      try {
-        const snapshots = await this.webullService.getStockSnapshot([testTicker])
-        if (!snapshots || snapshots.length === 0) {
-          this.logger.warn(`Could not fetch price snapshot for ${testTicker}`)
-          return
-        }
-
-        const currentPrice = snapshots[0].lastPrice
-        const quantity = Math.floor(10 / currentPrice)
-
-        if (quantity < 1) {
-          this.logger.warn(`Price for ${testTicker} ($${currentPrice}) is too high for the $10 micro-account limit. Skipping trade.`)
-          return
-        }
-
-        const accounts = await this.webullService.getAccounts()
-        if (!accounts || accounts.length === 0) {
-          this.logger.warn('No Webull accounts available to place order.')
-          return
-        }
-
-        const accountId = accounts[0].accountId
-
-        const orderParams = {
-          symbol: testTicker,
-          action: 'BUY',
-          order_type: 'Limit',
-          quantity: quantity,
-          price: currentPrice
-        }
-
-        this.logger.log(`Placing Limit order for ${quantity} shares of ${testTicker} at $${currentPrice}...`)
-        const result = await this.webullService.placeOrder(accountId, orderParams)
-
-        if (result) {
-          this.logger.log(`Order placed successfully: ${JSON.stringify(result)}`)
-        } else {
-          this.logger.warn('Failed to place order (Webull service returned null).')
-        }
-
-      } catch (err: any) {
-        this.logger.error(`Error executing trade loop for ${testTicker}: ${err.message}`)
+      if (consensus === 'TRADE') {
+        this.logger.log(`Paper trade signal for ${ticker}. No broker is connected, so no order was placed.`)
+      } else {
+        this.logger.log(`Swarm consensus is HOLD. No paper trade for ${ticker}.`)
       }
-    } else {
-      this.logger.log(`Swarm consensus is HOLD. No trades executed for ${testTicker}.`)
+    } catch (err: any) {
+      this.logger.error(`Trading loop iteration failed for ${ticker}: ${err?.message ?? err}`)
+    } finally {
+      this.running = false
     }
   }
 }

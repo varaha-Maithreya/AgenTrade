@@ -216,15 +216,21 @@ async def get_price_history(ticker: str, days: int = 400):
         df = stock.history(period="2y", interval="1d")
         if df.empty: return {"error": "No data"}
         
+        import math
         history = []
         for date, row in df.iterrows():
+            def safe_float(v):
+                return 0.0 if math.isnan(float(v)) else float(v)
+            def safe_int(v):
+                return 0 if math.isnan(float(v)) else int(v)
+
             history.append({
                 "date": date.strftime("%Y-%m-%d"),
-                "open": float(row['Open']),
-                "high": float(row['High']),
-                "low": float(row['Low']),
-                "close": float(row['Close']),
-                "volume": int(row['Volume']),
+                "open": safe_float(row['Open']),
+                "high": safe_float(row['High']),
+                "low": safe_float(row['Low']),
+                "close": safe_float(row['Close']),
+                "volume": safe_int(row['Volume']),
             })
         return {"ticker": ticker, "history": history}
     except Exception as e:
@@ -243,6 +249,7 @@ async def timesfm_forecast(request: TimesFMRequest):
         stock = yf.Ticker(request.ticker)
         df = stock.history(period="1y")
         if df.empty: return {"error": "Insufficient data"}
+        df = df.ffill().bfill()
         
         prices = df['Close'].astype(float).values
         forecast_context_len = min(128, len(prices))
@@ -428,6 +435,17 @@ def execute_code(request: ExecuteRequest):
 
     if not request.code or not request.code.strip():
         return ExecuteResponse(success=False, error="No code provided")
+
+    # Fail closed: never run user code without the Bubblewrap sandbox.
+    import shutil
+    if shutil.which("bwrap") is None:
+        return ExecuteResponse(
+            success=False,
+            error=(
+                "Sandboxed execution is unavailable: Bubblewrap (bwrap) is not installed. "
+                "Run the NLP service in its Linux Docker image to enable /execute."
+            ),
+        )
 
     # Close any leftover figures in parent
     try:
@@ -648,3 +666,82 @@ def analyze_batch(articles: List[dict]):
             "error": None
         })
     return results
+
+# ── Vibe-Trading Ported Endpoints ───────────────────────────────
+
+@app.get("/vibe/fundamentals/{ticker}")
+def get_fundamentals_vibe(ticker: str):
+    """Ported from Vibe-Trading: Fetch company fundamentals"""
+    try:
+        t = yf.Ticker(ticker)
+        info = t.info
+        return {
+            "success": True,
+            "data": {
+                "marketCap": info.get("marketCap"),
+                "peRatio": info.get("trailingPE"),
+                "forwardPE": info.get("forwardPE"),
+                "pegRatio": info.get("pegRatio"),
+                "priceToBook": info.get("priceToBook"),
+                "dividendYield": info.get("dividendYield"),
+                "profitMargin": info.get("profitMargins"),
+                "operatingMargin": info.get("operatingMargins"),
+                "returnOnEquity": info.get("returnOnEquity"),
+                "revenueGrowth": info.get("revenueGrowth"),
+                "debtToEquity": info.get("debtToEquity"),
+            }
+        }
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+
+@app.get("/vibe/news/{ticker}")
+def get_news_vibe(ticker: str):
+    """Ported from Vibe-Trading: Fetch recent news for a ticker"""
+    try:
+        t = yf.Ticker(ticker)
+        news = t.news
+        return {
+            "success": True,
+            "data": [
+                {
+                    "title": item.get("title"),
+                    "publisher": item.get("publisher"),
+                    "link": item.get("link"),
+                    "providerPublishTime": item.get("providerPublishTime"),
+                } for item in news[:10]
+            ]
+        }
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+
+@app.get("/vibe/options/{ticker}")
+def get_options_vibe(ticker: str):
+    """Ported from Vibe-Trading: Fetch nearest expiration options chain overview"""
+    try:
+        t = yf.Ticker(ticker)
+        expirations = t.options
+        if not expirations:
+            return {"success": True, "data": []}
+        
+        nearest = expirations[0]
+        chain = t.option_chain(nearest)
+        
+        # Give a lightweight overview
+        return {
+            "success": True,
+            "expiration": nearest,
+            "data": {
+                "calls": {
+                    "totalVolume": int(chain.calls['volume'].sum()),
+                    "totalOpenInterest": int(chain.calls['openInterest'].sum()),
+                    "impliedVolatilityAvg": float(chain.calls['impliedVolatility'].mean())
+                },
+                "puts": {
+                    "totalVolume": int(chain.puts['volume'].sum()),
+                    "totalOpenInterest": int(chain.puts['openInterest'].sum()),
+                    "impliedVolatilityAvg": float(chain.puts['impliedVolatility'].mean())
+                }
+            }
+        }
+    except Exception as e:
+        return {"success": False, "error": str(e)}

@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react'
 import { getSignalAccuracy, evaluateSignals, type SignalAccuracySummary } from '@/lib/api'
 import { 
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell 
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, ReferenceLine
 } from 'recharts'
 import { Loader2, Target, TrendingUp, AlertCircle, RefreshCw } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -91,11 +91,21 @@ export function SignalAccuracy() {
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={chartData} margin={{ top: 40, right: 10, left: -20, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="#202437" vertical={false} />
-              <XAxis dataKey="label" hide />
-              <YAxis domain={[0, 100]} tick={{fontSize: 8, fill: '#7a8098'}} axisLine={false} tickLine={false} />
+              <XAxis
+                dataKey="label"
+                tick={{ fontSize: 8, fill: '#7a8098' }}
+                axisLine={false}
+                tickLine={false}
+                interval={0}
+                tickFormatter={(value: string) => (value.length > 10 ? `${value.slice(0, 9)}…` : value)}
+              />
+              <YAxis domain={[0, 100]} tick={{fontSize: 8, fill: '#7a8098'}} axisLine={false} tickLine={false} tickFormatter={(v: number) => `${v}%`} />
+              <ReferenceLine y={50} stroke="rgba(255,255,255,0.25)" strokeDasharray="4 4" />
               <Tooltip 
                 contentStyle={{ backgroundColor: '#0f111b', border: '1px solid rgba(255,255,255,0.1)', fontSize: '10px' }}
+                labelStyle={{ color: '#fff' }}
                 cursor={{fill: 'rgba(255,255,255,0.05)'}}
+                formatter={(value: number, _name: string, item: { payload?: { count?: number } }) => [`${value}% (${item.payload?.count ?? 0} signals)`, '7D accuracy']}
               />
               <Bar dataKey="accuracy" radius={[2, 2, 0, 0]} animationDuration={1000}>
                 {chartData.map((entry, index) => (

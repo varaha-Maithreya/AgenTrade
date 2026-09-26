@@ -150,7 +150,7 @@ describe('useKeyboardShortcuts', () => {
 
 describe('SHORTCUT_LIST', () => {
   it('contains expected shortcuts', () => {
-    expect(SHORTCUT_LIST).toHaveLength(9)
+    expect(SHORTCUT_LIST).toHaveLength(10)
     expect(SHORTCUT_LIST.map(s => s.keys)).toContain('?')
     expect(SHORTCUT_LIST.map(s => s.keys)).toContain('g d')
     expect(SHORTCUT_LIST.map(s => s.keys)).toContain('/')

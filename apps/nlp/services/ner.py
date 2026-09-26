@@ -261,9 +261,107 @@ COMPANY_ALIASES: dict[str, str] = {
     "procter & gamble": "PG", "p&g": "PG",
     "coca-cola": "KO", "coca cola": "KO",
     "pepsico": "PEP", "pepsi": "PEP",
+
+    # ── Extra Technology (seeded) ─────────────────────────────
+    "micron": "MU", "micron technology": "MU",
+    "snap": "SNAP", "snap inc": "SNAP", "snapchat": "SNAP",
+    "ouster": "OUST",
+    "broadcom": "AVGO", "avgo": "AVGO",
+    "salesforce": "CRM", "salesforce inc": "CRM",
+    "servicenow": "NOW",
+    "adobe": "ADBE", "adobe inc": "ADBE",
+    "qualcomm": "QCOM",
+
+    # ── Extra Energy (seeded) ─────────────────────────────────
+    "phillips 66": "PSX", "psx": "PSX",
+    "valero": "VLO", "valero energy": "VLO",
+    "marathon petroleum": "MPC",
+    "occidental": "OXY", "occidental petroleum": "OXY",
+    "halliburton": "HAL",
+
+    # ── Extra Healthcare (seeded) ─────────────────────────────
+    "amgen": "AMGN",
+    "gilead": "GILD", "gilead sciences": "GILD",
+    "cvs": "CVS", "cvs health": "CVS",
+    "cigna": "CI", "the cigna group": "CI",
+    "hca": "HCA", "hca healthcare": "HCA",
+
+    # ── Extra Defense & Aerospace (seeded) ────────────────────
+    "joby": "JOBY", "joby aviation": "JOBY",
+    "l3harris": "LHX", "l3 harris": "LHX",
+    "leidos": "LDOS",
+    "caci": "CACI", "caci international": "CACI",
+    "saic": "SAIC", "science applications": "SAIC",
+    "palantir": "PLTR", "palantir technologies": "PLTR",
+
+    # ── Extra Food & Agriculture (seeded) ─────────────────────
+    "tyson": "TSN", "tyson foods": "TSN",
+    "hormel": "HRL", "hormel foods": "HRL",
+    "mccormick": "MKC",
+    "ingredion": "INGR",
+    "fmc": "FMC", "fmc corporation": "FMC",
+
+    # ── Extra Finance & Banking (seeded) ──────────────────────
+    "blackrock": "BLK",
+    "schwab": "SCHW", "charles schwab": "SCHW",
+    "progressive": "PGR", "progressive corporation": "PGR",
+    "metlife": "MET",
+    "capital one": "COF",
+
+    # ── Extra Shipping & Logistics (seeded) ───────────────────
+    "matson": "MATX",
+    "kirby": "KEX", "kirby corporation": "KEX",
+    "hub group": "HUBG",
+    "landstar": "LSTR",
+    "old dominion": "ODFL", "old dominion freight": "ODFL",
+
+    # ── Extra Manufacturing & Industrials (seeded) ────────────
+    "ametek": "AME",
+    "fortive": "FTV",
+    "ingersoll rand": "IR",
+    "roper": "ROP", "roper technologies": "ROP",
+    "idex": "IEX", "idex corporation": "IEX",
+
+    # ── Extra Water & Environment (seeded) ────────────────────
+    "aris water": "ARIS",
+    "consolidated water": "CWCO",
+    "gfl environmental": "GFL", "gfl": "GFL",
+    "heritage crystal clean": "HCCI",
+    "evoqua": "AQUA",
+
+    # ── Extra Resources & Mining (seeded) ─────────────────────
+    "mp materials": "MP",
+    "southern copper": "SCCO",
+    "wheaton precious metals": "WPM", "wheaton": "WPM",
+    "alamos gold": "AGI",
+    "hecla": "HL", "hecla mining": "HL",
+    "coeur mining": "CDE", "coeur": "CDE",
+
+    # ── Extra Consumer & Retail (seeded) ──────────────────────
+    "best buy": "BBY",
+    "tjx": "TJX", "tj maxx": "TJX", "tjx companies": "TJX",
+    "lululemon": "LULU",
+    "dollar general": "DG",
+    "yum brands": "YUM", "yum": "YUM",
+    "estee lauder": "EL", "estée lauder": "EL",
 }
 
 VALID_TICKERS = set(COMPANY_ALIASES.values())
+
+# Aliases that are also everyday words (or finance jargon such as "bp" = basis
+# points). Plain string matching would turn "ups and downs" into UPS, so these
+# only count when spaCy recognises them as an organisation in context.
+AMBIGUOUS_ALIASES: frozenset[str] = frozenset({
+    "bp", "ups", "snap", "yum", "visa", "vale", "progressive", "ouster",
+    "coeur", "wheaton", "kirby", "roper", "matson", "landstar", "fortive",
+})
+
+
+def _is_word_boundary_match(text: str, start: int, end: int) -> bool:
+    """True when text[start:end] is not glued to letters/digits on either side."""
+    before_ok = start == 0 or not text[start - 1].isalnum()
+    after_ok = end >= len(text) or not text[end].isalnum()
+    return before_ok and after_ok
 
 ALIAS_AUTOMATON = ahocorasick.Automaton()
 for idx, alias in enumerate(COMPANY_ALIASES.keys()):
@@ -318,9 +416,16 @@ def extract_entities(title: str, summary: str = "") -> list[dict]:
     alias_first_pos = {}
 
     for end_index, alias in ALIAS_AUTOMATON.iter(text_lower):
+        start = end_index - len(alias) + 1
+        # Aho-Corasick matches substrings: reject "meta" inside "metal",
+        # "ups" inside "startups", "citi" inside "cities", etc.
+        if not _is_word_boundary_match(text_lower, start, end_index + 1):
+            continue
+        if alias in AMBIGUOUS_ALIASES:
+            continue
         if alias not in alias_counts:
             alias_counts[alias] = 0
-            alias_first_pos[alias] = end_index - len(alias) + 1
+            alias_first_pos[alias] = start
         alias_counts[alias] += 1
 
     for alias, count in alias_counts.items():
