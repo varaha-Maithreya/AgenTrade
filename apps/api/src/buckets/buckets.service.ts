@@ -109,7 +109,8 @@ export class BucketsService {
 
     const planWeightsAvailable = Object.fromEntries(Object.entries(weights).filter(([t]) => (barsByTicker[t]?.length ?? 0) >= 2))
     const sim = simulatePortfolio(barsByTicker, planWeightsAvailable, { initialCapital, rebalance })
-    if (sim.startDate && sim.startDate > dateKey(start)) {
+    // Allow a week for weekends and holidays before calling the start late
+    if (sim.startDate && Date.parse(sim.startDate) - start.getTime() > 7 * 86_400_000) {
       warnings.push(`History only overlaps from ${sim.startDate}, set by the youngest ticker in the plan.`)
     }
     const spySim = simulatePortfolio(

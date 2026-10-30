@@ -139,7 +139,7 @@ export class BacktestService {
       ...metrics,
       exposurePct: Number(sim.exposurePct.toFixed(1)),
       benchmarks,
-      periods: splitPeriods(sim.equity, params.holdoutFraction ?? 0.3),
+      periods: this.roundPeriods(splitPeriods(sim.equity, params.holdoutFraction ?? 0.3)),
       assumptions: { ...costs, allocation, stopLossPct: stopLossPct ?? null, fills: 'next bar open' },
       warnings,
     }
@@ -176,6 +176,10 @@ export class BacktestService {
     const sim = simulate(bars, bars.map(() => null), { initialCapital, costs, enterAtStart: true })
     const m = equityMetrics(sim.equity, initialCapital)
     return { ticker, label, ...this.roundMetrics(m), equityCurve: sim.equity }
+  }
+
+  private roundPeriods(p: ReturnType<typeof splitPeriods>) {
+    return p && { splitDate: p.splitDate, inSample: this.roundMetrics(p.inSample), outOfSample: this.roundMetrics(p.outOfSample) }
   }
 
   private roundMetrics(m: EquityMetrics): EquityMetrics {

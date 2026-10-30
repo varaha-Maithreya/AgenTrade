@@ -82,7 +82,7 @@ graph TD;
 We are currently in **Alpha**, and we want to be completely transparent about what is broken. **This is where we need your help!**
 
 *   🔴 **Dysfunctional Graph Tool:** The Neo4j integration is currently buggy. The graph ingestion pipeline experiences timeouts, and the Causal RAG isn't fully flushing out multi-hop insights yet.
-*   🔴 **No Live Execution:** AgenTrade **cannot trade directly** with brokers yet. It only supports dry-runs and paper trading. We need contributors to help build robust execution layers (e.g., Alpaca, CCXT connectors).
+*   🔴 **No Live Execution:** AgenTrade **cannot trade directly** with brokers yet. It only supports backtests and a simulated paper account. A broker connector (e.g. Alpaca paper API) should go through the same risk guard in `apps/api/src/trading/risk-guard.ts`.
 *   🔴 **Swarm Instability:** The multi-agent component works, but it lacks the rigorous, multi-stage reflection loops found in pure research frameworks. Prompts need heavy refinement to prevent hallucinations.
 *   🔴 **Incomplete Algos:** Many of the quantitative models and technical indicators are either incomplete or haven't been rigorously stress-tested in live environments.
 
@@ -102,7 +102,18 @@ Never commit your API keys. Copy the template and add your credentials:
 ```bash
 cp .env.example .env
 ```
-*Add your `GEMINI_API_KEY`, `MASSIVE_KEY`, etc. (Get a free Gemini key from Google AI Studio).*
+*Add your `GEMINI_API_KEY`, `MASSIVE_API_KEY`, etc. (Get a free Gemini key from Google AI Studio).*
+
+**Set real passwords.** `docker compose` refuses to start until `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `NEO4J_PASSWORD` and `GRAFANA_ADMIN_PASSWORD` are set in `.env`, and `DATABASE_URL` / `REDIS_URL` must use the same passwords. Generate each with `openssl rand -hex 24`.
+
+#### Changing the default passwords on an existing install
+Database volumes keep the password they were created with. If you ran AgenTrade before with the old defaults (`agentrade_secret`, `agentrade_neo4j_secret`), either:
+- keep your data and change the passwords in place, then restart:
+  ```bash
+  docker compose exec postgres psql -U agentrade -c "ALTER USER agentrade PASSWORD 'your-new-password';"
+  docker compose exec neo4j cypher-shell -u neo4j -p agentrade_neo4j_secret "ALTER CURRENT USER SET PASSWORD FROM 'agentrade_neo4j_secret' TO 'your-new-password';"
+  ```
+- or start fresh with `docker compose down -v` (this deletes all stored data).
 
 ### 2. Start the Databases
 AgenTrade uses Docker for PostgreSQL, Redis, and Neo4j.
@@ -125,6 +136,20 @@ Run the startup script to boot the NestJS backend, Next.js frontend, and Python 
 ### 4. Access the Dashboard
 Navigate to: **[http://localhost:3000](http://localhost:3000)**
 
+Every service listens on `127.0.0.1` only, so nothing is reachable from other devices on your network. Don't port-forward AgenTrade to the internet.
+
+---
+
+## 📐 Backtests, buckets and paper trading
+
+Open these from the left rail of the dashboard.
+
+- **Backtest** – Fetch 2–20 years of daily history (Massive, FMP or yfinance) or export it as CSV, then test MA cross, RSI reversion, news-signal follow or buy-and-hold. Orders fill at the next day's open with slippage, spread and commission. Equity is marked to market daily, and every run is compared with buy-and-hold of the same ticker and of SPY, plus a held-out final 30% of the period.
+- **Buckets** – Split money into buckets (for example a core index fund, growth leaders, high-growth picks and cash) with target percentages. AgenTrade compares the plan with your Portfolio holdings, warns about single stocks above a limit, shows where new money should go to move toward target without selling, and backtests the target mix against SPY with rebalancing. The templates are educational starting points, not advice.
+- **Paper Trading** – A simulated account (never a real broker). Set `TRADING_LOOP_ENABLED=true` and `TRADING_LOOP_TICKERS`. Every 15 minutes in market hours it enforces stop losses. In the last 30 minutes of each session it runs a fixed trend rule (BULL regime, stable volatility, price above the 200-day average, volume confirmation) and sizes orders through the risk limits in `.env`: position cap, risk per trade, stop loss, daily loss limit, drawdown halt, trades per day and a kill switch. No LLM makes trade decisions.
+
+A sensible order: backtest a rule over 10+ years against SPY, paper trade it for at least 2–3 months, and only then consider small real amounts.
+
 ---
 
 ## 🗺️ Roadmap
@@ -132,7 +157,7 @@ Navigate to: **[http://localhost:3000](http://localhost:3000)**
 - [ ] **Phase 1:** Stabilize Neo4j connections and refine Causal RAG prompt injection.
 - [ ] **Phase 2:** Build CCXT and Alpaca connectors for live Paper Trading execution.
 - [ ] **Phase 3:** Overhaul the LLM Swarm to use a strict LangGraph/CrewAI execution loop.
-- [ ] **Phase 4:** Comprehensive Backtesting engine with historical charting on the dashboard.
+- [x] **Phase 4:** Backtesting engine with costs, benchmarks and historical charting on the dashboard.
 
 ---
 

@@ -21,6 +21,8 @@ import { QuantWindow } from '@/components/windows/QuantWindow'
 import { ChatWindow } from '@/components/windows/ChatWindow'
 import { SectorWindow } from '@/components/windows/SectorWindow'
 import { BacktestWindow } from '@/components/windows/BacktestWindow'
+import { BucketsWindow } from '@/components/windows/BucketsWindow'
+import { PaperTradingWindow } from '@/components/windows/PaperTradingWindow'
 import type { OverviewData, Signal, MultiFactorEntry } from '@/lib/api'
 
 interface Props {
@@ -94,6 +96,10 @@ export function TerminalWorkspace({ data }: Props) {
         return <QuantWindow ticker={widget.params?.ticker} />
       case 'BACKTEST':
         return <BacktestWindow initialTicker={widget.params?.ticker} />
+      case 'BUCKETS':
+        return <BucketsWindow />
+      case 'PAPER':
+        return <PaperTradingWindow />
       case 'CHAT':
         return <ChatWindow ticker={widget.params?.ticker} />
       case 'PAGE_SIGNALS':   return <SignalsWindow />

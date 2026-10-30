@@ -1424,3 +1424,153 @@ export function getPythonTemplates(): Promise<PythonTemplate[]> {
       return Array.isArray(wrapped.templates) ? wrapped.templates : []
     })
 }
+
+// ── Portfolio buckets ────────────────────────────────────────────────────────
+
+export type BucketRole = 'core' | 'growth' | 'thematic' | 'speculative' | 'cash'
+
+export interface Bucket {
+  id: string
+  name: string
+  role: BucketRole
+  targetPct: number
+  maxSinglePct?: number
+  description?: string
+  tickers: { ticker: string; weight: number }[]
+}
+
+export interface BucketTemplate {
+  id: string
+  name: string
+  summary: string
+  buckets: Bucket[]
+}
+
+export interface BucketPlan {
+  id: string
+  name: string
+  buckets: Bucket[]
+  cash: number
+  updatedAt: string
+}
+
+export interface BucketPlanAnalysis {
+  plan: BucketPlan
+  totalValue: number
+  buckets: {
+    id: string
+    name: string
+    role: BucketRole
+    targetPct: number
+    actualPct: number
+    value: number
+    targetValue: number
+    gap: number
+    holdings: { ticker: string; value: number; pctOfPlan: number }[]
+  }[]
+  unassigned: { ticker: string; value: number; pctOfPlan: number }[]
+  newMoney: { amount: number; allocations: { bucketId: string; bucketName: string; amount: number; suggestedTicker: string | null }[] } | null
+  warnings: string[]
+}
+
+export interface BucketBacktest {
+  planId: string
+  years: number
+  rebalance: string
+  weights: Record<string, number>
+  plan: PeriodMetrics & { equityCurve: EquityPoint[] }
+  spy: PeriodMetrics & { equityCurve: EquityPoint[] }
+  warnings: string[]
+}
+
+export function getBucketTemplates(): Promise<BucketTemplate[]> {
+  return fetchAPI<BucketTemplate[]>('/buckets/templates')
+}
+
+export function getBucketPlans(): Promise<BucketPlan[]> {
+  return fetchAPI<BucketPlan[]>('/buckets')
+}
+
+export function saveBucketPlan(plan: { name: string; buckets: Bucket[]; cash?: number }): Promise<BucketPlan> {
+  return fetchAPI<BucketPlan>('/buckets', { method: 'POST', body: JSON.stringify(plan) })
+}
+
+export function deleteBucketPlan(id: string): Promise<{ deleted: string }> {
+  return fetchAPI(`/buckets/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export function analyzeBucketPlan(id: string, newMoney?: number): Promise<BucketPlanAnalysis> {
+  const q = newMoney && newMoney > 0 ? `?newMoney=${encodeURIComponent(String(newMoney))}` : ''
+  return fetchAPI<BucketPlanAnalysis>(`/buckets/${encodeURIComponent(id)}/analysis${q}`)
+}
+
+export function backtestBucketPlan(id: string, opts: { years?: number; rebalance?: string; initialCapital?: number }): Promise<BucketBacktest> {
+  return fetchAPI<BucketBacktest>(`/buckets/${encodeURIComponent(id)}/backtest`, { method: 'POST', body: JSON.stringify(opts) })
+}
+
+// ── Paper trading ────────────────────────────────────────────────────────────
+
+export interface PaperPosition {
+  ticker: string
+  shares: number
+  avgPrice: number
+  stopPrice: number
+  openedAt: string
+}
+
+export interface PaperOrder {
+  at: string
+  side: 'BUY' | 'SELL'
+  ticker: string
+  shares: number
+  price: number
+  reason: string
+  status: 'filled' | 'rejected'
+  notes: string[]
+  realizedPnl?: number
+}
+
+export interface TradingStatus {
+  mode: 'paper'
+  loopEnabled: boolean
+  tickers: string[]
+  limits: Record<string, number>
+  equityAtCost: number
+  account: {
+    cash: number
+    startingCash: number
+    positions: Record<string, PaperPosition>
+    dayStartEquity: number
+    peakEquity: number
+    tradesToday: number
+    killSwitch: boolean
+    haltedReason: string | null
+    createdAt: string
+    orders: PaperOrder[]
+    equityHistory: { date: string; equity: number }[]
+  }
+  lastRun: {
+    at: string
+    equity: number
+    stopsHit: string[]
+    evaluations: { ticker: string; decision: string; reasons: string[] }[]
+    orders: { side: string; ticker: string; shares: number; status: string; notes: string[] }[]
+    skipped?: string
+  } | null
+}
+
+export function getTradingStatus(): Promise<TradingStatus> {
+  return fetchAPI<TradingStatus>('/trading/status')
+}
+
+export function setKillSwitch(on: boolean): Promise<{ killSwitch: boolean }> {
+  return fetchAPI('/trading/kill-switch', { method: 'POST', body: JSON.stringify({ on }) })
+}
+
+export function runTradingLoopNow(): Promise<TradingStatus['lastRun']> {
+  return fetchAPI('/trading/run', { method: 'POST' })
+}
+
+export function resetPaperAccount(startingCash?: number): Promise<unknown> {
+  return fetchAPI('/trading/reset', { method: 'POST', body: JSON.stringify({ startingCash }) })
+}
