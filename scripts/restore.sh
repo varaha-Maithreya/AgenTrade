@@ -24,7 +24,7 @@ fi
 DB_HOST="${DB_HOST:-localhost}"
 DB_PORT="${DB_PORT:-5432}"
 DB_USER="${DB_USER:-agentrade}"
-DB_PASS="${DB_PASS:-agentrade_secret}"
+DB_PASS="${DB_PASS:-${POSTGRES_PASSWORD:?Set DB_PASS or POSTGRES_PASSWORD}}"
 
 # If no backup file specified, list available backups
 if [ -z "$BACKUP_FILE" ]; then

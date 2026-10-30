@@ -4,6 +4,7 @@ import Redis from 'ioredis'
 import { ConfigService } from '@nestjs/config'
 import { HttpService } from '@nestjs/axios'
 import { firstValueFrom } from 'rxjs'
+import { redisConnectionFromConfig } from '../common/redis-connection'
 
 export interface HealthStatus {
   status: 'ok' | 'degraded' | 'down'
@@ -32,9 +33,7 @@ export class HealthService implements OnModuleDestroy {
     private config: ConfigService,
     private httpService: HttpService,
   ) {
-    const redisHost = this.config.get<string>('REDIS_HOST', 'localhost')
-    const redisPort = this.config.get<number>('REDIS_PORT', 6379)
-    this.redisClient = new Redis({ host: redisHost, port: redisPort, maxRetriesPerRequest: 1 })
+    this.redisClient = new Redis({ ...redisConnectionFromConfig(this.config), maxRetriesPerRequest: 1 })
   }
 
   async onModuleDestroy() {

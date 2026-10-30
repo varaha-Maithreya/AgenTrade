@@ -14,8 +14,10 @@ async function bootstrap() {
   // Defaults include localhost for local dev and http://web:3000 for Docker networking
   const rawOrigins = process.env.CORS_ORIGIN || 'http://localhost:3000,http://web:3000'
   const allowedOrigins = rawOrigins.split(',').map(o => o.trim()).filter(Boolean)
+  // Only listed origins may make credentialed requests. Reflecting any origin
+  // would let any website you visit call this API with your session cookie.
   app.enableCors({
-    origin: true, // reflect request origin — safe for local Docker deployment
+    origin: (origin, callback) => callback(null, !origin || allowedOrigins.includes(origin)),
     methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-TRADER-KEY', 'mcp-session-id', 'Accept', 'Last-Event-ID'],
     credentials: true,
@@ -36,8 +38,11 @@ async function bootstrap() {
   }
 
   const port = process.env.API_PORT || 3001
-  await app.listen(port, '0.0.0.0')
-  logger.log(`AgenTrade API running on http://0.0.0.0:${port}`)
+  // Listen on localhost unless told otherwise. Docker sets API_HOST=0.0.0.0
+  // inside the container and publishes the port on 127.0.0.1 only.
+  const host = process.env.API_HOST || '127.0.0.1'
+  await app.listen(port, host)
+  logger.log(`AgenTrade API running on http://${host}:${port}`)
 }
 
 bootstrap()

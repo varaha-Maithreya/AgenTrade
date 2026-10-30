@@ -71,3 +71,13 @@ scripts/swarm/swarm-output/
 
 # OS-specific
 .env.*.json
+
+# Paper trading account state
+apps/api/data/
+data/paper-account.json
+
+# Copyrighted books for the local knowledge base: supply your own, never commit
+apps/ml/data/books/
+
+# Runtime logs
+apps/api/logs/

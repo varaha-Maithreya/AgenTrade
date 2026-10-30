@@ -63,6 +63,8 @@ import { SwarmCoordinatorService } from './agents/swarm-coordinator.service'
 import { TradingLoopWorker } from './workers/trading-loop.worker'
 import { PaperAccountService } from './trading/paper-account.service'
 import { TradingController } from './trading/trading.controller'
+import { BucketsModule } from './buckets/buckets.module'
+import { redisConnectionFromConfig } from './common/redis-connection'
 
 @Module({
   imports: [
@@ -75,14 +77,7 @@ import { TradingController } from './trading/trading.controller'
     BullModule.forRootAsync({
       imports: [ConfigModule],
       useFactory: (config: ConfigService) => {
-        const redisUrl = config.get<string>('REDIS_URL') || 'redis://localhost:6379'
-        const url = new URL(redisUrl)
-        return {
-          connection: {
-            host: url.hostname,
-            port: parseInt(url.port || '6379', 10),
-          },
-        }
+        return { connection: redisConnectionFromConfig(config) }
       },
       inject: [ConfigService],
     }),
@@ -129,6 +124,7 @@ import { TradingController } from './trading/trading.controller'
     FmpModule,
     SectorSyncModule,
     DataSourceModule,
+    BucketsModule,
   ],
   controllers: [FundamentalController, TradingController],
   providers: [

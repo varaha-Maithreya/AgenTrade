@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client'
 import { REDIS_KEYS, REDIS_PREFIX } from '../common/redis-keys'
 import { PrismaService } from '../prisma/prisma.service'
 import Redis from 'ioredis'
+import { redisConnectionFromConfig } from '../common/redis-connection'
 
 export interface ToolCall {
   name: string
@@ -76,15 +77,12 @@ export class MemoryService {
     private config: ConfigService,
     private prisma: PrismaService,
   ) {
-    const redisHost = this.config.get<string>('REDIS_HOST', 'localhost')
-    const redisPort = this.config.get<number>('REDIS_PORT', 6379)
     this.ttl = parseInt(this.config.get<string>('CHAT_MEMORY_TTL', '86400'), 10)
     this.autoSummarizeThreshold = parseInt(this.config.get<string>('CHAT_AUTO_SUMMARIZE_THRESHOLD', '20'), 10)
 
     try {
       this.redis = new Redis({
-        host: redisHost,
-        port: redisPort,
+        ...redisConnectionFromConfig(this.config),
         maxRetriesPerRequest: 1,
         retryStrategy: (times) => {
           if (times > 3) return null

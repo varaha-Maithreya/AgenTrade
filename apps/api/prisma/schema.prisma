@@ -20,6 +20,7 @@ model User {
   portfolioHoldings  UserPortfolioHolding[]
   watchlistThemes    UserWatchlistTheme[]
   watchlistCompanies UserWatchlistCompany[]
+  bucketPlans        UserBucketPlan[]
 }
 
 model UserSession {
@@ -108,6 +109,23 @@ model PortfolioHolding {
   updatedAt     DateTime @updatedAt
 
   @@unique([companyId])
+}
+
+/// A plan that splits money into buckets (core index, growth, cash, ...).
+/// `buckets` holds the Bucket[] shape from src/buckets/buckets.logic.ts.
+model UserBucketPlan {
+  id        String   @id @default(uuid())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  name      String
+  buckets   Json
+  /// Cash in the account, counted toward any cash bucket
+  cash      Float    @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, name])
+  @@index([userId])
 }
 
 model UserPortfolioHolding {

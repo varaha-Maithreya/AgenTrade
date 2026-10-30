@@ -62,7 +62,7 @@ echo -e "${YELLOW}[3/5] Starting Python NLP service (FinBERT)...${NC}"
 osascript <<EOF
 tell application "Terminal"
   activate
-  do script "cd $PROJECT/apps/nlp && source venv/bin/activate && uvicorn main:app --host 0.0.0.0 --port 8000 --reload"
+  do script "cd $PROJECT/apps/nlp && source venv/bin/activate && uvicorn main:app --host 127.0.0.1 --port 8000 --reload"
 end tell
 EOF
 
