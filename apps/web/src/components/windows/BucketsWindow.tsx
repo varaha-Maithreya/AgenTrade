@@ -243,7 +243,7 @@ export function BucketsWindow() {
           <button
             onClick={save}
             disabled={saving || Math.abs(totalTarget - 100) > 0.5}
-            className="w-full flex items-center justify-center gap-1.5 bg-accent hover:bg-accent/80 disabled:opacity-40 text-white font-black py-2 rounded-md text-[10px] uppercase tracking-widest"
+            className="w-full flex items-center justify-center gap-1.5 bg-accent hover:bg-accent/80 disabled:opacity-40 text-accent-foreground font-black py-2 rounded-md text-[10px] uppercase tracking-widest"
           >
             {saving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save plan
           </button>
@@ -270,7 +270,7 @@ export function BucketsWindow() {
                 <span className="text-[9px] uppercase tracking-widest text-text-muted">New money to invest ($)</span>
                 <input type="number" min={0} value={newMoney} onChange={e => setNewMoney(Number(e.target.value))} className="w-32 bg-black/40 border border-white/10 rounded-sm px-2 py-1.5 text-[11px] outline-none focus:border-accent" />
               </label>
-              <button onClick={() => analyze()} disabled={analyzing} className="px-3 py-1.5 bg-accent text-white rounded-sm text-[10px] font-black uppercase tracking-widest disabled:opacity-50">
+              <button onClick={() => analyze()} disabled={analyzing} className="px-3 py-1.5 bg-accent text-accent-foreground rounded-sm text-[10px] font-black uppercase tracking-widest disabled:opacity-50">
                 {analyzing ? <Loader2 size={12} className="animate-spin" /> : 'Compare with my holdings'}
               </button>
             </div>

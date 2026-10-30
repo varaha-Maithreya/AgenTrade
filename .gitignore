@@ -81,3 +81,6 @@ apps/ml/data/books/
 
 # Runtime logs
 apps/api/logs/
+
+# Redis snapshots
+dump.rdb

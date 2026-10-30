@@ -50,6 +50,8 @@ export function TerminalWorkspace({ data }: Props) {
     { type: 'BACKTEST',       title: 'Backtest Lab',        icon: '🧪', group: 'Tools' },
     { type: 'SCREENER',       title: 'Screener',            icon: '🔍', group: 'Tools' },
     { type: 'PORTFOLIO',      title: 'Portfolio',           icon: '💼', group: 'Tools' },
+    { type: 'BUCKETS',        title: 'Portfolio Buckets',   icon: '🪣', group: 'Tools' },
+    { type: 'PAPER',          title: 'Paper Trading',       icon: '🛡️', group: 'Tools' },
     { type: 'WATCHLIST',      title: 'Watchlist',           icon: '👁️', group: 'Tools' },
     { type: 'NEWS',           title: 'News Feed',           icon: '📰', group: 'Tools' },
     { type: 'MACRO',          title: 'Macro Intelligence',  icon: '🌐', group: 'Tools' },

@@ -189,7 +189,7 @@ export function BacktestWindow({ initialTicker }: Props) {
         <button
           onClick={runBacktest}
           disabled={loading}
-          className="w-full bg-accent hover:bg-accent/80 disabled:opacity-50 text-white font-black py-2.5 px-3 rounded-md text-[10px] uppercase tracking-widest transition-all duration-300 active:scale-95 shadow-[0_0_15px_rgba(79,110,247,0.3)]"
+          className="w-full bg-accent hover:bg-accent/80 disabled:opacity-50 text-accent-foreground font-black py-2.5 px-3 rounded-md text-[10px] uppercase tracking-widest transition-all duration-300 active:scale-95 shadow-[0_0_15px_rgba(79,110,247,0.3)]"
         >
           {loading ? <Loader2 className="animate-spin mx-auto" size={14} /> : 'Execute Simulation'}
         </button>
@@ -285,7 +285,7 @@ export function BacktestWindow({ initialTicker }: Props) {
             </div>
 
             {/* Main Chart */}
-            <div className="h-72 w-full bg-black/40 border border-white/5 rounded-sm p-4 relative">
+            <div className="h-72 shrink-0 w-full bg-black/40 border border-white/5 rounded-sm p-4 pt-10 relative">
               <h3 className="absolute top-4 left-4 z-10 text-[10px] font-black uppercase tracking-widest text-text-muted">Equity Curve vs Buy &amp; Hold (USD)</h3>
               {chart.data.length === 0 ? (
                 <div className="h-full flex items-center justify-center text-[10px] text-text-muted uppercase tracking-widest">Run this backtest again to see its daily equity curve</div>
