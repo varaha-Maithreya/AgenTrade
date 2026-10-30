@@ -4,7 +4,7 @@ import { AutomatonLedger } from './ledger.service'
 import { KnowledgeBase } from './knowledge.service'
 import { GeminiService } from '../llm/gemini.service'
 import { AutomatonMemoryService } from './memory.service'
-import { Cron, CronExpression } from '@nestjs/schedule'
+import { parseRiskVerdict } from '../trading/decision-rules'
 
 @Injectable()
 export class AutomatonEngine implements OnApplicationBootstrap {
@@ -89,10 +89,9 @@ export class AutomatonEngine implements OnApplicationBootstrap {
 
       await this.ledger.record({ agentId: risk.id, type: 'CONVERSATION', content: riskEval })
 
-      // Execution Phase (Mocked for safety unless Webull is connected)
-      if (riskEval.includes('APPROVED')) {
-        await this.ledger.record({ agentId: 'SYSTEM', type: 'TRADE', content: 'Trade approved by Risk Officer. Routing to Webull MCP...' })
-        // In a live system: parse the JSON order intent from Dada and call this.webull.placeOrder(...)
+      // Simulation only: no broker is connected and no order is ever placed here
+      if (parseRiskVerdict(riskEval) === 'APPROVED') {
+        await this.ledger.record({ agentId: 'SYSTEM', type: 'TRADE', content: 'Trade approved by Risk Officer (simulation only, no order placed).' })
       } else {
         await this.ledger.record({ agentId: 'SYSTEM', type: 'TRADE', content: 'Trade VETOED. Surviving another cycle.' })
       }
@@ -146,7 +145,9 @@ export class AutomatonEngine implements OnApplicationBootstrap {
       ])
       await this.ledger.record({ agentId: risk.id, type: 'CONVERSATION', content: riskEval })
 
-      const executionDecision = riskEval.includes('APPROVED') ? 'Executed consensus trade' : 'Vetoed or no consensus';
+      const executionDecision = parseRiskVerdict(riskEval) === 'APPROVED'
+        ? 'Approved consensus trade (simulation only, no order placed)'
+        : 'Vetoed or no consensus';
       await this.ledger.record({ agentId: 'SYSTEM', type: 'TRADE', content: executionDecision })
 
       return { transcript: debateTranscript, execution: executionDecision }

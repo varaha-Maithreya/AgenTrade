@@ -841,7 +841,29 @@ export interface QuantBacktestTrade {
   pnlPct: number
   holdDays: number
   status: 'open' | 'closed'
+  exitReason?: 'signal' | 'stop' | 'end'
 }
+
+export interface EquityPoint {
+  date: string
+  equity: number
+}
+
+export interface PeriodMetrics {
+  totalReturn: number
+  cagr: number
+  sharpeRatio: number
+  maxDrawdown: number
+  volatility: number
+}
+
+export interface QuantBenchmark extends PeriodMetrics {
+  ticker: string
+  label: string
+  equityCurve: EquityPoint[]
+}
+
+export type QuantBacktestStrategy = 'signal_follow' | 'ma_cross' | 'rsi_reversion' | 'buy_and_hold'
 
 export interface QuantBacktestResult {
   id?: string
@@ -863,6 +885,14 @@ export interface QuantBacktestResult {
   avgHoldDays: number | null
   trades?: QuantBacktestTrade[]
   runAt?: string
+  // Present on fresh runs, not on stored results
+  volatility?: number
+  exposurePct?: number
+  equityCurve?: EquityPoint[]
+  benchmarks?: QuantBenchmark[]
+  periods?: { splitDate: string; inSample: PeriodMetrics; outOfSample: PeriodMetrics } | null
+  assumptions?: { slippage: number; spread: number; commission: number; allocation: number; stopLossPct: number | null; fills: string }
+  warnings?: string[]
 }
 
 export interface OptionChainLeg {
@@ -1026,8 +1056,14 @@ export function runQuantBacktest(params: {
   ticker: string
   startDate: string
   endDate: string
-  strategy: 'signal_follow' | 'ma_cross' | 'rsi_reversion'
+  strategy: QuantBacktestStrategy
   initialCapital: number
+  slippage?: number
+  spread?: number
+  commission?: number
+  allocation?: number
+  stopLossPct?: number
+  benchmarkTicker?: string
 }): Promise<QuantBacktestResult> {
   return fetchAPI<QuantBacktestResult>('/quant/backtest', {
     method: 'POST',
@@ -1036,6 +1072,31 @@ export function runQuantBacktest(params: {
       ticker: params.ticker.toUpperCase(),
     }),
   })
+}
+
+export interface HistoryDownloadResult {
+  ticker: string
+  stored: number
+  source: string | null
+  from: string | null
+  to: string | null
+  errors: string[]
+}
+
+/** Download and store `years` of daily price history for a ticker. */
+export function downloadPriceHistory(ticker: string, years = 10): Promise<HistoryDownloadResult> {
+  return fetchAPI<HistoryDownloadResult>('/prices/history/download', {
+    method: 'POST',
+    body: JSON.stringify({ ticker: ticker.toUpperCase(), years }),
+  })
+}
+
+/** URL that downloads stored daily history as a CSV file. */
+export function priceHistoryCsvUrl(ticker: string, from?: string, to?: string): string {
+  const q = new URLSearchParams({ ticker: ticker.toUpperCase() })
+  if (from) q.set('from', from)
+  if (to) q.set('to', to)
+  return `${API_BASE}/prices/history/export?${q.toString()}`
 }
 
 export interface SignalAccuracySummary {

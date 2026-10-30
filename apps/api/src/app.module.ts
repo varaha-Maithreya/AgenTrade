@@ -61,6 +61,8 @@ import { KnowledgeModule } from './knowledge/knowledge.module'
 import { AuthModule } from './auth/auth.module'
 import { SwarmCoordinatorService } from './agents/swarm-coordinator.service'
 import { TradingLoopWorker } from './workers/trading-loop.worker'
+import { PaperAccountService } from './trading/paper-account.service'
+import { TradingController } from './trading/trading.controller'
 
 @Module({
   imports: [
@@ -128,7 +130,7 @@ import { TradingLoopWorker } from './workers/trading-loop.worker'
     SectorSyncModule,
     DataSourceModule,
   ],
-  controllers: [FundamentalController],
+  controllers: [FundamentalController, TradingController],
   providers: [
     { provide: APP_GUARD, useClass: TraderAuthGuard },
     { provide: APP_GUARD, useClass: RateLimitGuard },
@@ -136,6 +138,7 @@ import { TradingLoopWorker } from './workers/trading-loop.worker'
     { provide: APP_INTERCEPTOR, useClass: SlowQueryInterceptor },
     { provide: APP_INTERCEPTOR, useClass: CorrelationInterceptor },
     SwarmCoordinatorService,
+    PaperAccountService,
     TradingLoopWorker,
   ],
 })

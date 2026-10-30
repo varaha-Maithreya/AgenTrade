@@ -1,4 +1,5 @@
-import { Controller, Post, Body, Get, Query, Logger } from '@nestjs/common'
+import { Controller, Post, Body, Get, Query, Logger, Res, BadRequestException } from '@nestjs/common'
+import type { Response } from 'express'
 import { ApiTags, ApiOperation } from '@nestjs/swagger'
 import { PriceService } from './price.service'
 import { PrismaService } from '../prisma/prisma.service'
@@ -24,13 +25,39 @@ export class PriceController {
     const company = await this.prisma.company.findFirst({ where: { ticker } })
     if (!company) return { error: `Company ${ticker} not found in database` }
 
-    try {
-      await this.priceService.fetchDailyHistory(company.id, ticker)
-      const count = await this.prisma.priceHistory.count({ where: { ticker } })
-      return { ticker, stored: count, status: 'ok' }
-    } catch (err: any) {
-      return { error: err.message }
+    const result = await this.priceService.fetchDailyHistory(company.id, ticker)
+    if (result.stored === 0) return { error: `No history found for ${ticker}`, details: result.errors }
+    const count = await this.prisma.priceHistory.count({ where: { ticker, interval: '1d' } })
+    return { ticker, stored: count, status: 'ok' }
+  }
+
+  @ApiOperation({ summary: 'Download years of daily price history for a ticker and store it' })
+  @Post('history/download')
+  async downloadHistory(@Body() body: { ticker: string; years?: number }) {
+    const ticker = (body.ticker || '').toUpperCase().trim()
+    if (!ticker) throw new BadRequestException('ticker is required')
+    const result = await this.priceService.downloadHistory(ticker, body.years ?? 10)
+    if (result.stored === 0) {
+      throw new BadRequestException(`No history found for ${ticker}. ${result.errors.join('; ')}`)
     }
+    return result
+  }
+
+  @ApiOperation({ summary: 'Export stored daily price history as a CSV file' })
+  @Get('history/export')
+  async exportHistory(
+    @Query('ticker') ticker: string,
+    @Query('from') from: string | undefined,
+    @Query('to') to: string | undefined,
+    @Res() res: Response,
+  ) {
+    const t = (ticker || '').toUpperCase().trim()
+    if (!t || !/^[A-Z0-9.\-^=]{1,15}$/.test(t)) throw new BadRequestException('valid ticker is required')
+    const parse = (v?: string) => (v && !Number.isNaN(Date.parse(v)) ? new Date(v) : undefined)
+    const csv = await this.priceService.exportHistoryCsv(t, parse(from), parse(to))
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+    res.setHeader('Content-Disposition', `attachment; filename="${t}-daily-history.csv"`)
+    res.send(csv)
   }
 
   @ApiOperation({ summary: 'Get OHLC price history for chart rendering' })
@@ -54,24 +81,17 @@ export class PriceController {
     })
 
     if (rows.length === 0) {
-      // Try fetching from FMP directly
-      const history = await this.priceService.fetchDailyHistory(
+      // Nothing stored yet: download, then read again
+      const download = await this.priceService.fetchDailyHistory(
         await this.priceService.ensureTickerExists(t), t
       ).catch(() => null)
-      if (!history) return { ticker: t, data: [] }
+      if (!download?.stored) return { ticker: t, data: [] }
 
-      const fresh = await this.prisma.priceHistory.findMany({
+      rows.push(...await this.prisma.priceHistory.findMany({
         where: { ticker: t, interval: '1d', date: { gte: since } },
         orderBy: { date: 'asc' },
-        select: { date: true, close: true },
-      })
-      return {
-        ticker: t,
-        data: fresh.map(r => ({
-          date: r.date.toISOString().split('T')[0],
-          price: r.close,
-        })),
-      }
+        select: { date: true, close: true, open: true, high: true, low: true, volume: true },
+      }))
     }
 
     return {
@@ -120,17 +140,9 @@ export class PriceController {
       return { error: err.message }
     }
   }
-  @ApiOperation({ summary: 'Get 2 years of daily historical price data for a ticker from Massive' })
+  @ApiOperation({ summary: 'Deprecated: use POST /api/prices/history/download. Downloads 2 years of daily history.' })
   @Post('massive-history')
   async fetchMassiveHistory(@Body() body: { ticker: string }) {
-    const ticker = (body.ticker || '').toUpperCase().trim()
-    if (!ticker) return { error: 'ticker is required' }
-    try {
-      const history = await this.priceService.fetchMassiveHistory(ticker)
-      return { ticker, history }
-    } catch (err: any) {
-      this.logger.error(`Massive history failure for ${ticker}: ${err.message}`)
-      return { error: err.message }
-    }
+    return this.downloadHistory({ ticker: body.ticker, years: 2 })
   }
 }

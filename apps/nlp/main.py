@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 from datetime import datetime, timedelta
+from typing import Optional
 from fastapi import FastAPI
 from pydantic import BaseModel
 
@@ -209,21 +210,28 @@ def analyze_article(request: AnalyzeRequest):
         )
 
 @app.get("/history/{ticker}")
-async def get_price_history(ticker: str, days: int = 400):
+async def get_price_history(ticker: str, days: int = 400, start: Optional[str] = None, end: Optional[str] = None):
+    """Daily OHLCV bars. Pass start/end (YYYY-MM-DD) for a date range, otherwise the last `days` days."""
     try:
-        stock = yf.Ticker(ticker)
-        # Use period="2y" to ensure we have enough data for 400 days if requested
-        df = stock.history(period="2y", interval="1d")
-        if df.empty: return {"error": "No data"}
-        
         import math
+
+        stock = yf.Ticker(ticker)
+        if start:
+            df = stock.history(start=start, end=end, interval="1d", auto_adjust=True)
+        else:
+            since = (datetime.utcnow() - timedelta(days=max(days, 1))).strftime("%Y-%m-%d")
+            df = stock.history(start=since, interval="1d", auto_adjust=True)
+        if df.empty:
+            return {"error": "No data"}
+
+        def safe_float(v):
+            return 0.0 if math.isnan(float(v)) else float(v)
+
+        def safe_int(v):
+            return 0 if math.isnan(float(v)) else int(v)
+
         history = []
         for date, row in df.iterrows():
-            def safe_float(v):
-                return 0.0 if math.isnan(float(v)) else float(v)
-            def safe_int(v):
-                return 0 if math.isnan(float(v)) else int(v)
-
             history.append({
                 "date": date.strftime("%Y-%m-%d"),
                 "open": safe_float(row['Open']),

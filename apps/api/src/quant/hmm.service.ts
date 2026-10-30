@@ -41,11 +41,12 @@ export class HMMService {
     const t = ticker.toUpperCase()
     const k = Math.min(Math.max(numStates, 2), 3)
 
-    const prices = await this.prisma.priceHistory.findMany({
+    // Most recent N bars, oldest first
+    const prices = (await this.prisma.priceHistory.findMany({
       where:   { ticker: t, interval: '1d' },
-      orderBy: { date: 'asc' },
+      orderBy: { date: 'desc' },
       take:    lookbackDays,
-    })
+    })).reverse()
 
     if (prices.length < 30) {
       throw new Error(`Insufficient data for HMM (need 30+ days). Found ${prices.length}.`)

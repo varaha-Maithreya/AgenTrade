@@ -1,31 +1,42 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { PrismaService } from '../prisma/prisma.service'
+import {
+  Bar, CostModel, EquityMetrics, EquityPoint, Trade,
+  equityMetrics, maCrossActions, resolveCosts, rsiReversionActions, signalFollowActions,
+  simulate, splitPeriods, tradeStats, dateKey,
+} from './backtest-engine'
 
 // ── Types ──
 
-type Strategy = 'signal_follow' | 'ma_cross' | 'rsi_reversion'
+export type Strategy = 'signal_follow' | 'ma_cross' | 'rsi_reversion' | 'buy_and_hold'
 
-interface BacktestParams {
+export const STRATEGIES: Strategy[] = ['signal_follow', 'ma_cross', 'rsi_reversion', 'buy_and_hold']
+
+export interface BacktestParams {
   ticker: string
   startDate: Date
   endDate: Date
   strategy: Strategy
   initialCapital: number
-  slippage?: number // e.g., 0.001 for 0.1%
-  spread?: number // e.g., 0.0005 for 0.05%
-  commission?: number // e.g. 1.00 per trade
+  slippage?: number // e.g., 0.0005 for 0.05%
+  spread?: number // e.g., 0.0002 for 0.02%
+  commission?: number // dollars per fill
+  /** Fraction of equity per position, 0..1 (default 1) */
+  allocation?: number
+  /** Stop loss as a fraction below entry, e.g. 0.08 */
+  stopLossPct?: number
+  /** Share of the period held back as out-of-sample (default 0.3) */
+  holdoutFraction?: number
+  /** Benchmark ticker to compare against (default SPY) */
+  benchmarkTicker?: string
 }
 
-interface Trade {
-  entryDate: Date
-  exitDate: Date | null
-  entryPrice: number
-  exitPrice: number | null
-  shares: number
-  pnl: number
-  pnlPct: number
-  holdDays: number
-  status: 'open' | 'closed'
+export type { Trade }
+
+export interface BenchmarkResult extends EquityMetrics {
+  ticker: string
+  label: string
+  equityCurve: EquityPoint[]
 }
 
 export interface BacktestResult {
@@ -39,6 +50,8 @@ export interface BacktestResult {
   cagr: number
   sharpeRatio: number
   maxDrawdown: number
+  volatility: number
+  exposurePct: number
   winRate: number
   profitFactor: number
   totalTrades: number
@@ -46,6 +59,11 @@ export interface BacktestResult {
   losingTrades: number
   avgHoldDays: number
   trades: Trade[]
+  equityCurve: EquityPoint[]
+  benchmarks: BenchmarkResult[]
+  periods: ReturnType<typeof splitPeriods>
+  assumptions: CostModel & { allocation: number; stopLossPct: number | null; fills: string }
+  warnings: string[]
 }
 
 export interface SignalAccuracySummary {
@@ -74,343 +92,103 @@ export class BacktestService {
   // ─────────────────────────────────────────────
 
   async runBacktest(params: BacktestParams): Promise<BacktestResult> {
-    const { ticker, startDate, endDate, strategy, initialCapital, slippage = 0.0, spread = 0.0, commission = 0.0 } = params
+    const { ticker, startDate, endDate, strategy, initialCapital } = params
 
-    if (initialCapital <= 0) {
+    if (!(initialCapital > 0)) {
       throw new Error('initialCapital must be positive')
     }
+    if (!STRATEGIES.includes(strategy)) {
+      throw new Error(`Unknown strategy: ${strategy}`)
+    }
 
-    const prices = await this.fetchPriceHistory(ticker, startDate, endDate)
-
-    if (prices.length < 2) {
+    const bars = await this.fetchBars(ticker, startDate, endDate)
+    if (bars.length < 2) {
       throw new Error(`Insufficient price data for ${ticker} in the given range`)
     }
 
-    let trades: Trade[]
+    const costs = resolveCosts({ slippage: params.slippage, spread: params.spread, commission: params.commission })
+    const allocation = Math.min(Math.max(params.allocation ?? 1, 0.01), 1)
+    const stopLossPct = params.stopLossPct && params.stopLossPct > 0 && params.stopLossPct < 1 ? params.stopLossPct : undefined
+    const warnings: string[] = []
 
-    switch (strategy) {
-      case 'signal_follow':
-        trades = await this.runSignalFollow(ticker, startDate, endDate, initialCapital, prices, slippage, spread, commission)
-        break
-      case 'ma_cross':
-        trades = this.runMaCross(prices, initialCapital, slippage, spread, commission)
-        break
-      case 'rsi_reversion':
-        trades = await this.runRsiReversion(ticker, startDate, endDate, prices, initialCapital, slippage, spread, commission)
-        break
-      default:
-        throw new Error(`Unknown strategy: ${strategy}`)
+    const actions = await this.actionsFor(strategy, ticker, bars, startDate, endDate, warnings)
+    const sim = simulate(bars, actions, {
+      initialCapital, costs, allocation, stopLossPct, enterAtStart: strategy === 'buy_and_hold',
+    })
+
+    const benchmarks: BenchmarkResult[] = []
+    if (strategy !== 'buy_and_hold') {
+      benchmarks.push(this.buyAndHold(ticker, `Buy & hold ${ticker}`, bars, initialCapital, costs))
+    }
+    const benchTicker = (params.benchmarkTicker || 'SPY').toUpperCase()
+    if (benchTicker !== ticker) {
+      const benchBars = await this.fetchBars(benchTicker, startDate, endDate)
+      if (benchBars.length >= 2) {
+        benchmarks.push(this.buyAndHold(benchTicker, `Buy & hold ${benchTicker}`, benchBars, initialCapital, costs))
+      } else {
+        warnings.push(`No ${benchTicker} price history stored for this period, so there is no index comparison. Download ${benchTicker} history first.`)
+      }
     }
 
-    const metrics = this.computeMetrics(trades, initialCapital, startDate, endDate, strategy, ticker)
+    const metrics = this.computeMetrics(sim.trades, initialCapital, startDate, endDate, strategy, ticker, sim.equity)
+    const years = (endDate.getTime() - startDate.getTime()) / (365.25 * 86_400_000)
+    if (years < 5) warnings.push('Less than 5 years tested. Results this short say little about future performance.')
+    if (metrics.totalTrades > 0 && metrics.totalTrades < 20) warnings.push(`Only ${metrics.totalTrades} trades. That is too few to tell skill from luck.`)
 
-    // Persist result
-    await this.saveBacktestRun({
+    const result: BacktestResult = {
       ...metrics,
-      strategy,
-      ticker,
-      startDate,
-      endDate,
-      initialCapital,
-      trades,
-    })
-
-    return metrics
-  }
-
-  // ── Strategy: Signal Follow ──
-
-  private async runSignalFollow(
-    ticker: string,
-    startDate: Date,
-    endDate: Date,
-    initialCapital: number,
-    prices: PricePoint[],
-    slippage: number,
-    spread: number,
-    commission: number,
-  ): Promise<Trade[]> {
-    const signals = await this.prisma.signal.findMany({
-      where: {
-        ticker,
-        generatedAt: { gte: startDate, lte: endDate },
-      },
-      orderBy: { generatedAt: 'asc' },
-    })
-
-    if (!signals.length) {
-      this.logger.warn(`No signals found for ${ticker} in range`)
-      return []
+      exposurePct: Number(sim.exposurePct.toFixed(1)),
+      benchmarks,
+      periods: splitPeriods(sim.equity, params.holdoutFraction ?? 0.3),
+      assumptions: { ...costs, allocation, stopLossPct: stopLossPct ?? null, fills: 'next bar open' },
+      warnings,
     }
 
-    const priceMap = this.buildPriceMap(prices)
-    const trades: Trade[] = []
-    let capital = initialCapital
-    let position: { shares: number; entryPrice: number; entryDate: Date } | null = null
+    await this.saveBacktestRun({ ...result, strategy, ticker, startDate, endDate, initialCapital })
+    return result
+  }
 
-    for (const signal of signals) {
-      const signalDate = signal.generatedAt
-      const price = this.findPriceOnDate(priceMap, signalDate)
-      if (!price) continue
-
-      const label = signal.label.toUpperCase()
-
-      if ((label === 'STRONG_BUY' || label === 'BUY') && !position) {
-        const shares = Number((capital / price).toFixed(4))
-        if (shares > 0) {
-          position = { shares, entryPrice: price, entryDate: signalDate }
-          capital -= shares * price
-        }
-      } else if ((label === 'STRONG_SELL' || label === 'SELL') && position) {
-        const holdDays = this.daysBetween(position.entryDate, signalDate)
-        const entryPriceWithCosts = position.entryPrice * (1 + slippage + spread / 2);
-        const exitPriceWithCosts = price * (1 - slippage - spread / 2);
-        const pnl = (exitPriceWithCosts - entryPriceWithCosts) * position.shares - (commission * 2);
-        const pnlPct = position.entryPrice > 0 ? pnl / (position.entryPrice * position.shares) : 0
-
-        trades.push({
-          entryDate: position.entryDate,
-          exitDate: signalDate,
-          entryPrice: position.entryPrice,
-          exitPrice: price,
-          shares: position.shares,
-          pnl,
-          pnlPct,
-          holdDays,
-          status: 'closed',
+  private async actionsFor(strategy: Strategy, ticker: string, bars: Bar[], startDate: Date, endDate: Date, warnings: string[]) {
+    switch (strategy) {
+      case 'ma_cross':
+        if (bars.length < 51) warnings.push('MA cross needs more than 50 days of data before it can trade.')
+        return maCrossActions(bars)
+      case 'rsi_reversion':
+        return rsiReversionActions(bars)
+      case 'signal_follow': {
+        const signals = await this.prisma.signal.findMany({
+          where: { ticker, generatedAt: { gte: startDate, lte: endDate } },
+          orderBy: { generatedAt: 'asc' },
+          select: { generatedAt: true, label: true },
         })
-
-        capital += position.shares * price
-        position = null
-      }
-    }
-
-    // Close any open position at last available price
-    if (position) {
-      const lastPrice = prices[prices.length - 1].close
-      const holdDays = this.daysBetween(position.entryDate, prices[prices.length - 1].date)
-      const entryPriceWithCosts = position.entryPrice * (1 + slippage + spread / 2);
-      const exitPriceWithCosts = lastPrice * (1 - slippage - spread / 2);
-      const pnl = (exitPriceWithCosts - entryPriceWithCosts) * position.shares - (commission * 2);
-      const pnlPct = position.entryPrice > 0 ? pnl / (position.entryPrice * position.shares) : 0
-
-      trades.push({
-        entryDate: position.entryDate,
-        exitDate: prices[prices.length - 1].date,
-        entryPrice: position.entryPrice,
-        exitPrice: lastPrice,
-        shares: position.shares,
-        pnl,
-        pnlPct,
-        holdDays,
-        status: 'closed',
-      })
-    }
-
-    return trades
-  }
-
-  // ── Strategy: MA Crossover ──
-
-  private runMaCross(prices: PricePoint[], initialCapital: number, slippage: number, spread: number, commission: number): Trade[] {
-    const closes = prices.map(p => p.close)
-    const dates = prices.map(p => p.date)
-
-    if (closes.length < 50) {
-      this.logger.warn('Insufficient data for MA cross (need 50+ days)')
-      return []
-    }
-
-    const sma20: (number | null)[] = []
-    const sma50: (number | null)[] = []
-
-    for (let i = 0; i < closes.length; i++) {
-      sma20.push(i >= 19 ? this.sma(closes, i, 20) : null)
-      sma50.push(i >= 49 ? this.sma(closes, i, 50) : null)
-    }
-
-    const trades: Trade[] = []
-    let position: { shares: number; entryPrice: number; entryDate: Date; entryIndex: number } | null = null
-    let capital = initialCapital
-
-    for (let i = 50; i < closes.length; i++) {
-      const prevSma20 = sma20[i - 1]
-      const prevSma50 = sma50[i - 1]
-      const currSma20 = sma20[i]
-      const currSma50 = sma50[i]
-
-      if (prevSma20 == null || prevSma50 == null || currSma20 == null || currSma50 == null) continue
-
-      const crossAbove = prevSma20 <= prevSma50 && currSma20 > currSma50
-      const crossBelow = prevSma20 >= prevSma50 && currSma20 < currSma50
-
-      if (crossAbove && !position) {
-        const price = closes[i]
-        const shares = Number((capital / price).toFixed(4))
-        if (shares > 0) {
-          position = { shares, entryPrice: price, entryDate: dates[i], entryIndex: i }
-          capital -= shares * price
+        if (!signals.length) {
+          this.logger.warn(`No signals found for ${ticker} in range`)
+          warnings.push('No news signals stored for this ticker and period. Signals only exist from when AgenTrade was running.')
         }
-      } else if (crossBelow && position) {
-        const price = closes[i]
-        const holdDays = this.daysBetween(position.entryDate, dates[i])
-        const entryPriceWithCosts = position.entryPrice * (1 + slippage + spread / 2);
-        const exitPriceWithCosts = price * (1 - slippage - spread / 2);
-        const pnl = (exitPriceWithCosts - entryPriceWithCosts) * position.shares - (commission * 2);
-        const pnlPct = position.entryPrice > 0 ? pnl / (position.entryPrice * position.shares) : 0
-
-        trades.push({
-          entryDate: position.entryDate,
-          exitDate: dates[i],
-          entryPrice: position.entryPrice,
-          exitPrice: price,
-          shares: position.shares,
-          pnl,
-          pnlPct,
-          holdDays,
-          status: 'closed',
-        })
-
-        capital += position.shares * price
-        position = null
+        return signalFollowActions(bars, signals)
       }
+      case 'buy_and_hold':
+        return bars.map(() => null)
     }
-
-    // Close open position at end
-    if (position) {
-      const lastPrice = closes[closes.length - 1]
-      const holdDays = this.daysBetween(position.entryDate, dates[dates.length - 1])
-      const entryPriceWithCosts = position.entryPrice * (1 + slippage + spread / 2);
-      const exitPriceWithCosts = lastPrice * (1 - slippage - spread / 2);
-      const pnl = (exitPriceWithCosts - entryPriceWithCosts) * position.shares - (commission * 2);
-      const pnlPct = position.entryPrice > 0 ? (lastPrice - position.entryPrice) / position.entryPrice : 0
-
-      trades.push({
-        entryDate: position.entryDate,
-        exitDate: dates[dates.length - 1],
-        entryPrice: position.entryPrice,
-        exitPrice: lastPrice,
-        shares: position.shares,
-        pnl,
-        pnlPct,
-        holdDays,
-        status: 'closed',
-      })
-    }
-
-    return trades
   }
 
-  // ── Strategy: RSI Reversion ──
-
-  private async runRsiReversion(
-    ticker: string,
-    startDate: Date,
-    endDate: Date,
-    prices: PricePoint[],
-    initialCapital: number,
-    slippage: number,
-    spread: number,
-    commission: number,
-  ): Promise<Trade[]> {
-    // Try to get RSI from TechnicalAnalysis first
-    const techData = await this.prisma.technicalAnalysis.findMany({
-      where: {
-        ticker,
-        date: { gte: startDate, lte: endDate },
-      },
-      orderBy: { date: 'asc' },
-    })
-
-    let rsiValues: { date: Date; rsi: number }[] = []
-
-    if (techData.length > 0) {
-      rsiValues = techData
-        .filter(t => t.rsi14 != null)
-        .map(t => ({ date: t.date, rsi: Number(t.rsi14) }))
-    } else {
-      // Compute RSI from price history
-      rsiValues = this.computeRsi(prices)
-    }
-
-    if (rsiValues.length < 2) {
-      this.logger.warn(`Insufficient RSI data for ${ticker}`)
-      return []
-    }
-
-    const priceMap = this.buildPriceMap(prices)
-    const trades: Trade[] = []
-    let position: { shares: number; entryPrice: number; entryDate: Date } | null = null
-    let capital = initialCapital
-
-    for (let i = 1; i < rsiValues.length; i++) {
-      const curr = rsiValues[i]
-      const prev = rsiValues[i - 1]
-      const price = this.findPriceOnDate(priceMap, curr.date)
-      if (!price) continue
-
-      // Buy when RSI crosses above 30 (was oversold)
-      if (prev.rsi <= 30 && curr.rsi > 30 && !position) {
-        const shares = Number((capital / price).toFixed(4))
-        if (shares > 0) {
-          position = { shares, entryPrice: price, entryDate: curr.date }
-          capital -= shares * price
-        }
-      }
-      // Sell when RSI crosses above 70 (overbought)
-      else if (prev.rsi <= 70 && curr.rsi > 70 && position) {
-        const holdDays = this.daysBetween(position.entryDate, curr.date)
-        const entryPriceWithCosts = position.entryPrice * (1 + slippage + spread / 2);
-        const exitPriceWithCosts = price * (1 - slippage - spread / 2);
-        const pnl = (exitPriceWithCosts - entryPriceWithCosts) * position.shares - (commission * 2);
-        const pnlPct = position.entryPrice > 0 ? pnl / (position.entryPrice * position.shares) : 0
-
-        trades.push({
-          entryDate: position.entryDate,
-          exitDate: curr.date,
-          entryPrice: position.entryPrice,
-          exitPrice: price,
-          shares: position.shares,
-          pnl,
-          pnlPct,
-          holdDays,
-          status: 'closed',
-        })
-
-        capital += position.shares * price
-        position = null
-      }
-    }
-
-    // Close open position
-    if (position) {
-      const lastRsi = rsiValues[rsiValues.length - 1]
-      const lastPrice = this.findPriceOnDate(priceMap, lastRsi.date) ?? prices[prices.length - 1].close
-      const holdDays = this.daysBetween(position.entryDate, lastRsi.date)
-      const entryPriceWithCosts = position.entryPrice * (1 + slippage + spread / 2);
-      const exitPriceWithCosts = lastPrice * (1 - slippage - spread / 2);
-      const pnl = (exitPriceWithCosts - entryPriceWithCosts) * position.shares - (commission * 2);
-      const pnlPct = position.entryPrice > 0 ? pnl / (position.entryPrice * position.shares) : 0
-
-      trades.push({
-        entryDate: position.entryDate,
-        exitDate: lastRsi.date,
-        entryPrice: position.entryPrice,
-        exitPrice: lastPrice,
-        shares: position.shares,
-        pnl,
-        pnlPct,
-        holdDays,
-        status: 'closed',
-      })
-    }
-
-    return trades
+  private buyAndHold(ticker: string, label: string, bars: Bar[], initialCapital: number, costs: CostModel): BenchmarkResult {
+    const sim = simulate(bars, bars.map(() => null), { initialCapital, costs, enterAtStart: true })
+    const m = equityMetrics(sim.equity, initialCapital)
+    return { ticker, label, ...this.roundMetrics(m), equityCurve: sim.equity }
   }
 
-  // ─────────────────────────────────────────────
-  // Metrics computation
-  // ─────────────────────────────────────────────
+  private roundMetrics(m: EquityMetrics): EquityMetrics {
+    return {
+      totalReturn: Number(m.totalReturn.toFixed(2)),
+      cagr: Number(m.cagr.toFixed(2)),
+      sharpeRatio: Number(m.sharpeRatio.toFixed(3)),
+      maxDrawdown: Number(m.maxDrawdown.toFixed(2)),
+      volatility: Number(m.volatility.toFixed(2)),
+    }
+  }
+
+  // ── Metrics ──
 
   private computeMetrics(
     trades: Trade[],
@@ -419,41 +197,15 @@ export class BacktestService {
     endDate: Date,
     strategy: string,
     ticker: string,
-  ): BacktestResult {
+    equity?: EquityPoint[],
+  ) {
     const closedTrades = trades.filter(t => t.status === 'closed')
-    const winningTrades = closedTrades.filter(t => t.pnl > 0)
-    const losingTrades = closedTrades.filter(t => t.pnl <= 0)
+    const stats = tradeStats(closedTrades)
 
-    const totalPnl = closedTrades.reduce((sum, t) => sum + t.pnl, 0)
-    const finalCapital = initialCapital + totalPnl
-    const totalReturn = initialCapital > 0 ? (totalPnl / initialCapital) * 100 : 0
-
-    // CAGR
-    const years = this.daysBetween(startDate, endDate) / 365.25
-    const cagr = years > 0 && initialCapital > 0
-      ? ((Math.pow(finalCapital / initialCapital, 1 / years) - 1) * 100)
-      : 0
-
-    // Sharpe ratio (from daily returns of the equity curve)
-    const sharpeRatio = this.computeSharpeRatio(closedTrades, initialCapital)
-
-    // Max drawdown
-    const maxDrawdown = this.computeMaxDrawdown(closedTrades, initialCapital)
-
-    // Win rate
-    const winRate = closedTrades.length > 0
-      ? (winningTrades.length / closedTrades.length) * 100
-      : 0
-
-    // Profit factor
-    const grossProfit = winningTrades.reduce((sum, t) => sum + t.pnl, 0)
-    const grossLoss = Math.abs(losingTrades.reduce((sum, t) => sum + t.pnl, 0))
-    const profitFactor = grossLoss > 0 ? grossProfit / grossLoss : grossProfit > 0 ? Infinity : 0
-
-    // Average holding period
-    const avgHoldDays = closedTrades.length > 0
-      ? closedTrades.reduce((sum, t) => sum + t.holdDays, 0) / closedTrades.length
-      : 0
+    // Without a daily curve (legacy callers) fall back to a curve built from trade exits
+    const curve: EquityPoint[] = equity && equity.length > 0 ? equity : this.curveFromTrades(closedTrades, initialCapital, startDate, endDate)
+    const m = this.roundMetrics(equityMetrics(curve, initialCapital))
+    const finalCapital = curve.length > 0 ? curve[curve.length - 1].equity : initialCapital
 
     return {
       strategy,
@@ -462,64 +214,27 @@ export class BacktestService {
       endDate,
       initialCapital,
       finalCapital: Number(finalCapital.toFixed(2)),
-      totalReturn: Number(totalReturn.toFixed(2)),
-      cagr: Number(cagr.toFixed(2)),
-      sharpeRatio: Number(sharpeRatio.toFixed(3)),
-      maxDrawdown: Number(maxDrawdown.toFixed(2)),
-      winRate: Number(winRate.toFixed(2)),
-      profitFactor: profitFactor === Infinity ? 999 : Number(profitFactor.toFixed(3)),
-      totalTrades: closedTrades.length,
-      winningTrades: winningTrades.length,
-      losingTrades: losingTrades.length,
-      avgHoldDays: Number(avgHoldDays.toFixed(1)),
+      ...m,
+      winRate: Number(stats.winRate.toFixed(2)),
+      profitFactor: stats.profitFactor === Infinity ? 999 : Number(stats.profitFactor.toFixed(3)),
+      totalTrades: stats.totalTrades,
+      winningTrades: stats.winningTrades,
+      losingTrades: stats.losingTrades,
+      avgHoldDays: Number(stats.avgHoldDays.toFixed(1)),
       trades: closedTrades,
+      equityCurve: curve,
     }
   }
 
-  private computeSharpeRatio(trades: Trade[], initialCapital: number): number {
-    if (trades.length < 2) return 0
-
-    // Build daily equity curve from trades
-    const dailyReturns: number[] = []
+  private curveFromTrades(trades: Trade[], initialCapital: number, startDate: Date, endDate: Date): EquityPoint[] {
     let equity = initialCapital
-
-    for (const trade of trades) {
-      if (trade.exitPrice == null) continue
-      const tradeReturn = (trade.exitPrice - trade.entryPrice) / trade.entryPrice
-      // Approximate daily return spread over holding period
-      const dailyReturn = trade.holdDays > 0 ? tradeReturn / trade.holdDays : tradeReturn
-      dailyReturns.push(dailyReturn)
+    const points: EquityPoint[] = [{ date: dateKey(startDate), equity }]
+    for (const t of [...trades].sort((a, b) => (a.exitDate?.getTime() ?? 0) - (b.exitDate?.getTime() ?? 0))) {
+      equity += t.pnl
+      points.push({ date: dateKey(t.exitDate ?? endDate), equity })
     }
-
-    if (dailyReturns.length < 2) return 0
-
-    const mean = dailyReturns.reduce((a, b) => a + b, 0) / dailyReturns.length
-    const variance = dailyReturns.reduce((a, b) => a + (b - mean) ** 2, 0) / dailyReturns.length
-    const stdDev = Math.sqrt(variance)
-
-    const riskFreeDaily = 0.045 / 252
-    const sharpe = stdDev > 0
-      ? (mean - riskFreeDaily) / stdDev * Math.sqrt(252)
-      : 0
-
-    return sharpe
-  }
-
-  private computeMaxDrawdown(trades: Trade[], initialCapital: number): number {
-    if (trades.length === 0) return 0
-
-    let peak = initialCapital
-    let maxDD = 0
-    let equity = initialCapital
-
-    for (const trade of trades) {
-      equity += trade.pnl
-      if (equity > peak) peak = equity
-      const dd = (peak - equity) / peak
-      if (dd > maxDD) maxDD = dd
-    }
-
-    return maxDD * 100
+    if (points[points.length - 1].date !== dateKey(endDate)) points.push({ date: dateKey(endDate), equity })
+    return points
   }
 
   // ─────────────────────────────────────────────
@@ -815,7 +530,8 @@ export class BacktestService {
   // Helpers
   // ─────────────────────────────────────────────
 
-  private async fetchPriceHistory(ticker: string, start: Date, end: Date): Promise<PricePoint[]> {
+  /** Daily bars, oldest first, one per trading day. */
+  private async fetchBars(ticker: string, start: Date, end: Date): Promise<Bar[]> {
     const records = await this.prisma.priceHistory.findMany({
       where: {
         ticker,
@@ -828,24 +544,20 @@ export class BacktestService {
       orderBy: { date: 'asc' },
     })
 
-    return records.map(r => ({
-      date: r.date,
-      close: Number(r.close),
-    }))
-  }
-
-  private buildPriceMap(prices: PricePoint[]): Map<string, number> {
-    const map = new Map<string, number>()
-    for (const p of prices) {
-      const key = p.date.toISOString().split('T')[0]
-      map.set(key, p.close)
+    // Older downloads could store the same trading day twice; keep the last
+    const byDay = new Map<string, Bar>()
+    for (const r of records) {
+      const close = Number(r.close)
+      if (!(close > 0)) continue
+      byDay.set(dateKey(r.date), {
+        date: new Date(`${dateKey(r.date)}T00:00:00.000Z`),
+        open: Number(r.open ?? close) || close,
+        high: Number(r.high ?? close) || close,
+        low: Number(r.low ?? close) || close,
+        close,
+      })
     }
-    return map
-  }
-
-  private findPriceOnDate(priceMap: Map<string, number>, date: Date): number | null {
-    const key = date.toISOString().split('T')[0]
-    return priceMap.get(key) ?? null
+    return [...byDay.values()].sort((a, b) => a.date.getTime() - b.date.getTime())
   }
 
   private findPriceAfterDays(
@@ -877,57 +589,6 @@ export class BacktestService {
     return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 23, 59, 59, 999))
   }
 
-  private daysBetween(a: Date, b: Date): number {
-    return Math.round(Math.abs(b.getTime() - a.getTime()) / (24 * 60 * 60 * 1000))
-  }
-
-  private sma(values: number[], endIndex: number, period: number): number {
-    let sum = 0
-    for (let i = endIndex - period + 1; i <= endIndex; i++) {
-      sum += values[i]
-    }
-    return sum / period
-  }
-
-  private computeRsi(prices: PricePoint[], period: number = 14): { date: Date; rsi: number }[] {
-    const closes = prices.map(p => p.close)
-    const dates = prices.map(p => p.date)
-    const results: { date: Date; rsi: number }[] = []
-
-    if (closes.length < period + 1) return results
-
-    // Compute changes
-    const changes: number[] = []
-    for (let i = 1; i < closes.length; i++) {
-      changes.push(closes[i] - closes[i - 1])
-    }
-
-    // Initial average gain/loss
-    let avgGain = 0
-    let avgLoss = 0
-    for (let i = 0; i < period; i++) {
-      if (changes[i] > 0) avgGain += changes[i]
-      else avgLoss += Math.abs(changes[i])
-    }
-    avgGain /= period
-    avgLoss /= period
-
-    // First RSI
-    const rs = avgLoss === 0 ? 100 : avgGain / avgLoss
-    results.push({ date: dates[period], rsi: 100 - 100 / (1 + rs) })
-
-    // Wilder smoothing
-    for (let i = period; i < changes.length; i++) {
-      const change = changes[i]
-      avgGain = (avgGain * (period - 1) + (change > 0 ? change : 0)) / period
-      avgLoss = (avgLoss * (period - 1) + (change < 0 ? Math.abs(change) : 0)) / period
-
-      const rs2 = avgLoss === 0 ? 100 : avgGain / avgLoss
-      results.push({ date: dates[i + 1], rsi: 100 - 100 / (1 + rs2) })
-    }
-
-    return results
-  }
 }
 
 // ── Helper interfaces ──

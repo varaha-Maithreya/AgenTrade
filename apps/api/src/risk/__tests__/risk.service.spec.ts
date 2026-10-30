@@ -9,12 +9,14 @@ describe('RiskService', () => {
   let prisma: {
     portfolioHolding: { findMany: jest.Mock }
     priceHistory: { findMany: jest.Mock }
+    backtestRun: { findFirst: jest.Mock }
   }
 
   beforeEach(async () => {
     prisma = {
       portfolioHolding: { findMany: jest.fn() },
       priceHistory: { findMany: jest.fn() },
+      backtestRun: { findFirst: jest.fn().mockResolvedValue(null) },
     }
 
     const module: TestingModule = await Test.createTestingModule({
@@ -141,7 +143,7 @@ describe('RiskService', () => {
       const result = await service.calculatePositionSize('AAPL', 100, 50, 50_000)
 
       expect(result.shares).toBe(20)
-      expect(result.warnings).toHaveLength(0)
+      expect(result.warnings.some(w => /capped/.test(w))).toBe(false)
     })
 
     it('returns a valid result object with all expected fields', async () => {
@@ -157,19 +159,23 @@ describe('RiskService', () => {
       expect(result).toHaveProperty('warnings')
     })
 
-    it('includes kellyFraction in result when sufficient price history exists', async () => {
-      // 12 prices to satisfy history.length > 10 check
-      const prices = Array.from({ length: 12 }, (_, i) => ({
-        ticker: 'AAPL',
-        date: new Date(2024, 0, i + 1),
-        close: 100 + i,
-      }))
-      prisma.priceHistory.findMany.mockResolvedValue(prices)
+    it('computes half-Kelly from the latest backtest trades for the ticker', async () => {
+      // 60% winners of +10%, 40% losers of -5% → Kelly = 0.6 - 0.4/2 = 0.4 → half = 0.2
+      const trades = Array.from({ length: 20 }, (_, i) => ({ entryPrice: 100, shares: 10, pnl: i < 12 ? 100 : -50 }))
+      prisma.backtestRun.findFirst.mockResolvedValue({ trades: JSON.stringify(trades), strategy: 'ma_cross' })
 
       const result = await service.calculatePositionSize('AAPL', 100, 95, 100_000)
 
-      expect(result).toHaveProperty('kellyFraction')
-      expect(typeof result.kellyFraction).toBe('number')
+      expect(result.kellyFraction).toBeCloseTo(0.2, 6)
+    })
+
+    it('returns kellyFraction 0 with a warning when there is no backtest track record', async () => {
+      prisma.backtestRun.findFirst.mockResolvedValue(null)
+
+      const result = await service.calculatePositionSize('AAPL', 100, 95, 100_000)
+
+      expect(result.kellyFraction).toBe(0)
+      expect(result.warnings.join(' ')).toMatch(/backtest/)
     })
   })
 

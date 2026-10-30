@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { PrismaService } from '../prisma/prisma.service'
 import axios from 'axios'
+import { labelForScore } from '../signals/scoring/formula'
 
 @Injectable()
 export class PortfolioService {
@@ -184,11 +185,7 @@ export class PortfolioService {
         weight:  holding.weight,
         score,
         dayChange,
-        label:
-          score >= 80 ? 'STRONG_BUY' :
-          score >= 65 ? 'BUY'        :
-          score >= 45 ? 'WATCH'      :
-          score >= 35 ? 'SELL'       : 'STRONG_SELL',
+        label:   labelForScore(score),
       })
     }
 

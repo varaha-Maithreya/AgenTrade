@@ -178,11 +178,12 @@ export class QuantService {
   }
 
   async getGarchVolatility(ticker: string): Promise<GarchResult> {
-    const history = await this.prisma.priceHistory.findMany({
+    // Most recent N bars, oldest first
+    const history = (await this.prisma.priceHistory.findMany({
       where: { ticker, interval: '1d' },
-      orderBy: { date: 'asc' },
+      orderBy: { date: 'desc' },
       take: 252,
-    })
+    })).reverse()
     if (history.length < 30) throw new Error(`Insufficient data for GARCH for ${ticker}`)
     const prices = history.map(h => Number(h.close))
     const returns = []
@@ -208,11 +209,12 @@ export class QuantService {
   }
 
   async getKalmanTrend(ticker: string): Promise<KalmanResult> {
-    const history = await this.prisma.priceHistory.findMany({
+    // Most recent N bars, oldest first
+    const history = (await this.prisma.priceHistory.findMany({
       where: { ticker, interval: '1d' },
-      orderBy: { date: 'asc' },
+      orderBy: { date: 'desc' },
       take: 100,
-    })
+    })).reverse()
     if (history.length < 10) throw new Error(`Insufficient data for Kalman filter for ${ticker}`)
     const observations = history.map(h => Number(h.close))
     let x = observations[0], p = 1.0

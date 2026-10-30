@@ -27,34 +27,60 @@ export interface SignalScore {
   }
 }
 
-export function computeSignalScore(inputs: ScoringInputs): SignalScore {
-  const { sentimentScore, relevance, sourceTrust, novelty, velocity } = inputs
+// Weights for the evidence-quality factors. They sum to 1.0.
+const QUALITY_WEIGHTS = {
+  relevance:   0.35,
+  sourceTrust: 0.30,
+  novelty:     0.20,
+  velocity:    0.15,
+}
 
-  // Normalize sentiment from [-1,1] to [0,1]
+const clamp = (v: number, lo: number, hi: number) =>
+  Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : 0
+
+/** Label thresholds are symmetric around the neutral score of 50. */
+export function labelForScore(score: number): SignalLabel {
+  return score >= 80 ? 'STRONG_BUY'  :
+         score >= 65 ? 'BUY'         :
+         score >  35 ? 'WATCH'       :
+         score >  20 ? 'SELL'        :
+                       'STRONG_SELL'
+}
+
+/**
+ * Sentiment sets the direction of a signal; relevance, source trust, novelty
+ * and velocity only set how much that direction counts.
+ *
+ *   quality = weighted mean of the four evidence factors        (0..1)
+ *   score   = 50 + 50 × sentiment × quality                      (0..100)
+ *
+ * So neutral news always lands on 50 (WATCH), negative news always scores
+ * below 50 and positive news above 50, and weak evidence pulls any story
+ * toward neutral. The previous formula added the evidence factors to the
+ * score directly, which labelled clearly negative, well-sourced stories BUY.
+ */
+export function computeSignalScore(inputs: ScoringInputs): SignalScore {
+  const sentimentScore = clamp(inputs.sentimentScore, -1, 1)
+  const relevance      = clamp(inputs.relevance, 0, 1)
+  const sourceTrust    = clamp(inputs.sourceTrust, 0, 1)
+  const novelty        = clamp(inputs.novelty, 0, 1)
+  const velocity       = clamp(inputs.velocity, 0, 1)
+
+  // Normalised sentiment in [0,1], kept for the stored component columns
   const s = (sentimentScore + 1) / 2
 
-  // Weighted formula — all weights sum to 1.0
-  const weighted =
-    s          * 0.35 +
-    relevance  * 0.20 +
-    sourceTrust* 0.20 +
-    novelty    * 0.15 +
-    velocity   * 0.10
+  const quality =
+    relevance   * QUALITY_WEIGHTS.relevance +
+    sourceTrust * QUALITY_WEIGHTS.sourceTrust +
+    novelty     * QUALITY_WEIGHTS.novelty +
+    velocity    * QUALITY_WEIGHTS.velocity
 
-  const score = Math.round(weighted * 100)
+  const score = Math.round(50 + 50 * sentimentScore * quality)
 
-  const label: SignalLabel =
-    score >= 80 ? 'STRONG_BUY'  :
-    score >= 65 ? 'BUY'         :
-    score >= 45 ? 'WATCH'       :
-    score >= 35 ? 'SELL'        :
-                  'STRONG_SELL'
+  const label = labelForScore(score)
 
-  // How many factors agree on direction?
-  const positive = s > 0.5
-  const factors = [s, relevance, sourceTrust, novelty, velocity]
-  const agreeing = factors.filter(f => positive ? f > 0.5 : f <= 0.5).length
-  const confidence = Math.round((agreeing / factors.length) * 100) / 100
+  // Confidence: how strong the sentiment is, discounted by evidence quality
+  const confidence = Math.round(Math.abs(sentimentScore) * quality * 100) / 100
 
   const direction = sentimentScore > 0.1 ? 'positive' :
                     sentimentScore < -0.1 ? 'negative' : 'neutral'
@@ -64,7 +90,8 @@ export function computeSignalScore(inputs: ScoringInputs): SignalScore {
     `Relevance ${(relevance * 100).toFixed(0)}%. ` +
     `Source trust ${(sourceTrust * 100).toFixed(0)}%. ` +
     `Novelty ${(novelty * 100).toFixed(0)}%. ` +
-    `Velocity ${(velocity * 100).toFixed(0)}%.`
+    `Velocity ${(velocity * 100).toFixed(0)}%. ` +
+    `Evidence quality ${(quality * 100).toFixed(0)}%.`
 
   return {
     score, label, confidence, explanation,
