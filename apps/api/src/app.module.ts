@@ -64,6 +64,7 @@ import { TradingLoopWorker } from './workers/trading-loop.worker'
 import { PaperAccountService } from './trading/paper-account.service'
 import { TradingController } from './trading/trading.controller'
 import { BucketsModule } from './buckets/buckets.module'
+import { ResearchModule } from './research/research.module'
 import { redisConnectionFromConfig } from './common/redis-connection'
 
 @Module({
@@ -125,6 +126,7 @@ import { redisConnectionFromConfig } from './common/redis-connection'
     SectorSyncModule,
     DataSourceModule,
     BucketsModule,
+    ResearchModule,
   ],
   controllers: [FundamentalController, TradingController],
   providers: [

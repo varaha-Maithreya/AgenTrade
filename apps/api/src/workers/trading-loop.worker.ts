@@ -6,6 +6,7 @@ import { PaperAccountService, nyDate } from '../trading/paper-account.service'
 import { PriceService } from '../prices/price.service'
 import { PrismaService } from '../prisma/prisma.service'
 import { accountHalts, sizePosition, triggeredStops } from '../trading/risk-guard'
+import { ResearchService } from '../research/research.service'
 
 export interface LoopRunSummary {
   at: string
@@ -23,6 +24,9 @@ export interface LoopRunSummary {
  * paper orders through the risk guard (position sizing, daily loss limit,
  * drawdown halt, kill switch). It never contacts a broker.
  *
+ * Before any buy it runs a history check (see preTradeBlocks): the rule must
+ * have held up on that ticker over 10 years, and proven cues must not be negative.
+ *
  * Disabled by default. Enable with TRADING_LOOP_ENABLED=true and choose
  * tickers with TRADING_LOOP_TICKERS=SPY,QQQ (or TRADING_LOOP_TICKER=SPY).
  */
@@ -39,7 +43,32 @@ export class TradingLoopWorker implements OnModuleInit {
     private readonly prices: PriceService,
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
+    private readonly research: ResearchService,
   ) {}
+
+  /** The pre-trade history check is on unless TRADING_GATE_ENABLED=false. */
+  get gateEnabled(): boolean {
+    return String(this.configService.get('TRADING_GATE_ENABLED') ?? 'true').toLowerCase() !== 'false'
+  }
+
+  /**
+   * Reasons not to open a new position, from history rather than today's rule:
+   * the trend rule must have held up over 10 years on this ticker, and any
+   * sentiment or hidden cues the signal lab has proven must not point down.
+   */
+  async preTradeBlocks(ticker: string): Promise<string[]> {
+    if (!this.gateEnabled) return []
+    const blocks: string[] = []
+    try {
+      const gate = await this.research.gate(ticker)
+      if (!gate.pass) blocks.push(`History check failed: ${gate.reasons.join(' ')}`)
+      const cues = await this.research.cuesFor(ticker)
+      if (cues?.stance === 'negative') blocks.push(`Proven cues point down (score ${cues.score}).`)
+    } catch (err: any) {
+      blocks.push(`History check could not run: ${err?.message ?? err}`)
+    }
+    return blocks
+  }
 
   get enabled(): boolean {
     return String(this.configService.get('TRADING_LOOP_ENABLED') ?? '').toLowerCase() === 'true'
@@ -136,6 +165,11 @@ export class TradingLoopWorker implements OnModuleInit {
             const halts = accountHalts(state, equity, this.account.limits)
             if (halts.length) {
               summary.orders.push({ side: 'BUY', ticker, shares: 0, status: 'rejected', notes: halts })
+              continue
+            }
+            const blocks = await this.preTradeBlocks(ticker)
+            if (blocks.length) {
+              summary.orders.push({ side: 'BUY', ticker, shares: 0, status: 'rejected', notes: blocks })
               continue
             }
             const shares = sizePosition(equity, state.cash, price * 1.001, this.account.limits)

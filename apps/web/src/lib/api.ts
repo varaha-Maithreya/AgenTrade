@@ -1574,3 +1574,94 @@ export function runTradingLoopNow(): Promise<TradingStatus['lastRun']> {
 export function resetPaperAccount(startingCash?: number): Promise<unknown> {
   return fetchAPI('/trading/reset', { method: 'POST', body: JSON.stringify({ startingCash }) })
 }
+
+// ── Research: signal lab, pre-trade gate, growth candidates ──────────────────
+
+export type CueVerdict = 'promoted' | 'rejected' | 'insufficient_data'
+
+export interface CueSplitStats {
+  observations: number
+  effectiveObservations: number
+  ic: number
+  tStat: number
+  topMinusBottomPct: number
+  topHitRatePct: number
+}
+
+export interface CueResult {
+  key: string
+  label: string
+  family: 'sentiment' | 'hidden' | 'price'
+  description: string
+  verdict: CueVerdict
+  direction: 1 | -1 | 0
+  bestHorizon: number | null
+  weight: number
+  horizons: { horizon: number; inSample: CueSplitStats | null; outOfSample: CueSplitStats | null; verdict: CueVerdict; reason: string }[]
+  coverage: { tickers: number; observations: number }
+}
+
+export interface LabReport {
+  generatedAt: string
+  tickers: string[]
+  benchmark: string | null
+  splitDate: string | null
+  cues: CueResult[]
+  tests: number
+  expectedFalsePasses: number
+  promoted: string[]
+  notes: string[]
+}
+
+export interface GateMetrics { totalReturn: number; cagr: number; sharpeRatio: number; maxDrawdown: number; volatility: number }
+
+export interface GateResult {
+  ticker: string
+  pass: boolean
+  reasons: string[]
+  years: number
+  trades: number
+  rule: GateMetrics | null
+  buyAndHold: GateMetrics | null
+  heldOut: { splitDate: string; rule: GateMetrics; buyAndHold: GateMetrics | null } | null
+}
+
+export interface CueScore {
+  ticker: string
+  asOf: string | null
+  score: number | null
+  stance: 'positive' | 'negative' | 'neutral' | 'no_proven_cues'
+  readings: { key: string; label: string; value: number | null; z: number | null; verdict: CueVerdict; contribution: number }[]
+}
+
+export interface GrowthCandidate {
+  ticker: string
+  gate: GateResult
+  cues: CueScore | null
+  momentum12_1Pct: number | null
+  return1yPct: number | null
+  volatilityPct: number | null
+  eligible: boolean
+  rankScore: number
+  notes: string[]
+}
+
+export function getSignalLabReport(): Promise<{ report: LabReport | null }> {
+  return fetchAPI('/research/lab')
+}
+
+export function runSignalLab(tickers: string[], years = 10, benchmark = 'SPY'): Promise<LabReport> {
+  return fetchAPI('/research/lab/run', { method: 'POST', body: JSON.stringify({ tickers, years, benchmark }) })
+}
+
+export function getGrowthCandidates(tickers: string[]): Promise<{ candidates: GrowthCandidate[]; labRunAt: string | null; promotedCues: string[]; notes: string[] }> {
+  return fetchAPI('/research/candidates', { method: 'POST', body: JSON.stringify({ tickers }) })
+}
+
+export function getPreTradeGate(ticker: string): Promise<GateResult> {
+  return fetchAPI(`/research/gate/${encodeURIComponent(ticker.toUpperCase())}`)
+}
+
+export function downloadPriceHistoryMany(tickers: string[], years = 10): Promise<{ results: HistoryDownloadResult[]; ok: number; failed: string[] }> {
+  return fetchAPI('/prices/history/download-many', { method: 'POST', body: JSON.stringify({ tickers, years }) })
+}

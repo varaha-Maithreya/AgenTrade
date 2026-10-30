@@ -43,6 +43,17 @@ export class PriceController {
     return result
   }
 
+  @ApiOperation({ summary: 'Download years of daily price history for several tickers' })
+  @Post('history/download-many')
+  async downloadHistoryMany(@Body() body: { tickers: string[] | string; years?: number }) {
+    const list = Array.isArray(body.tickers) ? body.tickers : String(body.tickers ?? '').split(/[\s,]+/)
+    const tickers = [...new Set(list.map(t => String(t).toUpperCase().trim()).filter(t => /^[A-Z0-9.\-^=]{1,15}$/.test(t)))]
+    if (!tickers.length) throw new BadRequestException('tickers is required')
+    if (tickers.length > 50) throw new BadRequestException('At most 50 tickers per request')
+    const results = await this.priceService.downloadHistoryMany(tickers, body.years ?? 10)
+    return { results, ok: results.filter(r => r.stored > 0).length, failed: results.filter(r => r.stored === 0).map(r => r.ticker) }
+  }
+
   @ApiOperation({ summary: 'Export stored daily price history as a CSV file' })
   @Get('history/export')
   async exportHistory(

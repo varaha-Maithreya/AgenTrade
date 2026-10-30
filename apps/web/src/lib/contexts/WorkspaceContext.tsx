@@ -62,6 +62,7 @@ const WINDOW_SIZES: Record<string, { width: number; height: number }> = {
   BACKTEST:   { width: 1000, height: 640 },
   BUCKETS:    { width: 1000, height: 620 },
   PAPER:      { width: 720, height: 580 },
+  SIGNAL_LAB: { width: 900, height: 640 },
   CHAT:       { width: 600, height: 560 },
   RISK:       { width: 800, height: 500 },
   MARKET_CHART:    { width: 820, height: 300 },

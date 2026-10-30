@@ -390,6 +390,20 @@ export class PriceService {
     return this.fetchDailyHistory(companyId, t, { from, to })
   }
 
+  /** Download history for several tickers one after another (providers rate-limit parallel calls). */
+  async downloadHistoryMany(tickers: string[], years = 10): Promise<HistoryDownloadResult[]> {
+    const unique = [...new Set(tickers.map(t => String(t).toUpperCase().trim()).filter(Boolean))]
+    const results: HistoryDownloadResult[] = []
+    for (const t of unique) {
+      try {
+        results.push(await this.downloadHistory(t, years))
+      } catch (err: any) {
+        results.push({ ticker: t, stored: 0, source: null, from: null, to: null, errors: [err?.message ?? String(err)] })
+      }
+    }
+    return results
+  }
+
   /** Stored daily bars as CSV, oldest first. */
   async exportHistoryCsv(ticker: string, from?: Date, to?: Date): Promise<string> {
     const rows = await this.prisma.priceHistory.findMany({
