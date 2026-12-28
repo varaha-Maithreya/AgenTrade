@@ -7,6 +7,7 @@
     <a href="https://github.com/varaha-Maithreya/AgenTrade/stargazers"><img src="https://img.shields.io/github/stars/varaha-Maithreya/AgenTrade?style=for-the-badge&color=F59E0B&labelColor=0F172A" alt="Stars" /></a>
     <a href="https://github.com/varaha-Maithreya/AgenTrade/network/members"><img src="https://img.shields.io/github/forks/varaha-Maithreya/AgenTrade?style=for-the-badge&color=38BDF8&labelColor=0F172A" alt="Forks" /></a>
     <a href="https://github.com/varaha-Maithreya/AgenTrade/issues"><img src="https://img.shields.io/github/issues/varaha-Maithreya/AgenTrade?style=for-the-badge&color=818CF8&labelColor=0F172A" alt="Issues" /></a>
+    <a href="https://github.com/varaha-Maithreya/AgenTrade/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/varaha-Maithreya/AgenTrade/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0F172A" alt="CI" /></a>
     <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-10B981?style=for-the-badge&labelColor=0F172A" alt="License: MIT" /></a>
   </p>
 
@@ -150,9 +151,23 @@ We want to be transparent about what is still rough — **contributions welcome:
 
 ---
 
+## Verification & Test Suite
+
+AgenTrade includes **327 unit tests** (202 API Jest tests + 125 Web Vitest tests) covering backtest engine costs and out-of-sample splits, Signal Lab anti-lookahead and promotion rules, risk-guard limits, paper account accounting, portfolio buckets, and UI components:
+
+```bash
+# API (NestJS + Prisma + Jest)
+cd apps/api && npm ci && npx prisma generate && npx tsc --noEmit && npx jest && npm run build
+
+# Web (Next.js + Vitest)
+cd apps/web && npm ci && npx tsc --noEmit && npm run test && NEXT_PUBLIC_API_URL=http://localhost:3001 npm run build
+```
+
+---
+
 ## Contributing
 
-Contributions, bug reports, and benchmark improvements are welcome:
+Contributions, bug reports, and benchmark improvements are welcome — see [CONTRIBUTING.md](./CONTRIBUTING.md) for guidelines and [SECURITY.md](./SECURITY.md) for security reporting:
 
 1. Fork the repository
 2. Create your feature branch (`git checkout -b feature/amazing-feature`)
