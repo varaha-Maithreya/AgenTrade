@@ -1,8 +1,8 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common'
+import { BadRequestException, Body, Controller, Get, Param, Post, Query } from '@nestjs/common'
 import { ApiTags, ApiOperation, ApiQuery, ApiBody } from '@nestjs/swagger'
 import { QuantService } from './quant.service'
 import { MonteCarloService } from './montecarlo.service'
-import { BacktestService } from './backtest.service'
+import { BacktestService, STRATEGIES, type Strategy } from './backtest.service'
 import { PortfolioOptimizerService } from './optimizer.service'
 import { OptionsPricingService } from './options.service'
 import { FactorExposureService } from './factor-exposure.service'
@@ -281,44 +281,59 @@ export class QuantController {
     ticker: string
     startDate: string
     endDate: string
-    strategy: 'signal_follow' | 'ma_cross' | 'rsi_reversion'
+    strategy: Strategy
     initialCapital: number
     slippage?: number
     spread?: number
     commission?: number
+    allocation?: number
+    stopLossPct?: number
+    holdoutFraction?: number
+    benchmarkTicker?: string
   }) {
-    const { ticker, startDate, endDate, strategy, initialCapital, slippage, spread, commission } = body
+    const { ticker, startDate, endDate, strategy } = body
 
     if (!ticker || !startDate || !endDate || !strategy) {
-      return { error: 'Provide ticker, startDate, endDate, and strategy' }
+      throw new BadRequestException('Provide ticker, startDate, endDate, and strategy')
+    }
+    if (!STRATEGIES.includes(strategy)) {
+      throw new BadRequestException(`Strategy must be one of: ${STRATEGIES.join(', ')}`)
     }
 
-    const validStrategies = ['signal_follow', 'ma_cross', 'rsi_reversion']
-    if (!validStrategies.includes(strategy)) {
-      return { error: `Strategy must be one of: ${validStrategies.join(', ')}` }
+    const parsedStartDate = new Date(startDate)
+    const parsedEndDate = new Date(endDate)
+    if (Number.isNaN(parsedStartDate.getTime()) || Number.isNaN(parsedEndDate.getTime()) || parsedStartDate >= parsedEndDate) {
+      throw new BadRequestException('startDate must be a valid date before endDate')
     }
+
+    const t = ticker.toUpperCase()
+    const benchmarkTicker = (body.benchmarkTicker || 'SPY').toUpperCase()
+    const coverage = { startDate: parsedStartDate, endDate: parsedEndDate, interval: '1d' as const }
 
     try {
-      const parsedStartDate = new Date(startDate)
-      const parsedEndDate = new Date(endDate)
-
-      // JIT
-      await this.priceService.ensurePriceData(ticker.toUpperCase(), {
-        startDate: parsedStartDate,
-        endDate: parsedEndDate,
-        interval: '1d',
-      })
+      // Make sure the ticker and the benchmark both have history for the range
+      await this.priceService.ensurePriceData(t, coverage)
+      if (benchmarkTicker !== t) {
+        await this.priceService.ensurePriceData(benchmarkTicker, coverage).catch(() => null)
+      }
 
       return await this.backtestService.runBacktest({
-        ticker: ticker.toUpperCase(),
+        ticker: t,
         startDate: parsedStartDate,
         endDate: parsedEndDate,
         strategy,
-        initialCapital: initialCapital || 100000,
+        initialCapital: Number(body.initialCapital) || 100000,
+        slippage: body.slippage,
+        spread: body.spread,
+        commission: body.commission,
+        allocation: body.allocation,
+        stopLossPct: body.stopLossPct,
+        holdoutFraction: body.holdoutFraction,
+        benchmarkTicker,
       })
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Unknown error'
-      return { error: message }
+      throw new BadRequestException(message)
     }
   }
 

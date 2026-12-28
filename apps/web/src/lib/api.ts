@@ -841,7 +841,29 @@ export interface QuantBacktestTrade {
   pnlPct: number
   holdDays: number
   status: 'open' | 'closed'
+  exitReason?: 'signal' | 'stop' | 'end'
 }
+
+export interface EquityPoint {
+  date: string
+  equity: number
+}
+
+export interface PeriodMetrics {
+  totalReturn: number
+  cagr: number
+  sharpeRatio: number
+  maxDrawdown: number
+  volatility: number
+}
+
+export interface QuantBenchmark extends PeriodMetrics {
+  ticker: string
+  label: string
+  equityCurve: EquityPoint[]
+}
+
+export type QuantBacktestStrategy = 'signal_follow' | 'ma_cross' | 'rsi_reversion' | 'buy_and_hold'
 
 export interface QuantBacktestResult {
   id?: string
@@ -863,6 +885,14 @@ export interface QuantBacktestResult {
   avgHoldDays: number | null
   trades?: QuantBacktestTrade[]
   runAt?: string
+  // Present on fresh runs, not on stored results
+  volatility?: number
+  exposurePct?: number
+  equityCurve?: EquityPoint[]
+  benchmarks?: QuantBenchmark[]
+  periods?: { splitDate: string; inSample: PeriodMetrics; outOfSample: PeriodMetrics } | null
+  assumptions?: { slippage: number; spread: number; commission: number; allocation: number; stopLossPct: number | null; fills: string }
+  warnings?: string[]
 }
 
 export interface OptionChainLeg {
@@ -1026,8 +1056,14 @@ export function runQuantBacktest(params: {
   ticker: string
   startDate: string
   endDate: string
-  strategy: 'signal_follow' | 'ma_cross' | 'rsi_reversion'
+  strategy: QuantBacktestStrategy
   initialCapital: number
+  slippage?: number
+  spread?: number
+  commission?: number
+  allocation?: number
+  stopLossPct?: number
+  benchmarkTicker?: string
 }): Promise<QuantBacktestResult> {
   return fetchAPI<QuantBacktestResult>('/quant/backtest', {
     method: 'POST',
@@ -1036,6 +1072,31 @@ export function runQuantBacktest(params: {
       ticker: params.ticker.toUpperCase(),
     }),
   })
+}
+
+export interface HistoryDownloadResult {
+  ticker: string
+  stored: number
+  source: string | null
+  from: string | null
+  to: string | null
+  errors: string[]
+}
+
+/** Download and store `years` of daily price history for a ticker. */
+export function downloadPriceHistory(ticker: string, years = 10): Promise<HistoryDownloadResult> {
+  return fetchAPI<HistoryDownloadResult>('/prices/history/download', {
+    method: 'POST',
+    body: JSON.stringify({ ticker: ticker.toUpperCase(), years }),
+  })
+}
+
+/** URL that downloads stored daily history as a CSV file. */
+export function priceHistoryCsvUrl(ticker: string, from?: string, to?: string): string {
+  const q = new URLSearchParams({ ticker: ticker.toUpperCase() })
+  if (from) q.set('from', from)
+  if (to) q.set('to', to)
+  return `${API_BASE}/prices/history/export?${q.toString()}`
 }
 
 export interface SignalAccuracySummary {
@@ -1362,4 +1423,245 @@ export function getPythonTemplates(): Promise<PythonTemplate[]> {
       const wrapped = res as { templates?: PythonTemplate[] }
       return Array.isArray(wrapped.templates) ? wrapped.templates : []
     })
+}
+
+// ── Portfolio buckets ────────────────────────────────────────────────────────
+
+export type BucketRole = 'core' | 'growth' | 'thematic' | 'speculative' | 'cash'
+
+export interface Bucket {
+  id: string
+  name: string
+  role: BucketRole
+  targetPct: number
+  maxSinglePct?: number
+  description?: string
+  tickers: { ticker: string; weight: number }[]
+}
+
+export interface BucketTemplate {
+  id: string
+  name: string
+  summary: string
+  buckets: Bucket[]
+}
+
+export interface BucketPlan {
+  id: string
+  name: string
+  buckets: Bucket[]
+  cash: number
+  updatedAt: string
+}
+
+export interface BucketPlanAnalysis {
+  plan: BucketPlan
+  totalValue: number
+  buckets: {
+    id: string
+    name: string
+    role: BucketRole
+    targetPct: number
+    actualPct: number
+    value: number
+    targetValue: number
+    gap: number
+    holdings: { ticker: string; value: number; pctOfPlan: number }[]
+  }[]
+  unassigned: { ticker: string; value: number; pctOfPlan: number }[]
+  newMoney: { amount: number; allocations: { bucketId: string; bucketName: string; amount: number; suggestedTicker: string | null }[] } | null
+  warnings: string[]
+}
+
+export interface BucketBacktest {
+  planId: string
+  years: number
+  rebalance: string
+  weights: Record<string, number>
+  plan: PeriodMetrics & { equityCurve: EquityPoint[] }
+  spy: PeriodMetrics & { equityCurve: EquityPoint[] }
+  warnings: string[]
+}
+
+export function getBucketTemplates(): Promise<BucketTemplate[]> {
+  return fetchAPI<BucketTemplate[]>('/buckets/templates')
+}
+
+export function getBucketPlans(): Promise<BucketPlan[]> {
+  return fetchAPI<BucketPlan[]>('/buckets')
+}
+
+export function saveBucketPlan(plan: { name: string; buckets: Bucket[]; cash?: number }): Promise<BucketPlan> {
+  return fetchAPI<BucketPlan>('/buckets', { method: 'POST', body: JSON.stringify(plan) })
+}
+
+export function deleteBucketPlan(id: string): Promise<{ deleted: string }> {
+  return fetchAPI(`/buckets/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export function analyzeBucketPlan(id: string, newMoney?: number): Promise<BucketPlanAnalysis> {
+  const q = newMoney && newMoney > 0 ? `?newMoney=${encodeURIComponent(String(newMoney))}` : ''
+  return fetchAPI<BucketPlanAnalysis>(`/buckets/${encodeURIComponent(id)}/analysis${q}`)
+}
+
+export function backtestBucketPlan(id: string, opts: { years?: number; rebalance?: string; initialCapital?: number }): Promise<BucketBacktest> {
+  return fetchAPI<BucketBacktest>(`/buckets/${encodeURIComponent(id)}/backtest`, { method: 'POST', body: JSON.stringify(opts) })
+}
+
+// ── Paper trading ────────────────────────────────────────────────────────────
+
+export interface PaperPosition {
+  ticker: string
+  shares: number
+  avgPrice: number
+  stopPrice: number
+  openedAt: string
+}
+
+export interface PaperOrder {
+  at: string
+  side: 'BUY' | 'SELL'
+  ticker: string
+  shares: number
+  price: number
+  reason: string
+  status: 'filled' | 'rejected'
+  notes: string[]
+  realizedPnl?: number
+}
+
+export interface TradingStatus {
+  mode: 'paper'
+  loopEnabled: boolean
+  tickers: string[]
+  limits: Record<string, number>
+  equityAtCost: number
+  account: {
+    cash: number
+    startingCash: number
+    positions: Record<string, PaperPosition>
+    dayStartEquity: number
+    peakEquity: number
+    tradesToday: number
+    killSwitch: boolean
+    haltedReason: string | null
+    createdAt: string
+    orders: PaperOrder[]
+    equityHistory: { date: string; equity: number }[]
+  }
+  lastRun: {
+    at: string
+    equity: number
+    stopsHit: string[]
+    evaluations: { ticker: string; decision: string; reasons: string[] }[]
+    orders: { side: string; ticker: string; shares: number; status: string; notes: string[] }[]
+    skipped?: string
+  } | null
+}
+
+export function getTradingStatus(): Promise<TradingStatus> {
+  return fetchAPI<TradingStatus>('/trading/status')
+}
+
+export function setKillSwitch(on: boolean): Promise<{ killSwitch: boolean }> {
+  return fetchAPI('/trading/kill-switch', { method: 'POST', body: JSON.stringify({ on }) })
+}
+
+export function runTradingLoopNow(): Promise<TradingStatus['lastRun']> {
+  return fetchAPI('/trading/run', { method: 'POST' })
+}
+
+export function resetPaperAccount(startingCash?: number): Promise<unknown> {
+  return fetchAPI('/trading/reset', { method: 'POST', body: JSON.stringify({ startingCash }) })
+}
+
+// ── Research: signal lab, pre-trade gate, growth candidates ──────────────────
+
+export type CueVerdict = 'promoted' | 'rejected' | 'insufficient_data'
+
+export interface CueSplitStats {
+  observations: number
+  effectiveObservations: number
+  ic: number
+  tStat: number
+  topMinusBottomPct: number
+  topHitRatePct: number
+}
+
+export interface CueResult {
+  key: string
+  label: string
+  family: 'sentiment' | 'hidden' | 'price'
+  description: string
+  verdict: CueVerdict
+  direction: 1 | -1 | 0
+  bestHorizon: number | null
+  weight: number
+  horizons: { horizon: number; inSample: CueSplitStats | null; outOfSample: CueSplitStats | null; verdict: CueVerdict; reason: string }[]
+  coverage: { tickers: number; observations: number }
+}
+
+export interface LabReport {
+  generatedAt: string
+  tickers: string[]
+  benchmark: string | null
+  splitDate: string | null
+  cues: CueResult[]
+  tests: number
+  expectedFalsePasses: number
+  promoted: string[]
+  notes: string[]
+}
+
+export interface GateMetrics { totalReturn: number; cagr: number; sharpeRatio: number; maxDrawdown: number; volatility: number }
+
+export interface GateResult {
+  ticker: string
+  pass: boolean
+  reasons: string[]
+  years: number
+  trades: number
+  rule: GateMetrics | null
+  buyAndHold: GateMetrics | null
+  heldOut: { splitDate: string; rule: GateMetrics; buyAndHold: GateMetrics | null } | null
+}
+
+export interface CueScore {
+  ticker: string
+  asOf: string | null
+  score: number | null
+  stance: 'positive' | 'negative' | 'neutral' | 'no_proven_cues'
+  readings: { key: string; label: string; value: number | null; z: number | null; verdict: CueVerdict; contribution: number }[]
+}
+
+export interface GrowthCandidate {
+  ticker: string
+  gate: GateResult
+  cues: CueScore | null
+  momentum12_1Pct: number | null
+  return1yPct: number | null
+  volatilityPct: number | null
+  eligible: boolean
+  rankScore: number
+  notes: string[]
+}
+
+export function getSignalLabReport(): Promise<{ report: LabReport | null }> {
+  return fetchAPI('/research/lab')
+}
+
+export function runSignalLab(tickers: string[], years = 10, benchmark = 'SPY'): Promise<LabReport> {
+  return fetchAPI('/research/lab/run', { method: 'POST', body: JSON.stringify({ tickers, years, benchmark }) })
+}
+
+export function getGrowthCandidates(tickers: string[]): Promise<{ candidates: GrowthCandidate[]; labRunAt: string | null; promotedCues: string[]; notes: string[] }> {
+  return fetchAPI('/research/candidates', { method: 'POST', body: JSON.stringify({ tickers }) })
+}
+
+export function getPreTradeGate(ticker: string): Promise<GateResult> {
+  return fetchAPI(`/research/gate/${encodeURIComponent(ticker.toUpperCase())}`)
+}
+
+export function downloadPriceHistoryMany(tickers: string[], years = 10): Promise<{ results: HistoryDownloadResult[]; ok: number; failed: string[] }> {
+  return fetchAPI('/prices/history/download-many', { method: 'POST', body: JSON.stringify({ tickers, years }) })
 }

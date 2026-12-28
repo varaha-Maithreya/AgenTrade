@@ -100,24 +100,32 @@ export class RiskService {
       warnings.push(`Position capped at ${(maxPositionSize * 100).toFixed(0)}% of portfolio`)
     }
 
-    // Kelly criterion
-    const history = await this.prisma.priceHistory.findMany({
-      where: { ticker, date: { gte: new Date(Date.now() - 60 * 86400000) } },
-      orderBy: { date: 'asc' },
-    })
-
+    // Kelly needs a strategy's own track record (win rate and win/loss size
+    // of its trades). Daily up/down days of the stock say nothing about an
+    // edge, so use the latest stored backtest for this ticker, if any.
     let kellyFraction = 0
-    if (history.length > 10) {
-      const closes = history.map(h => Number(h.close))
-      const returns = closes.slice(1).map((c, i) => (c - closes[i]) / closes[i])
-      const wins = returns.filter(r => r > 0)
-      const losses = returns.filter(r => r < 0)
-      const winRate = wins.length / returns.length
-      const avgWin = wins.length > 0 ? wins.reduce((a, b) => a + b, 0) / wins.length : 0
-      const avgLoss = losses.length > 0 ? Math.abs(losses.reduce((a, b) => a + b, 0) / losses.length) : 1
-      const winLossRatio = avgLoss > 0 ? avgWin / avgLoss : 1
-      kellyFraction = winRate - ((1 - winRate) / winLossRatio)
-      kellyFraction = Math.max(0, Math.min(0.25, kellyFraction)) // Cap at 25%
+    const run = await this.prisma.backtestRun.findFirst({
+      where: { ticker: ticker.toUpperCase() },
+      orderBy: { runAt: 'desc' },
+      select: { trades: true, strategy: true },
+    }).catch(() => null)
+    const trades: { pnl: number; entryPrice: number; shares: number }[] = (() => {
+      try { return run?.trades ? JSON.parse(String(run.trades)) : [] } catch { return [] }
+    })()
+    if (trades.length >= 20) {
+      const rets = trades.map(t => (t.entryPrice > 0 && t.shares > 0 ? t.pnl / (t.entryPrice * t.shares) : 0))
+      const wins = rets.filter(r => r > 0)
+      const losses = rets.filter(r => r <= 0)
+      const winRate = wins.length / rets.length
+      const avgWin = wins.length ? wins.reduce((a, b) => a + b, 0) / wins.length : 0
+      const avgLoss = losses.length ? Math.abs(losses.reduce((a, b) => a + b, 0) / losses.length) : 0
+      if (avgLoss > 0 && avgWin > 0) {
+        kellyFraction = winRate - (1 - winRate) / (avgWin / avgLoss)
+        // Half-Kelly, capped at 25%: full Kelly is far too aggressive for estimated edges
+        kellyFraction = Math.max(0, Math.min(0.25, kellyFraction / 2))
+      }
+    } else {
+      warnings.push(`Kelly fraction needs at least 20 backtested trades for ${ticker.toUpperCase()}; run a backtest first.`)
     }
 
     return {

@@ -48,7 +48,7 @@ Write-Host " done" -ForegroundColor Green
 # Step 3: Start Python NLP service in new window
 Write-Host ""
 Write-Host "[3/5] Starting Python NLP service (FinBERT)..." -ForegroundColor Yellow
-Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$PROJECT\apps\nlp'; if (Test-Path 'venv\Scripts\Activate.ps1') { .\venv\Scripts\Activate.ps1 }; uvicorn main:app --host 0.0.0.0 --port 8000 --reload"
+Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$PROJECT\apps\nlp'; if (Test-Path 'venv\Scripts\Activate.ps1') { .\venv\Scripts\Activate.ps1 }; uvicorn main:app --host 127.0.0.1 --port 8000 --reload"
 Write-Host "  NLP service starting at http://localhost:8000" -ForegroundColor Green
 
 # Wait for NLP

@@ -5,11 +5,13 @@ import {
   UnauthorizedException,
 } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
+import { createHash, timingSafeEqual } from 'crypto'
+
+const digest = (v: string) => createHash('sha256').update(v).digest()
 
 /**
- * TraderAuthGuard ensures that requests are either:
- * 1. From a local trusted source (localhost)
- * 2. Authenticated via the X-TRADER-KEY header
+ * TraderAuthGuard ensures that requests are authenticated via the
+ * X-TRADER-KEY header (the web proxy adds it server-side).
  * 
  * Designed for professional terminal security where high performance is required
  * without the overhead of full JWT session management.
@@ -40,7 +42,8 @@ export class TraderAuthGuard implements CanActivate {
 
     const providedKey = request.headers['x-trader-key']
 
-    if (providedKey === traderKey) {
+    // Constant-time comparison so the key can't be guessed byte by byte
+    if (typeof providedKey === 'string' && timingSafeEqual(digest(providedKey), digest(traderKey))) {
       return true
     }
 

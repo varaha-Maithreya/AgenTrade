@@ -579,7 +579,7 @@ cp ~/Documents/agentrade/.env ~/Documents/agentrade/apps/api/.env
 
 ```env
 # Database
-DATABASE_URL=postgresql://agentrade:agentrade_secret@localhost:5432/agentrade
+DATABASE_URL=postgresql://agentrade:<POSTGRES_PASSWORD>@localhost:5432/agentrade
 
 # Redis
 REDIS_URL=redis://localhost:6379

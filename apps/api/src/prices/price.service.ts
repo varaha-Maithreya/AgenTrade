@@ -8,6 +8,33 @@ import { scrapeGoogleQuote } from '../ingestion/sources/google-finance.adapter'
 // New stable API base — all endpoints after Aug 31 2025
 const FMP = 'https://financialmodelingprep.com/stable'
 
+interface DailyCandle {
+  date: string // YYYY-MM-DD, exchange-local trading day
+  open: number
+  high: number
+  low: number
+  close: number
+  volume: number
+  changeAmt: number | null
+  changePct: number | null
+}
+
+export interface HistoryDownloadResult {
+  ticker: string
+  stored: number
+  source: string | null
+  from: string | null
+  to: string | null
+  errors: string[]
+}
+
+function easternDateString(epochMs: number): string {
+  // en-CA formats as YYYY-MM-DD
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date(epochMs))
+}
+
 @Injectable()
 export class PriceService {
   private readonly logger = new Logger(PriceService.name)
@@ -86,7 +113,10 @@ export class PriceService {
       : true
 
     if (historyCount < 30 || !hasCoverage) {
-      await this.fetchDailyHistory(companyId, normalizedTicker)
+      await this.fetchDailyHistory(companyId, normalizedTicker, {
+        from: coverage?.startDate,
+        to: coverage?.endDate && coverage.endDate < new Date() ? coverage.endDate : undefined,
+      })
     }
   }
 
@@ -287,46 +317,176 @@ export class PriceService {
     }
   }
 
-  async fetchDailyHistory(companyId: string, ticker: string) {
-    try {
+  /**
+   * Download daily OHLCV history and store it. Tries every configured source
+   * (Massive, FMP, then yfinance through the NLP service) and keeps the one
+   * that reaches furthest back, stopping early once a source covers `from`.
+   * Never throws; returns a summary with `stored: 0` and the per-source errors
+   * when nothing could be fetched.
+   */
+  async fetchDailyHistory(
+    companyId: string,
+    ticker: string,
+    options: { from?: Date; to?: Date } = {},
+  ): Promise<HistoryDownloadResult> {
+    const to = options.to ?? new Date()
+    const from = options.from ?? this.shiftUtcDays(to, -400)
+    const fromStr = from.toISOString().slice(0, 10)
+    const toStr = to.toISOString().slice(0, 10)
+    const errors: string[] = []
+    let best: { source: string; candles: DailyCandle[] } | null = null
+
+    const sources: Array<{ name: string; enabled: boolean; fetch: () => Promise<DailyCandle[]> }> = [
+      { name: 'massive', enabled: Boolean(this.config.get('MASSIVE_API_KEY')), fetch: () => this.fetchMassiveCandles(ticker, fromStr, toStr) },
+      { name: 'fmp', enabled: Boolean(this.key), fetch: () => this.fetchFmpCandles(ticker, fromStr, toStr) },
+      { name: 'yfinance', enabled: true, fetch: () => this.fetchYfinanceCandles(ticker, fromStr, toStr) },
+    ]
+
+    for (const source of sources) {
+      if (!source.enabled) continue
       try {
-        const { data: fmpData } = await axios.get(`${FMP}/historical-price-eod/full`, {
-          params: { symbol: ticker, apikey: this.key },
-          timeout: 15000,
-        })
-
-        const rows = Array.isArray(fmpData) ? fmpData : fmpData?.historical ?? []
-        if (rows.length > 0) {
-          await this.storeHistory(companyId, ticker, rows.map((d: any) => ({
-            date: d.date,
-            open: d.open ?? d.close ?? 0,
-            high: d.high ?? d.close ?? 0,
-            low: d.low ?? d.close ?? 0,
-            close: d.close ?? 0,
-            volume: d.volume ?? 0,
-            changeAmt: d.change ?? null,
-            changePct: d.changePercent ?? null,
-            source: 'fmp'
-          })))
-          return
+        const candles = (await source.fetch())
+          .filter(c => c.close > 0 && c.date >= fromStr && c.date <= toStr)
+          .sort((a, b) => a.date.localeCompare(b.date))
+        if (candles.length === 0) {
+          errors.push(`${source.name}: no data`)
+          continue
         }
-      } catch (fmpErr: any) {
-        this.logger.warn(`FMP history failed for ${ticker}: ${fmpErr.message}, trying yfinance fallback`)
+        if (!best || candles[0].date < best.candles[0].date) {
+          best = { source: source.name, candles }
+        }
+        // Covers the requested start (allowing for weekends and holidays)
+        if (this.daysBetweenIso(fromStr, candles[0].date) <= 5) break
+      } catch (err: any) {
+        errors.push(`${source.name}: ${err?.message ?? err}`)
+        this.logger.warn(`History source ${source.name} failed for ${ticker}: ${err?.message ?? err}`)
       }
-
-      const nlpUrl = this.config.get('NLP_SERVICE_URL') || 'http://localhost:8000'
-      const { data: yfData } = await axios.get(`${nlpUrl}/history/${ticker}`, {
-        params:  { days: 400 },
-        timeout: 30000,
-      })
-
-      const history: any[] = yfData?.history || []
-      if (history.length > 0) {
-        await this.storeHistory(companyId, ticker, history.map(d => ({ ...d, source: 'yfinance' })))
-      }
-    } catch (err: any) {
-      this.logger.error(`Complete history failure for ${ticker}: ${err.message}`)
     }
+
+    if (!best) {
+      this.logger.error(`Complete history failure for ${ticker}: ${errors.join('; ')}`)
+      return { ticker, stored: 0, source: null, from: null, to: null, errors }
+    }
+
+    await this.removeMisalignedDailyRows(ticker)
+    await this.storeHistory(companyId, ticker, best.candles.map(c => ({ ...c, source: best!.source })))
+    return {
+      ticker,
+      stored: best.candles.length,
+      source: best.source,
+      from: best.candles[0].date,
+      to: best.candles[best.candles.length - 1].date,
+      errors,
+    }
+  }
+
+  /** Download `years` of daily history for a ticker, creating the company row if needed. */
+  async downloadHistory(ticker: string, years = 10): Promise<HistoryDownloadResult> {
+    const t = ticker.toUpperCase().trim()
+    const safeYears = Math.min(Math.max(Number(years) || 10, 1), 30)
+    const companyId = await this.ensureTickerExists(t)
+    const to = new Date()
+    const from = new Date(Date.UTC(to.getUTCFullYear() - safeYears, to.getUTCMonth(), to.getUTCDate()))
+    return this.fetchDailyHistory(companyId, t, { from, to })
+  }
+
+  /** Download history for several tickers one after another (providers rate-limit parallel calls). */
+  async downloadHistoryMany(tickers: string[], years = 10): Promise<HistoryDownloadResult[]> {
+    const unique = [...new Set(tickers.map(t => String(t).toUpperCase().trim()).filter(Boolean))]
+    const results: HistoryDownloadResult[] = []
+    for (const t of unique) {
+      try {
+        results.push(await this.downloadHistory(t, years))
+      } catch (err: any) {
+        results.push({ ticker: t, stored: 0, source: null, from: null, to: null, errors: [err?.message ?? String(err)] })
+      }
+    }
+    return results
+  }
+
+  /** Stored daily bars as CSV, oldest first. */
+  async exportHistoryCsv(ticker: string, from?: Date, to?: Date): Promise<string> {
+    const rows = await this.prisma.priceHistory.findMany({
+      where: {
+        ticker: ticker.toUpperCase(),
+        interval: '1d',
+        ...(from || to ? { date: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}),
+      },
+      orderBy: { date: 'asc' },
+      select: { date: true, open: true, high: true, low: true, close: true, volume: true, source: true },
+    })
+    const lines = ['date,open,high,low,close,volume,source']
+    for (const r of rows) {
+      lines.push([r.date.toISOString().slice(0, 10), r.open, r.high, r.low, r.close, r.volume, r.source].join(','))
+    }
+    return lines.join('\n') + '\n'
+  }
+
+  private async fetchMassiveCandles(ticker: string, from: string, to: string): Promise<DailyCandle[]> {
+    const massiveKey = this.config.get('MASSIVE_API_KEY')
+    const url = `https://api.massive.com/v2/aggs/ticker/${encodeURIComponent(ticker)}/range/1/day/${from}/${to}`
+    const { data } = await axios.get(url, {
+      params: { adjusted: true, sort: 'asc', limit: 50000, apiKey: massiveKey },
+      timeout: 30000,
+    })
+    // Massive bars: t = epoch ms at the start of the session in US/Eastern
+    return (data?.results ?? []).map((d: any) => ({
+      date: easternDateString(d.t),
+      open: d.o, high: d.h, low: d.l, close: d.c, volume: d.v ?? 0,
+      changeAmt: null, changePct: null,
+    }))
+  }
+
+  private async fetchFmpCandles(ticker: string, from: string, to: string): Promise<DailyCandle[]> {
+    const { data } = await axios.get(`${FMP}/historical-price-eod/full`, {
+      params: { symbol: ticker, from, to, apikey: this.key },
+      timeout: 30000,
+    })
+    const rows = Array.isArray(data) ? data : data?.historical ?? []
+    return rows.map((d: any) => ({
+      date: String(d.date).slice(0, 10),
+      open: d.open ?? d.close ?? 0,
+      high: d.high ?? d.close ?? 0,
+      low: d.low ?? d.close ?? 0,
+      close: d.close ?? 0,
+      volume: d.volume ?? 0,
+      changeAmt: d.change ?? null,
+      changePct: d.changePercent ?? null,
+    }))
+  }
+
+  private async fetchYfinanceCandles(ticker: string, from: string, to: string): Promise<DailyCandle[]> {
+    const nlpUrl = this.config.get('NLP_SERVICE_URL') || 'http://localhost:8000'
+    const { data } = await axios.get(`${nlpUrl}/history/${encodeURIComponent(ticker)}`, {
+      params: { start: from, end: to },
+      timeout: 60000,
+    })
+    if (data?.error) throw new Error(data.error)
+    return (data?.history ?? []).map((d: any) => ({
+      date: String(d.date).slice(0, 10),
+      open: d.open, high: d.high, low: d.low, close: d.close, volume: d.volume ?? 0,
+      changeAmt: null, changePct: null,
+    }))
+  }
+
+  /**
+   * Older Massive downloads stored daily bars at 04:00/05:00 UTC instead of
+   * midnight, so the same trading day could appear twice next to FMP/yfinance
+   * rows. Daily bars are always stored at UTC midnight now; drop the others.
+   */
+  private async removeMisalignedDailyRows(ticker: string) {
+    try {
+      const removed = await this.prisma.$executeRaw`
+        DELETE FROM "PriceHistory"
+        WHERE "ticker" = ${ticker} AND "interval" = '1d' AND "date" <> date_trunc('day', "date")`
+      if (removed > 0) this.logger.log(`${ticker}: removed ${removed} misaligned daily rows`)
+    } catch (err: any) {
+      this.logger.warn(`Could not clean misaligned rows for ${ticker}: ${err?.message ?? err}`)
+    }
+  }
+
+  private daysBetweenIso(a: string, b: string): number {
+    return Math.abs(Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000
   }
 
   private async hasDailyCoverage(ticker: string, startDate?: Date, endDate?: Date): Promise<boolean> {
@@ -376,39 +536,27 @@ export class PriceService {
   }
 
   private async storeHistory(companyId: string, ticker: string, candles: any[]) {
-    for (const day of candles) {
-      await this.prisma.priceHistory.upsert({
-        where: {
-          ticker_date_interval: {
-            ticker,
-            date:     new Date(day.date),
-            interval: '1d',
-          },
-        },
-        create: {
-          companyId, ticker,
-          interval:  '1d',
-          date:      new Date(day.date),
+    const CHUNK = 200
+    for (let i = 0; i < candles.length; i += CHUNK) {
+      const chunk = candles.slice(i, i + CHUNK)
+      await this.prisma.$transaction(chunk.map(day => {
+        const date = new Date(`${String(day.date).slice(0, 10)}T00:00:00.000Z`)
+        const values = {
           open:      day.open,
           high:      day.high,
           low:       day.low,
           close:     day.close,
           volume:    day.volume,
-          changeAmt: day.changeAmt,
-          changePct: day.changePct,
+          changeAmt: day.changeAmt ?? null,
+          changePct: day.changePct ?? null,
           source:    day.source,
-        },
-        update: {
-          open:      day.open,
-          high:      day.high,
-          low:       day.low,
-          close:     day.close,
-          volume:    day.volume,
-          changeAmt: day.changeAmt,
-          changePct: day.changePct,
-          source:    day.source,
-        },
-      })
+        }
+        return this.prisma.priceHistory.upsert({
+          where:  { ticker_date_interval: { ticker, date, interval: '1d' } },
+          create: { companyId, ticker, interval: '1d', date, ...values },
+          update: values,
+        })
+      }))
     }
     this.logger.log(`${ticker}: ${candles.length} days stored from ${candles[0]?.source}`)
   }
@@ -461,50 +609,9 @@ export class PriceService {
       throw err
     }
   }
+  /** Kept for the chat tool and older clients: two years of daily history. */
   async fetchMassiveHistory(ticker: string) {
-    const massiveKey = this.config.get('MASSIVE_API_KEY')
-    if (!massiveKey) {
-      throw new Error('MASSIVE_API_KEY is not configured')
-    }
-
-    try {
-      const end = new Date()
-      const start = new Date()
-      start.setFullYear(start.getFullYear() - 2)
-
-      const startStr = start.toISOString().split('T')[0]
-      const endStr = end.toISOString().split('T')[0]
-
-      const url = `https://api.massive.com/v2/aggs/ticker/${ticker}/range/1/day/${startStr}/${endStr}?apiKey=${massiveKey}`
-      this.logger.log(`Fetching 2-year history for ${ticker} from Massive: ${url}`)
-
-      const { data } = await axios.get(url, { timeout: 15000 })
-
-      if (data.results && data.results.length > 0) {
-        const companyId = await this.getCompanyId(ticker)
-
-        // Massive returns results in the 'results' array where:
-        // c: close, h: high, l: low, o: open, v: volume, t: timestamp
-        const candles = data.results.map((d: any) => ({
-          date: new Date(d.t).toISOString(),
-          open: d.o,
-          high: d.h,
-          low: d.l,
-          close: d.c,
-          volume: d.v,
-          changeAmt: d.c - d.o,
-          changePct: ((d.c - d.o) / d.o) * 100,
-          source: 'massive'
-        }))
-
-        await this.storeHistory(companyId, ticker, candles)
-        return candles
-      }
-      return []
-    } catch (err: any) {
-      this.logger.error(`Massive history failure for ${ticker}: ${err.message}`)
-      throw err
-    }
+    return this.downloadHistory(ticker, 2)
   }
 
   async getLatestQuote(ticker: string) {

@@ -185,7 +185,79 @@ describe('BacktestService', () => {
     })
   })
 
-  // ── private: computeMetrics ───────────────────────────────────────────────────
+  // ── runBacktest — honesty features ─────────────────────────────────────────
+
+  describe('runBacktest() comparisons and assumptions', () => {
+    it('compares against buy-and-hold of the same ticker and SPY', async () => {
+      prisma.priceHistory.findMany.mockResolvedValue(makePriceSeries(120))
+
+      const result = await service.runBacktest({
+        ticker: 'AAPL', startDate: makeDate(0), endDate: makeDate(120), strategy: 'ma_cross', initialCapital: 10_000,
+      })
+
+      expect(result.benchmarks.map(b => b.ticker)).toEqual(['AAPL', 'SPY'])
+      // Steadily rising prices: buy-and-hold must make money
+      expect(result.benchmarks[0].totalReturn).toBeGreaterThan(0)
+    })
+
+    it('warns when no SPY history is stored', async () => {
+      prisma.priceHistory.findMany.mockImplementation(({ where }: any) =>
+        Promise.resolve(where.ticker === 'SPY' ? [] : makePriceSeries(60)))
+
+      const result = await service.runBacktest({
+        ticker: 'AAPL', startDate: makeDate(0), endDate: makeDate(60), strategy: 'rsi_reversion', initialCapital: 10_000,
+      })
+
+      expect(result.benchmarks.map(b => b.ticker)).toEqual(['AAPL'])
+      expect(result.warnings.join(' ')).toMatch(/No SPY price history/)
+    })
+
+    it('applies non-zero default trading costs', async () => {
+      prisma.priceHistory.findMany.mockResolvedValue(makePriceSeries(30))
+
+      const result = await service.runBacktest({
+        ticker: 'AAPL', startDate: makeDate(0), endDate: makeDate(30), strategy: 'buy_and_hold', initialCapital: 10_000,
+      })
+
+      expect(result.assumptions.slippage).toBeGreaterThan(0)
+      expect(result.assumptions.fills).toBe('next bar open')
+    })
+
+    it('marks buy-and-hold to market daily so the equity curve has one point per bar', async () => {
+      prisma.priceHistory.findMany.mockResolvedValue(makePriceSeries(30))
+
+      const result = await service.runBacktest({
+        ticker: 'AAPL', startDate: makeDate(0), endDate: makeDate(30), strategy: 'buy_and_hold', initialCapital: 10_000,
+      })
+
+      expect(result.equityCurve).toHaveLength(30)
+      expect(result.totalTrades).toBe(1)
+    })
+
+    it('drops duplicate rows for the same trading day', async () => {
+      const series = makePriceSeries(10)
+      const dup = { ...series[5], date: new Date(series[5].date.getTime() + 4 * 3600_000) }
+      prisma.priceHistory.findMany.mockResolvedValue([...series, dup].sort((a, b) => a.date.getTime() - b.date.getTime()))
+
+      const result = await service.runBacktest({
+        ticker: 'AAPL', startDate: makeDate(0), endDate: makeDate(10), strategy: 'buy_and_hold', initialCapital: 10_000,
+      })
+
+      expect(result.equityCurve).toHaveLength(10)
+    })
+
+    it('warns when fewer than 5 years are tested', async () => {
+      prisma.priceHistory.findMany.mockResolvedValue(makePriceSeries(30))
+
+      const result = await service.runBacktest({
+        ticker: 'AAPL', startDate: makeDate(0), endDate: makeDate(30), strategy: 'buy_and_hold', initialCapital: 10_000,
+      })
+
+      expect(result.warnings.join(' ')).toMatch(/Less than 5 years/)
+    })
+  })
+
+  // ── private: computeMetrics (legacy curve built from trades) ─────────────────
 
   describe('computeMetrics() (private)', () => {
     const svc = () => service as any
@@ -193,132 +265,38 @@ describe('BacktestService', () => {
     const end = makeDate(365)
 
     it('returns zero P&L metrics when there are no trades', () => {
-      const result: BacktestResult = svc().computeMetrics([], 10_000, start, end, 'ma_cross', 'AAPL')
-
+      const result = svc().computeMetrics([], 10_000, start, end, 'ma_cross', 'AAPL')
       expect(result.totalTrades).toBe(0)
       expect(result.finalCapital).toBeCloseTo(10_000)
       expect(result.totalReturn).toBeCloseTo(0)
-      expect(result.winRate).toBeCloseTo(0)
     })
 
     it('calculates totalReturn as percentage gain on initialCapital', () => {
-      const trades = [makeTrade(500, 30)] // +$500 P&L on $10k capital
-
-      const result: BacktestResult = svc().computeMetrics(trades, 10_000, start, end, 'ma_cross', 'AAPL')
-
-      expect(result.totalReturn).toBeCloseTo(5.0) // 500/10000 * 100 = 5%
+      const result = svc().computeMetrics([makeTrade(1_000), makeTrade(500)], 10_000, start, end, 'ma_cross', 'AAPL')
+      expect(result.totalReturn).toBeCloseTo(15)
+      expect(result.finalCapital).toBeCloseTo(11_500)
     })
 
-    it('counts winning and losing trades correctly', () => {
-      const trades = [makeTrade(200, 5), makeTrade(-150, 3), makeTrade(100, 7), makeTrade(-80, 2)]
-
-      const result: BacktestResult = svc().computeMetrics(trades, 10_000, start, end, 'ma_cross', 'AAPL')
-
-      expect(result.winningTrades).toBe(2)
+    it('counts winning and losing trades and profit factor', () => {
+      const result = svc().computeMetrics([makeTrade(300), makeTrade(-100), makeTrade(-50)], 10_000, start, end, 'ma_cross', 'AAPL')
+      expect(result.winningTrades).toBe(1)
       expect(result.losingTrades).toBe(2)
-      expect(result.winRate).toBeCloseTo(50.0)
-    })
-
-    it('computes profitFactor as grossProfit / grossLoss', () => {
-      const trades = [makeTrade(300, 5), makeTrade(-100, 3)]
-      // grossProfit = 300, grossLoss = 100 → profitFactor = 3.0
-
-      const result: BacktestResult = svc().computeMetrics(trades, 10_000, start, end, 'ma_cross', 'AAPL')
-
-      expect(result.profitFactor).toBeCloseTo(3.0)
+      expect(result.profitFactor).toBeCloseTo(2, 3)
     })
 
     it('returns profitFactor of 999 (Infinity sentinel) when there are no losing trades', () => {
-      const trades = [makeTrade(500, 5), makeTrade(200, 3)]
-
-      const result: BacktestResult = svc().computeMetrics(trades, 10_000, start, end, 'ma_cross', 'AAPL')
-
-      expect(result.profitFactor).toBe(999)
+      expect(svc().computeMetrics([makeTrade(100)], 10_000, start, end, 'ma_cross', 'AAPL').profitFactor).toBe(999)
     })
 
-    it('computes CAGR correctly for a 1-year period with 20% nominal gain', () => {
-      // finalCapital = 12000, initialCapital = 10000 → CAGR ≈ 20%
-      const pnl = 2000
-      const trades = [makeTrade(pnl, 30, 100)]
-
-      const result: BacktestResult = svc().computeMetrics(trades, 10_000, start, end, 'ma_cross', 'AAPL')
-
-      // years ≈ 365 / 365.25 ≈ 0.9993, so CAGR ≈ 20.07%
-      expect(result.cagr).toBeGreaterThan(19.5)
-      expect(result.cagr).toBeLessThan(21.0)
+    it('computes CAGR correctly for a 1-year period with 20% gain', () => {
+      const result = svc().computeMetrics([makeTrade(2_000, 365)], 10_000, start, makeDate(365.25), 'ma_cross', 'AAPL')
+      expect(result.cagr).toBeCloseTo(20, 0)
     })
 
-    it('computes avgHoldDays as the mean of all trade holding periods', () => {
-      const trades = [makeTrade(100, 10), makeTrade(-50, 20), makeTrade(80, 30)]
-
-      const result: BacktestResult = svc().computeMetrics(trades, 10_000, start, end, 'ma_cross', 'AAPL')
-
-      expect(result.avgHoldDays).toBeCloseTo(20.0)
-    })
-  })
-
-  // ── private: computeMaxDrawdown ───────────────────────────────────────────────
-
-  describe('computeMaxDrawdown() (private)', () => {
-    it('returns 0 when there are no trades', () => {
-      const dd = (service as any).computeMaxDrawdown([], 10_000)
-
-      expect(dd).toBe(0)
-    })
-
-    it('returns 0 when all trades are profitable', () => {
-      const trades = [makeTrade(100, 5), makeTrade(200, 10)]
-
-      const dd = (service as any).computeMaxDrawdown(trades, 10_000)
-
-      expect(dd).toBe(0)
-    })
-
-    it('computes the correct maximum drawdown for a known equity curve', () => {
-      // equity: 10000 → 11000 → 9000 → 10500  (peak=11000, trough=9000 → DD=18.18%)
-      const trades = [
-        { ...makeTrade(1000, 5), pnl: 1000 },   // 10000 → 11000
-        { ...makeTrade(-2000, 3), pnl: -2000 },  // 11000 → 9000
-        { ...makeTrade(1500, 7), pnl: 1500 },    // 9000 → 10500
-      ]
-
-      const dd = (service as any).computeMaxDrawdown(trades, 10_000)
-
-      // maxDD = (11000 - 9000) / 11000 * 100 ≈ 18.18%
-      expect(dd).toBeCloseTo(18.18, 1)
-    })
-  })
-
-  // ── private: computeSharpeRatio ───────────────────────────────────────────────
-
-  describe('computeSharpeRatio() (private)', () => {
-    it('returns 0 when there are fewer than 2 trades', () => {
-      const sharpe = (service as any).computeSharpeRatio([makeTrade(100, 5)], 10_000)
-
-      expect(sharpe).toBe(0)
-    })
-
-    it('returns 0 when there are no trades', () => {
-      const sharpe = (service as any).computeSharpeRatio([], 10_000)
-
-      expect(sharpe).toBe(0)
-    })
-
-    it('returns a positive Sharpe for consistently profitable short-hold trades', () => {
-      const trades = Array.from({ length: 10 }, (_, i) => makeTrade(100 + i * 10, 5))
-
-      const sharpe = (service as any).computeSharpeRatio(trades, 10_000)
-
-      // Mean return >> 0, std close to 0 relative to mean → sharpe > 0
-      expect(sharpe).toBeGreaterThan(0)
-    })
-
-    it('returns a negative Sharpe for consistently losing trades', () => {
-      const trades = Array.from({ length: 10 }, (_, i) => makeTrade(-100 - i * 10, 5))
-
-      const sharpe = (service as any).computeSharpeRatio(trades, 10_000)
-
-      expect(sharpe).toBeLessThan(0)
+    it('computes max drawdown from the equity curve', () => {
+      // 10k → 11k → 9.9k → 10.4k: peak 11k, trough 9.9k = 10%
+      const result = svc().computeMetrics([makeTrade(1_000), makeTrade(-1_100), makeTrade(500)], 10_000, start, end, 'ma_cross', 'AAPL')
+      expect(result.maxDrawdown).toBeCloseTo(10, 1)
     })
   })
 

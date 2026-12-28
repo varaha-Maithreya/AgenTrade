@@ -58,8 +58,8 @@ function articleSentimentLabel(label?: string | null, score?: number | null): st
 function scoreToLabel(score: number): string {
   if (score >= 80) return 'STRONG BUY'
   if (score >= 65) return 'BUY'
-  if (score >= 45) return 'NEUTRAL'
-  if (score >= 35) return 'SELL'
+  if (score > 35) return 'NEUTRAL'
+  if (score > 20) return 'SELL'
   return 'STRONG SELL'
 }
 

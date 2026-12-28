@@ -3,104 +3,93 @@ import { computeSignalScore, getSourceTrust, ScoringInputs } from '../formula'
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
-function allHigh(): ScoringInputs {
-  return { sentimentScore: 1.0, relevance: 1.0, sourceTrust: 1.0, novelty: 1.0, velocity: 1.0 }
+function strongEvidence(sentimentScore: number): ScoringInputs {
+  return { sentimentScore, relevance: 1.0, sourceTrust: 1.0, novelty: 1.0, velocity: 1.0 }
 }
 
-function allLow(): ScoringInputs {
-  return { sentimentScore: -1.0, relevance: 0.0, sourceTrust: 0.0, novelty: 0.0, velocity: 0.0 }
+// Typical inputs for a well-sourced, relevant, fresh story
+function reutersStory(sentimentScore: number): ScoringInputs {
+  return { sentimentScore, relevance: 1.0, sourceTrust: getSourceTrust('Reuters'), novelty: 1.0, velocity: 1.0 }
 }
 
 // ── computeSignalScore ────────────────────────────────────────────────────────
 
 describe('computeSignalScore', () => {
-  describe('label thresholds', () => {
-    it('returns STRONG_BUY when all inputs are at maximum', () => {
-      const result = computeSignalScore(allHigh())
+  describe('direction comes from sentiment', () => {
+    it('never labels negative news as a buy, however strong the evidence', () => {
+      for (const sentiment of [-0.1, -0.3, -0.5, -0.8, -1.0]) {
+        const result = computeSignalScore(reutersStory(sentiment))
+        expect(result.score).toBeLessThan(50)
+        expect(['WATCH', 'SELL', 'STRONG_SELL']).toContain(result.label)
+      }
+    })
 
+    it('scores a clearly negative Reuters story (-0.5) as SELL', () => {
+      const result = computeSignalScore(reutersStory(-0.5))
+      expect(result.score).toBe(26)
+      expect(result.label).toBe('SELL')
+    })
+
+    it('scores neutral news as exactly 50 / WATCH regardless of evidence', () => {
+      expect(computeSignalScore(strongEvidence(0)).score).toBe(50)
+      expect(computeSignalScore(strongEvidence(0)).label).toBe('WATCH')
+      expect(computeSignalScore({ sentimentScore: 0, relevance: 0.9, sourceTrust: 0.85, novelty: 0.8, velocity: 0.6 }).label).toBe('WATCH')
+    })
+
+    it('is symmetric: flipping the sentiment mirrors the score around 50', () => {
+      const pos = computeSignalScore({ sentimentScore: 0.6, relevance: 0.6, sourceTrust: 0.7, novelty: 0.5, velocity: 0.4 })
+      const neg = computeSignalScore({ sentimentScore: -0.6, relevance: 0.6, sourceTrust: 0.7, novelty: 0.5, velocity: 0.4 })
+      expect(pos.score - 50).toBe(50 - neg.score)
+    })
+
+    it('pulls weakly-evidenced stories toward neutral', () => {
+      const weak = computeSignalScore({ sentimentScore: 1.0, relevance: 0.1, sourceTrust: 0.1, novelty: 0.1, velocity: 0.1 })
+      expect(weak.score).toBe(55)
+      expect(weak.label).toBe('WATCH')
+    })
+  })
+
+  describe('label thresholds', () => {
+    it('returns STRONG_BUY / 100 for maximally positive, maximally evidenced news', () => {
+      const result = computeSignalScore(strongEvidence(1))
       expect(result.score).toBe(100)
       expect(result.label).toBe('STRONG_BUY')
     })
 
-    it('returns STRONG_SELL when all inputs are at minimum', () => {
-      const result = computeSignalScore(allLow())
-
+    it('returns STRONG_SELL / 0 for maximally negative, maximally evidenced news', () => {
+      const result = computeSignalScore(strongEvidence(-1))
       expect(result.score).toBe(0)
       expect(result.label).toBe('STRONG_SELL')
     })
 
-    it('returns BUY for inputs producing score in [65, 79]', () => {
-      // s=0.75, weighted = 0.75*0.35 + 0.7*0.20 + 0.7*0.20 + 0.6*0.15 + 0.6*0.10 = 0.6925 → score=69
-      const result = computeSignalScore({
-        sentimentScore: 0.5,
-        relevance: 0.7,
-        sourceTrust: 0.7,
-        novelty: 0.6,
-        velocity: 0.6,
-      })
-
-      expect(result.score).toBe(69)
+    it('returns BUY for scores in [65, 79]', () => {
+      // quality = 0.7*0.35 + 0.7*0.30 + 0.6*0.20 + 0.6*0.15 = 0.665 → 50 + 50*0.5*0.665 = 66.6 → 67
+      const result = computeSignalScore({ sentimentScore: 0.5, relevance: 0.7, sourceTrust: 0.7, novelty: 0.6, velocity: 0.6 })
+      expect(result.score).toBe(67)
       expect(result.label).toBe('BUY')
     })
 
-    it('returns WATCH for inputs producing score in [45, 64]', () => {
-      // s=0.5, all others=0.5 → weighted=0.5 → score=50
-      const result = computeSignalScore({
-        sentimentScore: 0.0,
-        relevance: 0.5,
-        sourceTrust: 0.5,
-        novelty: 0.5,
-        velocity: 0.5,
-      })
-
-      expect(result.score).toBe(50)
-      expect(result.label).toBe('WATCH')
-    })
-
-    it('returns SELL for inputs producing score in [35, 44]', () => {
-      // s=0.4, weighted = 0.4*0.35 + 0.3*0.20 + 0.4*0.20 + 0.3*0.15 + 0.3*0.10 = 0.355 → score=36
-      const result = computeSignalScore({
-        sentimentScore: -0.2,
-        relevance: 0.3,
-        sourceTrust: 0.4,
-        novelty: 0.3,
-        velocity: 0.3,
-      })
-
-      expect(result.score).toBe(36)
+    it('returns SELL for scores in (20, 35]', () => {
+      const result = computeSignalScore({ sentimentScore: -0.5, relevance: 0.7, sourceTrust: 0.7, novelty: 0.6, velocity: 0.6 })
+      expect(result.score).toBe(33)
       expect(result.label).toBe('SELL')
     })
 
-    it('returns STRONG_SELL for score below 35', () => {
-      // s=0.2, all others=0.1 → weighted = 0.2*0.35 + 0.1*0.65 = 0.07+0.065 = 0.135 → score=14
-      const result = computeSignalScore({
-        sentimentScore: -0.6,
-        relevance: 0.1,
-        sourceTrust: 0.1,
-        novelty: 0.1,
-        velocity: 0.1,
-      })
-
-      expect(result.score).toBeLessThan(35)
+    it('returns STRONG_SELL for scores at or below 20', () => {
+      const result = computeSignalScore(reutersStory(-0.8))
+      expect(result.score).toBeLessThanOrEqual(20)
       expect(result.label).toBe('STRONG_SELL')
     })
   })
 
   describe('score boundaries', () => {
-    it('score is exactly 100 when all inputs are 1.0', () => {
-      expect(computeSignalScore(allHigh()).score).toBe(100)
-    })
-
-    it('score is exactly 0 when sentimentScore=-1 and all other inputs are 0', () => {
-      expect(computeSignalScore(allLow()).score).toBe(0)
-    })
-
-    it('score is always in the range [0, 100] for extreme inputs', () => {
+    it('score is always in the range [0, 100], even for out-of-range inputs', () => {
       const cases: ScoringInputs[] = [
-        allHigh(),
-        allLow(),
-        { sentimentScore: 0.0, relevance: 0.5, sourceTrust: 0.5, novelty: 0.5, velocity: 0.5 },
-        { sentimentScore: -1.0, relevance: 1.0, sourceTrust: 1.0, novelty: 1.0, velocity: 1.0 },
+        strongEvidence(1),
+        strongEvidence(-1),
+        { sentimentScore: 5, relevance: 3, sourceTrust: 2, novelty: 9, velocity: 9 },
+        { sentimentScore: -5, relevance: 3, sourceTrust: 2, novelty: 9, velocity: 9 },
+        { sentimentScore: NaN, relevance: NaN, sourceTrust: 0.5, novelty: 0.5, velocity: 0.5 },
       ]
       for (const inputs of cases) {
         const { score } = computeSignalScore(inputs)
@@ -111,82 +100,45 @@ describe('computeSignalScore', () => {
   })
 
   describe('confidence calculation', () => {
-    it('returns confidence 1.0 when all factors agree on positive direction', () => {
-      const result = computeSignalScore(allHigh())
-
-      expect(result.confidence).toBe(1.0)
+    it('is 1.0 for maximal sentiment with maximal evidence in either direction', () => {
+      expect(computeSignalScore(strongEvidence(1)).confidence).toBe(1.0)
+      expect(computeSignalScore(strongEvidence(-1)).confidence).toBe(1.0)
     })
 
-    it('returns confidence 1.0 when all factors agree on negative direction', () => {
-      const result = computeSignalScore(allLow())
-
-      expect(result.confidence).toBe(1.0)
+    it('is 0 for neutral sentiment', () => {
+      expect(computeSignalScore(strongEvidence(0)).confidence).toBe(0)
     })
 
-    it('returns partial confidence when signals are mixed', () => {
-      // positive direction (s=0.75 > 0.5), but relevance and novelty below 0.5
-      const result = computeSignalScore({
-        sentimentScore: 0.5,  // s=0.75 → positive
-        relevance: 0.3,       // disagrees
-        sourceTrust: 0.7,     // agrees
-        novelty: 0.3,         // disagrees
-        velocity: 0.7,        // agrees
-      })
-
-      // factors agreeing (> 0.5): s=0.75, sourceTrust=0.7, velocity=0.7 → 3 of 5
-      expect(result.confidence).toBeCloseTo(0.6, 5)
+    it('scales with sentiment strength times evidence quality', () => {
+      const result = computeSignalScore({ sentimentScore: 0.5, relevance: 0.7, sourceTrust: 0.7, novelty: 0.6, velocity: 0.6 })
+      expect(result.confidence).toBeCloseTo(0.33, 2)
     })
   })
 
   describe('explanation string', () => {
-    it('contains sentiment direction, percentages for all five components', () => {
-      // sentimentScore=0.5 → s=0.75 → direction='positive'
-      const result = computeSignalScore({
-        sentimentScore: 0.5,
-        relevance: 0.7,
-        sourceTrust: 0.7,
-        novelty: 0.6,
-        velocity: 0.6,
-      })
-
+    it('contains sentiment direction and percentages for all components', () => {
+      const result = computeSignalScore({ sentimentScore: 0.5, relevance: 0.7, sourceTrust: 0.7, novelty: 0.6, velocity: 0.6 })
       expect(result.explanation).toContain('Sentiment positive')
-      expect(result.explanation).toContain('75%')    // s * 100 = 75
+      expect(result.explanation).toContain('75%')
       expect(result.explanation).toContain('Relevance 70%')
       expect(result.explanation).toContain('Source trust 70%')
       expect(result.explanation).toContain('Novelty 60%')
       expect(result.explanation).toContain('Velocity 60%')
+      expect(result.explanation).toContain('Evidence quality')
     })
 
     it('uses "negative" direction when sentimentScore is below -0.1', () => {
-      const result = computeSignalScore({ ...allLow(), sentimentScore: -0.5 })
-
-      expect(result.explanation).toContain('Sentiment negative')
+      expect(computeSignalScore(strongEvidence(-0.5)).explanation).toContain('Sentiment negative')
     })
 
     it('uses "neutral" direction when sentimentScore is between -0.1 and 0.1', () => {
-      const result = computeSignalScore({
-        sentimentScore: 0.05,
-        relevance: 0.5,
-        sourceTrust: 0.5,
-        novelty: 0.5,
-        velocity: 0.5,
-      })
-
-      expect(result.explanation).toContain('Sentiment neutral')
+      expect(computeSignalScore(strongEvidence(0.05)).explanation).toContain('Sentiment neutral')
     })
   })
 
   describe('components object', () => {
-    it('returns correct sentiment component as normalised [0,1] value', () => {
-      const result = computeSignalScore({
-        sentimentScore: 1.0,
-        relevance: 0.8,
-        sourceTrust: 0.7,
-        novelty: 0.6,
-        velocity: 0.5,
-      })
-
-      // s = (1.0 + 1) / 2 = 1.0
+    it('returns sentiment normalised to [0,1] and the other inputs unchanged', () => {
+      const result = computeSignalScore({ sentimentScore: 1.0, relevance: 0.8, sourceTrust: 0.7, novelty: 0.6, velocity: 0.5 })
       expect(result.components.sentiment).toBeCloseTo(1.0)
       expect(result.components.relevance).toBeCloseTo(0.8)
       expect(result.components.sourceTrust).toBeCloseTo(0.7)
@@ -194,28 +146,8 @@ describe('computeSignalScore', () => {
       expect(result.components.velocity).toBeCloseTo(0.5)
     })
 
-    it('normalises sentimentScore=-1 to sentiment component of 0', () => {
-      const result = computeSignalScore(allLow())
-
-      expect(result.components.sentiment).toBeCloseTo(0.0)
-    })
-  })
-
-  describe('weighted formula accuracy', () => {
-    it('matches hand-calculated score for known inputs', () => {
-      // s = (0.6 + 1) / 2 = 0.8
-      // weighted = 0.8*0.35 + 0.6*0.20 + 0.7*0.20 + 0.5*0.15 + 0.4*0.10
-      // JS float precision makes this 0.6549999999999999, so Math.round(0.6549999 * 100) = 65
-      const result = computeSignalScore({
-        sentimentScore: 0.6,
-        relevance: 0.6,
-        sourceTrust: 0.7,
-        novelty: 0.5,
-        velocity: 0.4,
-      })
-
-      expect(result.score).toBe(65)
-      expect(result.label).toBe('BUY')
+    it('normalises sentimentScore=-1 to a sentiment component of 0', () => {
+      expect(computeSignalScore(strongEvidence(-1)).components.sentiment).toBeCloseTo(0.0)
     })
   })
 })

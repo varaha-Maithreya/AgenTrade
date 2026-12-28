@@ -30,6 +30,9 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: 'npm'
+          cache-dependency-path: |
+            apps/api/package-lock.json
+            apps/web/package-lock.json
 
       - name: Install API dependencies
         working-directory: apps/api
@@ -62,6 +65,9 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: 'npm'
+          cache-dependency-path: |
+            apps/api/package-lock.json
+            apps/web/package-lock.json
 
       - name: Install API dependencies
         working-directory: apps/api
@@ -117,6 +123,7 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: 'npm'
+          cache-dependency-path: apps/api/package-lock.json
 
       - name: Install API dependencies
         working-directory: apps/api
@@ -125,6 +132,10 @@ jobs:
       - name: Generate Prisma client
         working-directory: apps/api
         run: npx prisma generate
+
+      - name: Run API unit tests
+        working-directory: apps/api
+        run: npx jest
 
       - name: Run database migrations
         working-directory: apps/api
@@ -154,6 +165,7 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: 'npm'
+          cache-dependency-path: apps/web/package-lock.json
 
       - name: Install Web dependencies
         working-directory: apps/web
@@ -179,6 +191,9 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: 'npm'
+          cache-dependency-path: |
+            apps/api/package-lock.json
+            apps/web/package-lock.json
 
       - name: Install API dependencies
         working-directory: apps/api

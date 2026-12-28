@@ -61,6 +61,11 @@ import { KnowledgeModule } from './knowledge/knowledge.module'
 import { AuthModule } from './auth/auth.module'
 import { SwarmCoordinatorService } from './agents/swarm-coordinator.service'
 import { TradingLoopWorker } from './workers/trading-loop.worker'
+import { PaperAccountService } from './trading/paper-account.service'
+import { TradingController } from './trading/trading.controller'
+import { BucketsModule } from './buckets/buckets.module'
+import { ResearchModule } from './research/research.module'
+import { redisConnectionFromConfig } from './common/redis-connection'
 
 @Module({
   imports: [
@@ -73,14 +78,7 @@ import { TradingLoopWorker } from './workers/trading-loop.worker'
     BullModule.forRootAsync({
       imports: [ConfigModule],
       useFactory: (config: ConfigService) => {
-        const redisUrl = config.get<string>('REDIS_URL') || 'redis://localhost:6379'
-        const url = new URL(redisUrl)
-        return {
-          connection: {
-            host: url.hostname,
-            port: parseInt(url.port || '6379', 10),
-          },
-        }
+        return { connection: redisConnectionFromConfig(config) }
       },
       inject: [ConfigService],
     }),
@@ -127,8 +125,10 @@ import { TradingLoopWorker } from './workers/trading-loop.worker'
     FmpModule,
     SectorSyncModule,
     DataSourceModule,
+    BucketsModule,
+    ResearchModule,
   ],
-  controllers: [FundamentalController],
+  controllers: [FundamentalController, TradingController],
   providers: [
     { provide: APP_GUARD, useClass: TraderAuthGuard },
     { provide: APP_GUARD, useClass: RateLimitGuard },
@@ -136,6 +136,7 @@ import { TradingLoopWorker } from './workers/trading-loop.worker'
     { provide: APP_INTERCEPTOR, useClass: SlowQueryInterceptor },
     { provide: APP_INTERCEPTOR, useClass: CorrelationInterceptor },
     SwarmCoordinatorService,
+    PaperAccountService,
     TradingLoopWorker,
   ],
 })
