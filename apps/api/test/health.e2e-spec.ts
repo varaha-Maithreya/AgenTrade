@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing'
 import { INestApplication } from '@nestjs/common'
-import * as request from 'supertest'
+import request from 'supertest'
 import { AppModule } from '../src/app.module'
 
 describe('HealthController (e2e)', () => {
@@ -27,7 +27,8 @@ describe('HealthController (e2e)', () => {
         .expect((res) => {
           expect(res.body).toHaveProperty('status')
           expect(res.body).toHaveProperty('checks')
-          expect(Array.isArray(res.body.checks)).toBe(true)
+          expect(res.body.checks).toHaveProperty('database')
+          expect(res.body.checks).toHaveProperty('redis')
         })
     })
   })
