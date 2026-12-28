@@ -9,6 +9,15 @@ import { createHash, timingSafeEqual } from 'crypto'
 
 const digest = (v: string) => createHash('sha256').update(v).digest()
 
+const PUBLIC_HEALTH_PATHS = new Set([
+  '/health',
+  '/health/live',
+  '/health/ready',
+  '/api/health',
+  '/api/health/live',
+  '/api/health/ready',
+])
+
 /**
  * TraderAuthGuard ensures that requests are authenticated via the
  * X-TRADER-KEY header (the web proxy adds it server-side).
@@ -23,8 +32,9 @@ export class TraderAuthGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
     const request = context.switchToHttp().getRequest()
     
-    // 1. Skip auth for health checks and OPTIONS preflight
-    if (request.url === '/health' || request.url === '/api/health') {
+    // 1. Skip auth for exact health check probe routes and OPTIONS preflight
+    const path = request.path || String(request.url || '').split('?')[0]
+    if (PUBLIC_HEALTH_PATHS.has(path)) {
       return true
     }
     if (request.method === 'OPTIONS') {
