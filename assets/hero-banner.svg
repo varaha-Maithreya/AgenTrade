@@ -1,0 +1,340 @@
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 320" width="900" height="320" role="img" aria-label="AgenTrade Multi-Agent Quant Platform Banner">
+  <defs>
+    <!-- ==================== GRADIENTS ==================== -->
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#060913" />
+      <stop offset="55%" stop-color="#0B1222" />
+      <stop offset="100%" stop-color="#111C35" />
+    </linearGradient>
+
+    <linearGradient id="cardBorderGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#334155" stop-opacity="0.8" />
+      <stop offset="50%" stop-color="#38BDF8" stop-opacity="0.35" />
+      <stop offset="100%" stop-color="#818CF8" stop-opacity="0.6" />
+    </linearGradient>
+
+    <linearGradient id="logoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="50%" stop-color="#818CF8" />
+      <stop offset="100%" stop-color="#10B981" />
+    </linearGradient>
+
+    <linearGradient id="titleGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="60%" stop-color="#E0F2FE" />
+      <stop offset="100%" stop-color="#38BDF8" />
+    </linearGradient>
+
+    <linearGradient id="kalmanLineGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#818CF8" />
+      <stop offset="52%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#10B981" />
+    </linearGradient>
+
+    <linearGradient id="areaFillGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.26" />
+      <stop offset="70%" stop-color="#818CF8" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#0B1120" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="consensusGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.16" />
+      <stop offset="50%" stop-color="#38BDF8" stop-opacity="0.12" />
+      <stop offset="100%" stop-color="#818CF8" stop-opacity="0.16" />
+    </linearGradient>
+
+    <radialGradient id="glowRight" cx="76%" cy="38%" r="48%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.18" />
+      <stop offset="55%" stop-color="#818CF8" stop-opacity="0.07" />
+      <stop offset="100%" stop-color="#060913" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="glowLeft" cx="14%" cy="78%" r="40%">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.1" />
+      <stop offset="100%" stop-color="#060913" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- ==================== FILTERS & CLIPS ==================== -->
+    <filter id="neonGlow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="2.8" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+
+    <clipPath id="cardClip">
+      <rect x="1" y="1" width="898" height="318" rx="18" />
+    </clipPath>
+
+    <!-- Subtle Dot Grid Pattern -->
+    <pattern id="dotGrid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="0.9" fill="#334155" opacity="0.45" />
+    </pattern>
+
+    <!-- ==================== ANIMATION STYLES ==================== -->
+    <style>
+      .sans {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      }
+      .mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      }
+
+      /* Smooth Kalman curve reveal using exact pathLength="100" */
+      .kalman-trace {
+        stroke-dasharray: 100;
+        stroke-dashoffset: 100;
+        animation: traceSignal 4.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      }
+
+      /* Animated data convergence streams */
+      .stream-flow {
+        stroke-dasharray: 4 6;
+        animation: flowStream 1.4s linear infinite;
+      }
+
+      /* Concentric radar pulse (centered at 0,0 inside translated <g>) */
+      .ring-pulse {
+        animation: expandRing 2.2s cubic-bezier(0.2, 0.8, 0.3, 1) infinite;
+      }
+      .dot-breathe {
+        animation: breathe 2.2s ease-in-out infinite;
+      }
+
+      /* Staggered agent card highlights */
+      .agent-1 { animation: cardGlow 3.6s ease-in-out 0s infinite; }
+      .agent-2 { animation: cardGlow 3.6s ease-in-out 1.2s infinite; }
+      .agent-3 { animation: cardGlow 3.6s ease-in-out 2.4s infinite; }
+
+      /* Subtle telemetry scan line */
+      .scan-sweep {
+        animation: sweepX 5.5s linear infinite;
+      }
+
+      /* Animated volume bars */
+      .vol-a { animation: barOpacity 2.4s ease-in-out 0.0s infinite; }
+      .vol-b { animation: barOpacity 2.4s ease-in-out 0.6s infinite; }
+      .vol-c { animation: barOpacity 2.4s ease-in-out 1.2s infinite; }
+      .vol-d { animation: barOpacity 2.4s ease-in-out 1.8s infinite; }
+
+      @keyframes traceSignal {
+        0%   { stroke-dashoffset: 100; opacity: 0.35; }
+        52%  { stroke-dashoffset: 0;   opacity: 1; }
+        84%  { stroke-dashoffset: 0;   opacity: 1; }
+        100% { stroke-dashoffset: -100; opacity: 0.35; }
+      }
+
+      @keyframes flowStream {
+        from { stroke-dashoffset: 20; }
+        to   { stroke-dashoffset: 0; }
+      }
+
+      @keyframes expandRing {
+        0%   { transform: scale(0.8); opacity: 0.85; }
+        100% { transform: scale(2.8); opacity: 0; }
+      }
+
+      @keyframes breathe {
+        0%, 100% { opacity: 1; transform: scale(1); }
+        50%      { opacity: 0.55; transform: scale(0.85); }
+      }
+
+      @keyframes cardGlow {
+        0%, 100% { stroke-opacity: 0.35; }
+        50%      { stroke-opacity: 0.95; }
+      }
+
+      @keyframes sweepX {
+        0%   { transform: translateX(0px); opacity: 0; }
+        10%  { opacity: 0.5; }
+        90%  { opacity: 0.5; }
+        100% { transform: translateX(344px); opacity: 0; }
+      }
+
+      @keyframes barOpacity {
+        0%, 100% { opacity: 0.22; }
+        50%      { opacity: 0.55; }
+      }
+    </style>
+  </defs>
+
+  <!-- ==================== BACKGROUND LAYER ==================== -->
+  <g clip-path="url(#cardClip)">
+    <rect x="1" y="1" width="898" height="318" rx="18" fill="url(#bgGrad)" />
+    <rect x="1" y="1" width="898" height="318" fill="url(#dotGrid)" />
+    <rect x="1" y="1" width="898" height="318" fill="url(#glowRight)" />
+    <rect x="1" y="1" width="898" height="318" fill="url(#glowLeft)" />
+  </g>
+
+  <!-- Crisp Outer Border -->
+  <rect x="1" y="1" width="898" height="318" rx="18" fill="none" stroke="url(#cardBorderGrad)" stroke-width="1.5" />
+
+  <!-- ==================== LEFT COLUMN: BRAND & STACK ==================== -->
+  <!-- Status Pill -->
+  <rect x="44" y="36" width="222" height="28" rx="14" fill="#0F172A" stroke="#1E293B" stroke-width="1.2" />
+  <g transform="translate(60, 50)">
+    <circle cx="0" cy="0" r="3.5" fill="none" stroke="#10B981" stroke-width="1.4" class="ring-pulse" />
+    <circle cx="0" cy="0" r="3.5" fill="#10B981" class="dot-breathe" />
+  </g>
+  <text x="74" y="54" fill="#CBD5E1" font-size="10.5" font-weight="600" letter-spacing="0.9" class="mono">EARLY ACCESS · v0.1 ALPHA</text>
+
+  <!-- Brand Icon Mark -->
+  <g transform="translate(44, 88)">
+    <rect width="46" height="46" rx="12" fill="#0F172A" stroke="url(#logoGrad)" stroke-width="1.6" />
+    <!-- Interconnected trend & graph node emblem -->
+    <path d="M 11 32 L 19 22 L 26 26 L 35 13" fill="none" stroke="url(#logoGrad)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" filter="url(#neonGlow)" />
+    <circle cx="11" cy="32" r="2.5" fill="#818CF8" />
+    <circle cx="19" cy="22" r="2.5" fill="#38BDF8" />
+    <circle cx="26" cy="26" r="2.5" fill="#38BDF8" />
+    <circle cx="35" cy="13" r="3" fill="#10B981" />
+  </g>
+
+  <!-- Main Title -->
+  <text x="104" y="128" fill="url(#titleGrad)" font-size="48" font-weight="800" letter-spacing="-1.2" class="sans">AgenTrade</text>
+
+  <!-- Tagline -->
+  <text x="46" y="166" fill="#94A3B8" font-size="15" font-weight="400" class="sans">Multi-Agent LLM Swarms &amp; Causal Knowledge Graphs</text>
+  <text x="46" y="188" fill="#94A3B8" font-size="15" font-weight="400" class="sans">for Full-Stack Quantitative Market Intelligence.</text>
+
+  <!-- Subtle Horizontal Divider -->
+  <line x1="46" y1="212" x2="444" y2="212" stroke="#1E293B" stroke-width="1" />
+
+  <!-- Tech Stack Pills -->
+  <g transform="translate(46, 228)" class="mono" font-size="10.5" font-weight="600">
+    <rect x="0" y="0" width="68" height="26" rx="6" fill="#0F172A" stroke="#334155" />
+    <text x="34" y="17" text-anchor="middle" fill="#38BDF8">Next.js</text>
+
+    <rect x="76" y="0" width="66" height="26" rx="6" fill="#0F172A" stroke="#334155" />
+    <text x="109" y="17" text-anchor="middle" fill="#818CF8">NestJS</text>
+
+    <rect x="150" y="0" width="60" height="26" rx="6" fill="#0F172A" stroke="#334155" />
+    <text x="180" y="17" text-anchor="middle" fill="#F59E0B">Neo4j</text>
+
+    <rect x="218" y="0" width="88" height="26" rx="6" fill="#0F172A" stroke="#334155" />
+    <text x="262" y="17" text-anchor="middle" fill="#FB7185">Python NLP</text>
+
+    <rect x="314" y="0" width="84" height="26" rx="6" fill="#0F172A" stroke="#334155" />
+    <text x="356" y="17" text-anchor="middle" fill="#10B981">LLM Swarm</text>
+  </g>
+
+  <!-- Footer Micro-Telemetry -->
+  <g transform="translate(46, 278)" class="mono" font-size="10" fill="#64748B">
+    <text x="0" y="0">AGENTS: <tspan fill="#CBD5E1">4 SPECIALISTS</tspan></text>
+    <text x="156" y="0">ENGINE: <tspan fill="#CBD5E1">CAUSAL RAG</tspan></text>
+    <text x="296" y="0">MODE: <tspan fill="#10B981">PAPER / SIM</tspan></text>
+  </g>
+
+  <!-- ==================== RIGHT COLUMN: LIVE TELEMETRY CARD ==================== -->
+  <g transform="translate(480, 28)">
+    <!-- Terminal Panel Frame -->
+    <rect width="386" height="264" rx="14" fill="#080E1C" fill-opacity="0.94" stroke="#1E293B" stroke-width="1.3" />
+
+    <!-- Top Bar -->
+    <circle cx="18" cy="17" r="3.5" fill="#EF4444" opacity="0.85" />
+    <circle cx="31" cy="17" r="3.5" fill="#F59E0B" opacity="0.85" />
+    <circle cx="44" cy="17" r="3.5" fill="#10B981" opacity="0.85" />
+    <text x="60" y="20.5" fill="#64748B" font-size="10" font-weight="600" letter-spacing="0.8" class="mono">SWARM_TELEMETRY.MCP</text>
+
+    <g transform="translate(334, 17)">
+      <circle cx="0" cy="0" r="3" fill="#10B981" class="dot-breathe" />
+    </g>
+    <text x="370" y="20.5" text-anchor="end" fill="#10B981" font-size="10" font-weight="700" letter-spacing="0.8" class="mono">LIVE</text>
+    <line x1="0" y1="34" x2="386" y2="34" stroke="#1E293B" stroke-width="1" />
+
+    <!-- Chart Grid Lines -->
+    <g stroke="#1E293B" stroke-width="1" stroke-dasharray="3 4">
+      <line x1="16" y1="64" x2="370" y2="64" />
+      <line x1="16" y1="96" x2="370" y2="96" />
+      <line x1="16" y1="128" x2="370" y2="128" />
+    </g>
+
+    <!-- Subtle Vertical Sweep Scanner -->
+    <line x1="20" y1="42" x2="20" y2="148" stroke="#38BDF8" stroke-width="1" stroke-opacity="0.35" class="scan-sweep" />
+
+    <!-- Momentum / Volume Histogram Bars -->
+    <g fill="#38BDF8">
+      <rect x="24"  y="134" width="8" height="14" rx="2" class="vol-a" />
+      <rect x="48"  y="128" width="8" height="20" rx="2" class="vol-b" />
+      <rect x="72"  y="136" width="8" height="12" rx="2" class="vol-c" />
+      <rect x="96"  y="122" width="8" height="26" rx="2" class="vol-d" />
+      <rect x="120" y="130" width="8" height="18" rx="2" class="vol-a" />
+      <rect x="144" y="118" width="8" height="30" rx="2" class="vol-b" />
+      <rect x="168" y="124" width="8" height="24" rx="2" class="vol-c" />
+      <rect x="192" y="112" width="8" height="36" rx="2" class="vol-d" />
+      <rect x="216" y="116" width="8" height="32" rx="2" class="vol-a" />
+      <rect x="240" y="108" width="8" height="40" rx="2" class="vol-b" />
+      <rect x="264" y="114" width="8" height="34" rx="2" class="vol-c" />
+      <rect x="288" y="102" width="8" height="46" rx="2" class="vol-d" />
+      <rect x="312" y="106" width="8" height="42" rx="2" class="vol-a" />
+      <rect x="336" y="96"  width="8" height="52" rx="2" class="vol-b" />
+    </g>
+
+    <!-- Gradient Area Under Kalman Curve -->
+    <path d="M 20 134 C 58 130, 82 114, 118 112 C 156 110, 182 92, 224 88 C 266 84, 300 62, 356 58 L 356 148 L 20 148 Z" fill="url(#areaFillGrad)" />
+
+    <!-- Raw Noisy Price Signal (Dashed Reference) -->
+    <path d="M 20 132 L 48 124 L 74 136 L 104 108 L 132 118 L 164 96 L 194 104 L 226 78 L 256 88 L 292 64 L 324 72 L 356 56" fill="none" stroke="#475569" stroke-width="1.2" stroke-dasharray="3 3" opacity="0.65" />
+
+    <!-- Faint Base Track for Kalman Curve -->
+    <path d="M 20 134 C 58 130, 82 114, 118 112 C 156 110, 182 92, 224 88 C 266 84, 300 62, 356 58" fill="none" stroke="#1E293B" stroke-width="2.4" />
+
+    <!-- Animated Glowing Kalman Signal Curve -->
+    <path d="M 20 134 C 58 130, 82 114, 118 112 C 156 110, 182 92, 224 88 C 266 84, 300 62, 356 58" pathLength="100" fill="none" stroke="url(#kalmanLineGrad)" stroke-width="2.8" stroke-linecap="round" filter="url(#neonGlow)" class="kalman-trace" />
+
+    <!-- Signal Keypoints -->
+    <circle cx="118" cy="112" r="3.8" fill="#818CF8" stroke="#080E1C" stroke-width="1.5" />
+    <circle cx="224" cy="88" r="3.8" fill="#38BDF8" stroke="#080E1C" stroke-width="1.5" />
+
+    <!-- Active Live Endpoint Node -->
+    <g transform="translate(356, 58)">
+      <circle cx="0" cy="0" r="4.5" fill="none" stroke="#10B981" stroke-width="1.5" class="ring-pulse" />
+      <circle cx="0" cy="0" r="4.5" fill="#10B981" stroke="#080E1C" stroke-width="1.5" />
+    </g>
+
+    <!-- Delta Pill Badge -->
+    <rect x="282" y="42" width="60" height="18" rx="5" fill="#064E3B" fill-opacity="0.7" stroke="#10B981" stroke-width="0.9" />
+    <text x="312" y="54" text-anchor="middle" fill="#6EE7B7" font-size="9.5" font-weight="700" class="mono">+4.28%</text>
+
+    <!-- Chart Legend Label -->
+    <text x="20" y="52" fill="#64748B" font-size="9.5" class="mono">KALMAN FILTER · ALPHA SIGNAL</text>
+
+    <!-- Section Divider -->
+    <line x1="16" y1="158" x2="370" y2="158" stroke="#1E293B" stroke-width="1" />
+
+    <!-- Animated Convergence Paths from Agents to Consensus -->
+    <g fill="none" stroke-width="1.4" stroke-linecap="round">
+      <path d="M 71 198 C 71 212, 130 210, 193 222" stroke="#10B981" opacity="0.75" class="stream-flow" />
+      <path d="M 193 198 L 193 222" stroke="#F59E0B" opacity="0.8" class="stream-flow" />
+      <path d="M 315 198 C 315 212, 256 210, 193 222" stroke="#38BDF8" opacity="0.75" class="stream-flow" />
+    </g>
+
+    <!-- Specialist Agent Cards -->
+    <g class="mono" font-size="9.5" font-weight="600">
+      <!-- Quant Agent -->
+      <rect x="16" y="170" width="110" height="28" rx="6" fill="#0F172A" stroke="#10B981" stroke-width="1" class="agent-1" />
+      <circle cx="28" cy="184" r="3" fill="#10B981" />
+      <text x="37" y="187.5" fill="#E2E8F0">QUANT <tspan fill="#6EE7B7">+0.84</tspan></text>
+
+      <!-- Graph Agent -->
+      <rect x="138" y="170" width="110" height="28" rx="6" fill="#0F172A" stroke="#F59E0B" stroke-width="1" class="agent-2" />
+      <circle cx="150" cy="184" r="3" fill="#F59E0B" />
+      <text x="159" y="187.5" fill="#E2E8F0">GRAPH <tspan fill="#FCD34D">3-HOP</tspan></text>
+
+      <!-- NLP Agent -->
+      <rect x="260" y="170" width="110" height="28" rx="6" fill="#0F172A" stroke="#38BDF8" stroke-width="1" class="agent-3" />
+      <circle cx="272" cy="184" r="3" fill="#38BDF8" />
+      <text x="281" y="187.5" fill="#E2E8F0">NLP <tspan fill="#7DD3FC">BULLISH</tspan></text>
+    </g>
+
+    <!-- Bottom Swarm Consensus Output Bar -->
+    <rect x="16" y="222" width="354" height="28" rx="7" fill="url(#consensusGrad)" stroke="#334155" stroke-width="1" />
+    <g transform="translate(30, 236)">
+      <circle cx="0" cy="0" r="3" fill="#10B981" class="dot-breathe" />
+    </g>
+    <text x="41" y="239.5" fill="#94A3B8" font-size="9.5" font-weight="600" letter-spacing="0.6" class="mono">SWARM CONSENSUS</text>
+    <text x="356" y="239.5" text-anchor="end" fill="#6EE7B7" font-size="10" font-weight="700" letter-spacing="0.5" class="mono">HIGH CONVICTION · BUY</text>
+  </g>
+</svg>
+```
